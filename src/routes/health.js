@@ -8,5 +8,5 @@ export default async function healthRoutes(app) {
     return { ok: true };
   });
 
-  app.get('/api/v1/meta', async () => ({ name: 'Family Flow', version, apiVersion: 1 }));
+  app.get('/api/v1/meta', { config: { access: 'public' } }, async () => ({ name: 'Family Flow', version, apiVersion: 1 }));
 }

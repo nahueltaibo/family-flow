@@ -44,15 +44,46 @@ flowchart TD
 - **Migrations** are numbered `.sql` files in `src/db/migrations/`. Each runs once, in order, inside a transaction.
 - **Backups** are one consistent snapshot a day in `data/backups/`. The homelab's nightly backup copies that folder, not the live database.
 
-| Endpoint | What it does |
-|---|---|
-| `GET /healthz` | Health check for Docker |
-| `GET /api/v1/meta` | Name, version, API version |
-| `GET /api/v1/setup` | Whether first-run setup is still needed |
-| `POST /api/v1/setup` | Creates the first household and its admin |
-| `GET /api/v1/stream` | Server-sent change notices |
+## Accounts and devices
 
-There's no sign-in yet, so anyone who can reach the server can read the stream and run setup once. Accounts, PINs and device approval come in E1.
+Nobody needs an email address or a password. An admin creates each person with a 4-digit PIN, and approves each device once.
+
+```mermaid
+flowchart TD
+    A[New device picks a person<br/>and asks for access] --> B{Admin approves<br/>from their own device}
+    B -->|approved| C[Sign in there<br/>with the PIN]
+    B -->|rejected| D[No access]
+    C --> E[Session for 30 days,<br/>or until sign-out]
+```
+
+- **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
+- **Five wrong PINs lock that person for a minute.**
+- **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
+- **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
+- **The activity log** records who changed what. It never holds a PIN.
+- **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone. That's also how a family made before accounts existed gets its first device.
+
+| Endpoint | Access | What it does |
+|---|---|---|
+| `GET /healthz` | open | Health check for Docker |
+| `GET /api/v1/meta` | open | Name, version, API version |
+| `GET`, `POST /api/v1/setup` | open | First-run setup, once |
+| `GET /api/v1/session` | open | Who's signed in, and who can sign in on this device |
+| `POST /api/v1/session` | known device | Sign in with a PIN |
+| `DELETE /api/v1/session` | signed in | Sign out |
+| `POST /api/v1/devices/request` | open | Ask for access for one person, or claim the first admin device |
+| `GET /api/v1/devices` | admin | Devices and who's approved on each |
+| `POST /api/v1/devices/:id/members/:memberId` | admin | Approve or reject |
+| `DELETE /api/v1/devices/:id` | admin | Revoke a device |
+| `GET /api/v1/members` | signed in | The family |
+| `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
+| `GET /api/v1/audit` | admin, parent | Activity log |
+| `GET /api/v1/stream` | known device | Server-sent change notices for its family |
+
+Two things to know:
+
+- **The LAN address is plain HTTP,** so a PIN typed there crosses the home network unencrypted. Tailscale encrypts its own traffic. HTTPS for the LAN is still to do.
+- **Anyone who can reach the server can see the family's first names** on the "Who are you?" screen, and can send access requests (10 can wait at a time).
 
 ## Deploy
 
