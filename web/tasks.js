@@ -1,0 +1,347 @@
+import { api, avatar, h } from './dom.js';
+
+export const ICONS = ['👕', '🦷', '🎒', '🥣', '🛏️', '📚', '🚿', '🧹', '🍽️', '🐶', '🎹', '⭐'];
+const DAY_TYPE_LABEL = { school: 'School', work: 'Work', weekend: 'Weekend', holiday: 'Holiday' };
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const UNDO_MS = 10_000;
+
+/** Server minus local clock, so countdowns follow the server, which owns the time. */
+let skew = 0;
+const now = () => Date.now() + skew;
+
+export async function loadTasks() {
+  const data = await api('/tasks');
+  skew = Date.parse(data.now) - Date.now();
+  return data;
+}
+
+export function rewardText({ kind, amount }) {
+  if (kind === 'minutes') return `⏱ ${amount} min`;
+  if (kind === 'cents') return `$${(amount / 100).toFixed(2)}`;
+  return `★ ${amount}`;
+}
+
+function clock(iso, tz) {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
+}
+
+function minutesUntil(iso) {
+  const m = Math.ceil((Date.parse(iso) - now()) / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+
+/** One line under the title saying where the task stands. */
+function status(task, tz) {
+  if (task.state === 'upcoming') return `From ${clock(task.showAt, tz)}`;
+  if (task.state === 'missed') return 'Missed';
+  if (task.state === 'done') {
+    if (task.review === 'pending') return 'Done · waiting for a parent';
+    if (task.review === 'approved') return 'Done · approved';
+    return task.late ? 'Done late · no reward' : 'Done on time';
+  }
+  if (now() < Date.parse(task.dueAt)) return `Due in ${minutesUntil(task.dueAt)}`;
+  return `Late · no reward · closes ${clock(task.expiresAt, tz)}`;
+}
+
+const canUndoOwn = (task) => task.doneAt && now() - Date.parse(task.doneAt) <= UNDO_MS;
+
+/** Runs a task action, then redraws. A refusal shows under the panel. */
+function action(ctx, fn, errorLine) {
+  return async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      await fn();
+      await ctx.refresh();
+    } catch (err) {
+      errorLine.textContent = err.message;
+      errorLine.hidden = false;
+      event.currentTarget.disabled = false;
+    }
+  };
+}
+
+// --- The member's own tasks -------------------------------------------------
+
+export function myTasksPanel(ctx) {
+  const tz = ctx.state.household.timezone;
+  const mine = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id);
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const visible = mine.filter((t) => t.state === 'open' || t.state === 'done');
+  const later = mine.filter((t) => t.state === 'upcoming');
+  const missed = mine.filter((t) => t.state === 'missed');
+
+  const card = (task) => {
+    const done = task.state === 'done';
+    const late = !done && now() >= Date.parse(task.dueAt);
+    return h('div', { class: `task-card${done ? ' done' : ''}${late ? ' late' : ''}` },
+      h('span', { class: 'task-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
+      h('div', { class: 'grow' },
+        h('b', { class: 'task-title' }, task.title),
+        h('span', { class: 'muted small block' }, status(task, tz))),
+      h('span', { class: 'reward' }, rewardText(task.reward)),
+      done
+        ? canUndoOwn(task) && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo')
+        : h('button', {
+          class: 'btn btn-primary btn-big',
+          type: 'button',
+          'aria-label': `Done: ${task.title}`,
+          onclick: action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error),
+        }, '✓'));
+  };
+
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Your tasks'),
+    visible.length ? visible.map(card) : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
+    later.length > 0 && h('p', { class: 'muted small' }, `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
+    missed.length > 0 && h('p', { class: 'muted small' }, `Missed: ${missed.map((t) => t.title).join(', ')}`),
+    error);
+}
+
+// --- Parents: today across the family ----------------------------------------
+
+export function todayPanel(ctx) {
+  const tz = ctx.state.household.timezone;
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
+
+  const row = (task) => h('div', { class: 'item' },
+    h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
+    h('div', { class: 'grow' },
+      h('b', {}, task.title),
+      h('span', { class: 'muted small block' }, `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${rewardText(task.reward)}`)),
+    task.review === 'pending' && [
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
+      h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
+    ],
+    task.state === 'done' && task.review !== 'pending' && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo'),
+    !task.routineId && h('button', {
+      class: 'btn btn-ghost',
+      type: 'button',
+      'aria-label': `Delete ${task.title}`,
+      onclick: (event) => confirm(`Delete “${task.title}”?`) && action(ctx, () => api(`/tasks/${task.id}`, { method: 'DELETE' }), error)(event),
+    }, 'Delete'));
+
+  return h('section', { class: 'panel' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
+    ctx.form === 'task' && taskForm(ctx),
+    people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
+    people.map((m) => h('div', { class: 'person-tasks' },
+      h('div', { class: 'row' }, avatar(m), h('b', {}, m.name),
+        h('span', { class: 'muted small' }, (ctx.tasks.dayTypes[m.id] ?? []).map((t) => DAY_TYPE_LABEL[t]).join(', ') || 'Day off')),
+      ctx.tasks.tasks.filter((t) => t.memberId === m.id).map(row))),
+    error);
+}
+
+// --- Shared form parts --------------------------------------------------------
+
+let fieldCount = 0;
+function field(label, input) {
+  if (!input.matches('input, select')) return h('div', { class: 'field' }, h('span', {}, label), input);
+  input.id = `task-field-${++fieldCount}`;
+  return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input);
+}
+
+function checks(name, options, selected) {
+  const box = h('div', { class: 'checks', role: 'group', 'aria-label': name });
+  box.append(...options.map(([value, label]) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', value, checked: selected.includes(value) }), label)));
+  box.values = () => [...box.querySelectorAll('input:checked')].map((i) => i.value);
+  return box;
+}
+
+function iconPicker(selected) {
+  let icon = selected ?? ICONS[0];
+  const box = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
+  const paint = () => box.replaceChildren(...ICONS.map((i) => h('button', {
+    class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i,
+    onclick: () => { icon = i; paint(); },
+  }, i)));
+  paint();
+  box.value = () => icon;
+  return box;
+}
+
+function rewardInputs(reward = { kind: 'points', amount: 5 }) {
+  const kind = h('select', {},
+    h('option', { value: 'points', selected: reward.kind === 'points' }, 'Points'),
+    h('option', { value: 'minutes', selected: reward.kind === 'minutes' }, 'Screen-time minutes'),
+    h('option', { value: 'cents', selected: reward.kind === 'cents' }, 'Money ($)'));
+  const amount = h('input', { type: 'number', min: 0, step: 'any', required: true, value: reward.kind === 'cents' ? reward.amount / 100 : reward.amount });
+  return {
+    nodes: [field('Reward', kind), field('Amount', amount)],
+    value: () => ({ kind: kind.value, amount: kind.value === 'cents' ? Math.round(Number(amount.value) * 100) : Math.round(Number(amount.value)) }),
+  };
+}
+
+const timeInput = (value) => h('input', { type: 'time', required: true, value });
+
+function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  return h('form', {
+    class: 'subform',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      try {
+        await onSubmit();
+        ctx.closeForm();
+        await ctx.refresh();
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+      }
+    },
+  },
+  children, error,
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, submitLabel),
+    h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel'),
+    extra));
+}
+
+function taskForm(ctx) {
+  const kids = ctx.state.members;
+  const who = h('select', {}, kids.map((m) => h('option', { value: m.id, selected: m.role === 'kid' && m.id === kids.find((k) => k.role === 'kid')?.id }, m.name)));
+  const date = h('input', { type: 'date', required: true, value: ctx.tasks.today });
+  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog' });
+  const icon = iconPicker('🐶');
+  const shows = timeInput('16:00');
+  const due = timeInput('18:00');
+  const expires = timeInput('19:00');
+  const reward = rewardInputs();
+  const approval = h('input', { type: 'checkbox' });
+  return formShell(ctx, {
+    submitLabel: 'Add task',
+    children: [
+      field('For', who), field('Day', date), field('Title', title), field('Icon', icon),
+      h('div', { class: 'times' }, field('Shows at', shows), field('Due at', due), field('Expires at', expires)),
+      ...reward.nodes,
+      h('label', { class: 'check' }, approval, 'A parent checks it'),
+    ],
+    onSubmit: () => api('/tasks', {
+      method: 'POST',
+      body: {
+        memberId: who.value, date: date.value, title: title.value, icon: icon.value(),
+        showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
+        reward: reward.value(), needsApproval: approval.checked,
+      },
+    }),
+  });
+}
+
+// --- Parents: routines --------------------------------------------------------
+
+export function routinesPanel(ctx, routines) {
+  const describe = (r) => {
+    const days = r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ');
+    const weekdays = r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : '';
+    const who = r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
+    return `${who} · ${days}${weekdays} · ${r.showAt}–${r.expiresAt}, due ${r.dueAt} · ${rewardText(r.reward)}`;
+  };
+  return h('section', { class: 'panel' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Routines'), ctx.form !== 'routine:new' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('routine:new') }, 'Add a routine')),
+    ctx.form === 'routine:new' && routineForm(ctx, null),
+    routines.length === 0 && h('p', { class: 'muted' }, 'No routines yet. A routine makes the same task on the days you pick.'),
+    routines.map((r) => (ctx.form === `routine:${r.id}` ? routineForm(ctx, r) : h('div', { class: 'item' },
+      h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '⭐'),
+      h('div', { class: 'grow' }, h('b', {}, r.title), h('span', { class: 'muted small block' }, describe(r))),
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`routine:${r.id}`) }, 'Edit')))));
+}
+
+function routineForm(ctx, routine) {
+  const title = h('input', { required: true, maxLength: 60, value: routine?.title ?? '', placeholder: 'Get dressed' });
+  const icon = iconPicker(routine?.icon ?? '👕');
+  const kidsFirst = [...ctx.state.members].sort((a, b) => (a.role === 'kid' ? 0 : 1) - (b.role === 'kid' ? 0 : 1));
+  const who = checks('For', kidsFirst.map((m) => [m.id, m.name]), routine?.memberIds ?? []);
+  const dayTypes = checks('Day types', Object.entries(DAY_TYPE_LABEL), routine?.dayTypes ?? ['school']);
+  const weekdays = checks('Only on', [1, 2, 3, 4, 5, 6, 0].map((d) => [String(d), WEEKDAYS[d]]), (routine?.weekdays ?? []).map(String));
+  const shows = timeInput(routine?.showAt ?? '07:30');
+  const due = timeInput(routine?.dueAt ?? '08:00');
+  const expires = timeInput(routine?.expiresAt ?? '09:00');
+  const reward = rewardInputs(routine?.reward);
+  const approval = h('input', { type: 'checkbox', checked: routine?.needsApproval ?? false });
+  return formShell(ctx, {
+    submitLabel: routine ? 'Save' : 'Add routine',
+    children: [
+      field('Title', title), field('Icon', icon), field('For', who), field('On these day types', dayTypes),
+      field('Only on these weekdays (none ticked means every day)', weekdays),
+      h('div', { class: 'times' }, field('Shows at', shows), field('Due at', due), field('Expires at', expires)),
+      ...reward.nodes,
+      h('label', { class: 'check' }, approval, 'A parent checks it'),
+    ],
+    onSubmit: () => {
+      const days = weekdays.values().map(Number);
+      const body = {
+        title: title.value, icon: icon.value(), memberIds: who.values(), dayTypes: dayTypes.values(),
+        weekdays: days.length ? days : null, showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
+        reward: reward.value(), needsApproval: approval.checked,
+      };
+      if (!body.memberIds.length) throw new Error('Pick who it’s for.');
+      if (!body.dayTypes.length) throw new Error('Pick at least one day type.');
+      return api(routine ? `/routines/${routine.id}` : '/routines', { method: routine ? 'PATCH' : 'POST', body });
+    },
+    extra: routine && h('button', {
+      class: 'btn btn-danger',
+      type: 'button',
+      onclick: async () => {
+        if (!confirm(`Delete “${routine.title}”? Today’s ticked tasks stay; the rest go.`)) return;
+        await api(`/routines/${routine.id}`, { method: 'DELETE' });
+        ctx.closeForm();
+        await ctx.refresh();
+      },
+    }, 'Delete'),
+  });
+}
+
+// --- Parents: day types -------------------------------------------------------
+
+export function daysPanel(ctx, days) {
+  const typesText = (types) => (types.length ? types.map((t) => DAY_TYPE_LABEL[t]).join(', ') : 'Nothing');
+  const label = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Days'),
+    h('p', { class: 'muted small' }, 'Routines run on the day types you pick. Change a day for everyone, like a PD day, or for one person, like a sick day.'),
+    days.map((d) => {
+      if (ctx.form === `day:${d.date}`) return dayForm(ctx, d);
+      const shared = d.overrides.find((o) => !o.memberId);
+      const personal = d.overrides.filter((o) => o.memberId);
+      return h('div', { class: 'item' },
+        h('div', { class: 'grow' },
+          h('b', {}, label(d.date)),
+          h('span', { class: `small block${shared ? '' : ' muted'}` }, `${typesText(shared?.types ?? d.defaultTypes)}${shared?.note ? ` · ${shared.note}` : ''}`),
+          personal.map((o) => h('span', { class: 'small block' }, `${ctx.state.members.find((m) => m.id === o.memberId)?.name}: ${typesText(o.types)}${o.note ? ` · ${o.note}` : ''}`))),
+        h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`day:${d.date}`) }, 'Change'));
+    }));
+}
+
+function dayForm(ctx, day) {
+  const who = h('select', {}, h('option', { value: '' }, 'Everyone'), ctx.state.members.map((m) => h('option', { value: m.id }, m.name)));
+  const current = () => day.overrides.find((o) => (o.memberId ?? '') === who.value);
+  const typesBox = h('div');
+  const note = h('input', { maxLength: 80, placeholder: 'PD day, sick, trip…' });
+  let types;
+  const paint = () => {
+    types = checks('Day types', Object.entries(DAY_TYPE_LABEL), current()?.types ?? day.defaultTypes);
+    typesBox.replaceChildren(types);
+    note.value = current()?.note ?? '';
+  };
+  who.addEventListener('change', paint);
+  paint();
+  return formShell(ctx, {
+    submitLabel: 'Save',
+    children: [
+      h('b', {}, day.date), field('For', who), field('This day is (none ticked means nothing runs)', typesBox), field('Note', note),
+    ],
+    onSubmit: () => api(`/days/${day.date}`, { method: 'PUT', body: { memberId: who.value || null, types: types.values(), note: note.value || null } }),
+    extra: h('button', {
+      class: 'btn',
+      type: 'button',
+      onclick: async () => {
+        if (!current()) return;
+        await api(`/days/${day.date}${who.value ? `?memberId=${encodeURIComponent(who.value)}` : ''}`, { method: 'DELETE' });
+        ctx.closeForm();
+        await ctx.refresh();
+      },
+    }, 'Back to normal'),
+  });
+}

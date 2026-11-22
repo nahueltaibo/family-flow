@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createEventBus } from '../src/events.js';
+import { tick } from '../src/scheduler.js';
+import { dateIn, zonedToUtc } from '../src/time.js';
+import { addMemberWithDevice, fakeClock, setUpFamily, testApp } from './helpers.js';
+
+const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
+const jo = { name: 'Jo', role: 'kid', color: '#d7a6f5', pin: '1357' };
+// Monday 2026-11-23, Toronto is UTC-5.
+const MONDAY = '2026-11-23';
+const SATURDAY = '2026-11-28';
+
+async function family(clock) {
+  const { app } = testApp({ now: clock.now });
+  const { admin, adminId } = await setUpFamily(app);
+  const kid = await addMemberWithDevice(app, admin, robin);
+  return { app, admin, adminId, kid };
+}
+
+const oneOff = (memberId, extra = {}) => ({
+  memberId, date: MONDAY, title: 'Feed the dog', icon: '🐶',
+  showAt: '07:30', dueAt: '08:00', expiresAt: '09:00', reward: { kind: 'points', amount: 5 }, ...extra,
+});
+
+const tasksOf = async (c) => (await c.get('/api/v1/tasks')).json();
+
+test('household times convert across daylight saving', () => {
+  assert.equal(new Date(zonedToUtc('2026-11-23', '08:30', 'America/Toronto')).toISOString(), '2026-11-23T13:30:00.000Z');
+  assert.equal(new Date(zonedToUtc('2026-07-01', '08:30', 'America/Toronto')).toISOString(), '2026-07-01T12:30:00.000Z');
+  assert.equal(dateIn('America/Toronto', Date.parse('2026-11-23T03:00:00Z')), '2026-11-22');
+});
+
+test('a one-off task opens, is ticked on time, and only by its owner', async () => {
+  const clock = fakeClock();
+  const { admin, kid } = await family(clock);
+  const res = await admin.post('/api/v1/tasks', oneOff(kid.id));
+  assert.equal(res.statusCode, 201);
+  const { id } = res.json().task;
+
+  assert.equal((await tasksOf(kid.device)).tasks[0].state, 'upcoming');
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 409);
+
+  clock.set('2026-11-23T12:45:00Z'); // 07:45
+  assert.equal((await tasksOf(kid.device)).tasks[0].state, 'open');
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/complete`)).statusCode, 403);
+  const done = (await kid.device.post(`/api/v1/tasks/${id}/complete`)).json().task;
+  assert.equal(done.state, 'done');
+  assert.equal(done.late, false);
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 409);
+
+  // Kids can't make or delete tasks.
+  assert.equal((await kid.device.post('/api/v1/tasks', oneOff(kid.id))).statusCode, 403);
+  assert.equal((await kid.device.delete(`/api/v1/tasks/${id}`)).statusCode, 403);
+});
+
+test('after due it is late, after expiry it is missed', async () => {
+  const clock = fakeClock();
+  const { admin, kid } = await family(clock);
+  const a = (await admin.post('/api/v1/tasks', oneOff(kid.id))).json().task.id;
+  const b = (await admin.post('/api/v1/tasks', oneOff(kid.id, { title: 'Brush teeth' }))).json().task.id;
+
+  clock.set('2026-11-23T13:30:00Z'); // 08:30, after due
+  assert.equal((await kid.device.post(`/api/v1/tasks/${a}/complete`)).json().task.late, true);
+
+  clock.set('2026-11-23T14:00:00Z'); // 09:00, expired
+  assert.equal((await kid.device.post(`/api/v1/tasks/${b}/complete`)).statusCode, 409);
+  const states = (await tasksOf(kid.device)).tasks.map((t) => [t.title, t.state]).sort();
+  assert.deepEqual(states, [['Brush teeth', 'missed'], ['Feed the dog', 'done']]);
+});
+
+test('the owner can undo for 10 s, a parent any time', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z');
+  const { admin, kid } = await family(clock);
+  const id = (await admin.post('/api/v1/tasks', oneOff(kid.id))).json().task.id;
+
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  clock.ms += 5_000;
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/undo`)).json().task.state, 'open');
+
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  clock.ms += 11_000;
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/undo`)).statusCode, 403);
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/undo`)).json().task.state, 'open');
+});
+
+test('a task that needs approval waits for a parent, who can send it back', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z');
+  const { admin, kid } = await family(clock);
+  const id = (await admin.post('/api/v1/tasks', oneOff(kid.id, { title: 'Tidy room', needsApproval: true }))).json().task.id;
+
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).json().task.review, 'pending');
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' })).statusCode, 403);
+
+  const back = (await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'reject' })).json().task;
+  assert.equal(back.state, 'open');
+  assert.equal(back.review, 'rejected');
+
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' })).json().task.review, 'approved');
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' })).statusCode, 409);
+});
+
+test('routines make tasks on matching day types and weekdays only', async () => {
+  const clock = fakeClock();
+  const { app, admin, kid } = await family(clock);
+  const other = await addMemberWithDevice(app, admin, jo);
+  const routine = {
+    title: 'Get dressed', icon: '👕', memberIds: [kid.id, other.id], dayTypes: ['school'],
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'minutes', amount: 10 },
+  };
+  assert.equal((await admin.post('/api/v1/routines', routine)).statusCode, 201);
+  assert.equal((await admin.post('/api/v1/routines', { ...routine, title: 'Piano', dayTypes: ['school'], weekdays: [3] })).statusCode, 201);
+
+  const monday = await tasksOf(kid.device);
+  assert.deepEqual(monday.tasks.map((t) => t.title).sort(), ['Get dressed', 'Get dressed']);
+  assert.equal(monday.tasks[0].reward.kind, 'minutes');
+  assert.equal(monday.tasks[0].showAt, '2026-11-23T12:00:00.000Z');
+
+  // Robin is home sick: their school routine goes, Jo's stays, and nothing is missed.
+  assert.equal((await admin.put(`/api/v1/days/${MONDAY}`, { memberId: kid.id, types: [], note: 'Sick' })).statusCode, 200);
+  const sick = await tasksOf(kid.device);
+  assert.deepEqual(sick.tasks.map((t) => t.memberId), [other.id]);
+  assert.deepEqual(sick.dayTypes[kid.id], []);
+
+  assert.equal((await admin.delete(`/api/v1/days/${MONDAY}?memberId=${kid.id}`)).statusCode, 204);
+  assert.equal((await tasksOf(kid.device)).tasks.length, 2);
+
+  clock.set(`${SATURDAY}T12:00:00Z`);
+  assert.equal((await tasksOf(kid.device)).tasks.length, 0);
+});
+
+test('editing a routine updates today’s untouched tasks and keeps ticked ones', async () => {
+  const clock = fakeClock('2026-11-23T12:10:00Z'); // 07:10
+  const { app, admin, kid } = await family(clock);
+  const other = await addMemberWithDevice(app, admin, jo);
+  const { routine } = (await admin.post('/api/v1/routines', {
+    title: 'Get dressed', memberIds: [kid.id, other.id], dayTypes: ['school'],
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'points', amount: 5 },
+  })).json();
+  const mine = (await tasksOf(kid.device)).tasks.find((t) => t.memberId === kid.id);
+  await kid.device.post(`/api/v1/tasks/${mine.id}/complete`);
+
+  await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '08:00', reward: { kind: 'points', amount: 8 } });
+  const after = (await tasksOf(admin)).tasks;
+  const ticked = after.find((t) => t.memberId === kid.id);
+  const untouched = after.find((t) => t.memberId === other.id);
+  assert.equal(ticked.id, mine.id);
+  assert.equal(ticked.reward.amount, 5);
+  assert.equal(untouched.reward.amount, 8);
+  assert.equal(untouched.dueAt, '2026-11-23T13:00:00.000Z');
+
+  // A routine task can't be deleted by hand; it would come straight back.
+  assert.equal((await admin.delete(`/api/v1/tasks/${untouched.id}`)).statusCode, 409);
+  assert.equal((await admin.delete(`/api/v1/routines/${routine.id}`)).statusCode, 204);
+  assert.deepEqual((await tasksOf(admin)).tasks.map((t) => t.id), [mine.id]);
+});
+
+test('bad input and other families are refused', async () => {
+  const clock = fakeClock();
+  const { app, db, admin, kid } = await (async () => {
+    const made = testApp({ now: clock.now });
+    const fam = await setUpFamily(made.app);
+    const k = await addMemberWithDevice(made.app, fam.admin, robin);
+    return { ...made, ...fam, kid: k };
+  })();
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { dueAt: '07:00' }))).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { date: '2026-02-30' }))).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/tasks', oneOff('nobody'))).statusCode, 404);
+  assert.equal((await admin.post('/api/v1/routines', {
+    title: 'X', memberIds: ['nobody'], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { kind: 'points', amount: 1 },
+  })).statusCode, 404);
+  assert.equal((await admin.put(`/api/v1/days/${MONDAY}`, { types: ['party'] })).statusCode, 400);
+  assert.equal((await admin.get('/api/v1/days?from=2026-11-01&to=2027-03-01')).statusCode, 400);
+
+  // A task in another household looks like it doesn't exist.
+  db.exec(`INSERT INTO households VALUES ('h2', 'Others', 'UTC', '2026-01-01');
+    INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('m2', 'h2', 'Other', 'kid', '#000000', 'x', '2026-01-01');
+    INSERT INTO tasks (id, household_id, member_id, date, title, show_at, due_at, expires_at, reward_kind, reward_amount, created_at)
+      VALUES ('t2', 'h2', 'm2', '${MONDAY}', 'Theirs', '2026-11-23T00:00:00Z', '2026-11-23T23:00:00Z', '2026-11-23T23:30:00Z', 'points', 1, '2026-01-01');`);
+  assert.equal((await admin.post('/api/v1/tasks/t2/undo')).statusCode, 404);
+  assert.equal((await admin.delete('/api/v1/tasks/t2')).statusCode, 404);
+  assert.ok(!(await tasksOf(admin)).tasks.some((t) => t.id === 't2'));
+  assert.ok(app);
+});
+
+test('the scheduler builds today and tells pages when a task opens', async () => {
+  const clock = fakeClock('2026-11-23T11:50:00Z'); // 06:50
+  const events = createEventBus();
+  const seen = [];
+  events.subscribe((n) => seen.push(n.type));
+  const { app } = testApp({ now: clock.now, events });
+  const { admin } = await setUpFamily(app);
+  const kid = await addMemberWithDevice(app, admin, robin);
+  await admin.post('/api/v1/routines', {
+    title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'],
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'points', amount: 5 },
+  });
+
+  seen.length = 0;
+  let last = tick(app, clock.now());
+  assert.deepEqual(seen, []);
+  clock.add(15); // 07:05, the task opened
+  last = tick(app, last);
+  assert.deepEqual(seen, ['tasks.changed']);
+
+  // A new day gets its tasks without anyone opening the page.
+  clock.set('2026-11-24T11:00:00Z');
+  tick(app, last);
+  assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE date = '2026-11-24'").get().n, 1);
+});

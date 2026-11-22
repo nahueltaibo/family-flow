@@ -8,6 +8,14 @@ export const ACTIONS = {
   'members.manage': ['admin'],
   'devices.manage': ['admin'],
   'audit.read': ['admin', 'parent'],
+  'tasks.read': ['admin', 'parent', 'kid'],
+  // Ticking is limited to your own tasks inside the route.
+  'tasks.complete': ['admin', 'parent', 'kid'],
+  'tasks.manage': ['admin', 'parent'],
+  'tasks.review': ['admin', 'parent'],
+  'routines.manage': ['admin', 'parent'],
+  'days.read': ['admin', 'parent', 'kid'],
+  'days.manage': ['admin', 'parent'],
 };
 
 export function can(role, action) {

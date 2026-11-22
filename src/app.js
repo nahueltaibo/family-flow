@@ -4,12 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { registerAuth } from './auth.js';
 import { createEventBus } from './events.js';
 import auditRoutes from './routes/audit.js';
+import dayRoutes from './routes/days.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import memberRoutes from './routes/members.js';
+import routineRoutes from './routes/routines.js';
 import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import streamRoutes from './routes/stream.js';
+import taskRoutes from './routes/tasks.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
@@ -35,6 +38,9 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(memberRoutes);
   app.register(deviceRoutes);
   app.register(auditRoutes);
+  app.register(taskRoutes);
+  app.register(routineRoutes);
+  app.register(dayRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, { root: WEB_DIR });
 
