@@ -77,6 +77,9 @@ export default async function sessionRoutes(app) {
     return { member: publicMember(member), idleSeconds: shared ? SCREEN_IDLE_S : null };
   });
 
+  // A touch on a shared screen: keeps the person's view open for another idle period.
+  app.post('/api/v1/session/touch', { config: { access: 'session.own' } }, async (request, reply) => reply.code(204).send());
+
   app.delete('/api/v1/session', { config: { access: 'session.own' } }, async (request, reply) => {
     endSession(app, request, reply);
     return reply.code(204).send();

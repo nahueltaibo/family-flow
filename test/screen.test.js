@@ -78,14 +78,16 @@ test('on the screen a PIN opens your own view, which closes after 20 s without a
   assert.equal(res.idleSeconds, 20);
   assert.equal((await screen.get('/api/v1/session')).json().member.name, 'Robin');
 
-  // Each request keeps it open for another 20 s.
+  // A change or a touch keeps it open for another 20 s; reads don't.
   clock.ms += 15_000;
   assert.equal((await screen.post(`/api/v1/tasks/${id}/complete`)).statusCode, 200);
   clock.ms += 15_000;
+  assert.equal((await screen.post('/api/v1/session/touch')).statusCode, 204);
+  clock.ms += 15_000;
   assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).json().balances.points, 15);
 
-  // Left alone, it closes, and the screen is back to the family view.
-  clock.ms += 21_000;
+  // Background reads alone don't hold it: 20 s after the last touch, it closes.
+  clock.ms += 6_000;
   const after = (await screen.get('/api/v1/session')).json();
   assert.equal(after.member, null);
   assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).statusCode, 403);

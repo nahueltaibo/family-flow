@@ -119,8 +119,9 @@ function resolveIdentity(app, request) {
     if (shared) request.member = screenIdentity(device);
     return;
   }
-  // Each request on a shared screen pushes the idle end out again.
-  if (row.idle_seconds) {
+  // On a shared screen a change or a touch pushes the idle end out; background reads don't,
+  // so a page that refreshes itself can't hold someone's view open.
+  if (row.idle_seconds && request.method !== 'GET') {
     app.db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(new Date(app.now() + row.idle_seconds * 1000).toISOString(), row.session_id);
   }
   request.sessionId = row.session_id;

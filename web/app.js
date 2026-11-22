@@ -581,5 +581,5 @@ setInterval(() => {
     });
     return;
   }
-  if (state?.member) render().catch(() => {});
+  if (state?.member && !state.screen) render().catch(() => {});
 }, 15_000);

@@ -57,7 +57,7 @@ export async function familyView(ctx, openPin) {
 
   const detail = h('aside', { class: 'screen-detail' },
     h('div', { class: 'screen-clock' },
-      h('span', { class: 'screen-time' }, clockIn(tz, { hour: 'numeric', minute: '2-digit' })),
+      h('span', { class: 'screen-time', 'data-tz': tz }, clockIn(tz, { hour: 'numeric', minute: '2-digit' })),
       h('span', { class: 'screen-date' }, clockIn(tz, { weekday: 'long', month: 'long', day: 'numeric' }))),
     wx && h('div', { class: 'screen-card' },
       h('div', { class: 'row' }, h('span', { class: 'weather-icon', 'aria-hidden': 'true' }, WEATHER_ICON[wx.kind]), h('b', { class: 'big' }, `${wx.hi}° / ${wx.lo}°`)),
@@ -115,16 +115,31 @@ export async function familyView(ctx, openPin) {
  * The bar above a member's own view on the shared screen. It counts down the
  * idle time; any touch starts it again, and at zero the view closes.
  */
+let deadline = null;
+let lastTouchSent = 0;
+const TOUCH_EVERY_MS = 5_000;
+
 export function focusBar(ctx, idleSeconds, close) {
   const me = ctx.state.member;
   const left = h('span', { class: 'muted small' });
-  let deadline = Date.now() + idleSeconds * 1000;
-  const reset = () => { deadline = Date.now() + idleSeconds * 1000; };
+  // Kept across redraws: a live update or a refresh must not restart the countdown.
+  deadline ??= Date.now() + idleSeconds * 1000;
+  const reset = () => {
+    deadline = Date.now() + idleSeconds * 1000;
+    if (Date.now() - lastTouchSent > TOUCH_EVERY_MS) {
+      lastTouchSent = Date.now();
+      api('/session/touch', { method: 'POST' }).catch(() => {});
+    }
+  };
+  const finish = () => {
+    deadline = null;
+    close();
+  };
   const tick = () => {
     const s = Math.ceil((deadline - Date.now()) / 1000);
     if (s <= 0) {
       stop();
-      close();
+      finish();
       return;
     }
     left.textContent = `Closes in ${s} s`;
@@ -142,7 +157,7 @@ export function focusBar(ctx, idleSeconds, close) {
     node: h('div', { class: 'panel row focus-bar' },
       avatar(me, 'avatar-lg'),
       h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), left),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { stop(); close(); } }, 'Done')),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { stop(); finish(); } }, 'Done')),
   };
 }
 
@@ -152,3 +167,10 @@ export function offlineBanner(lastOk) {
   return h('div', { class: 'offline', role: 'status' }, `Offline${at ? ` · last updated ${at}` : ''}. Ticks can’t be saved until it’s back.`);
 }
 
+
+// The clock keeps time on its own, even while the screen is offline and can't redraw.
+setInterval(() => {
+  for (const el of document.querySelectorAll('.screen-time[data-tz]')) {
+    el.textContent = clockIn(el.dataset.tz, { hour: 'numeric', minute: '2-digit' });
+  }
+}, 10_000);
