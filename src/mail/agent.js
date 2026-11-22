@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withInternalAgent } from '../agent.js';
+import { credentialFor, overLimit, recordUsage } from '../ai.js';
 import { allowed } from '../permissions.js';
 import { callAction, inputSchema } from '../routes/mcp.js';
 import { dateIn } from '../time.js';
@@ -144,6 +145,11 @@ export async function handleMessage(app, deps, raw) {
     return { status: 'undone', reply: lines.length ? lines.join('\n') : 'There was nothing to take back in this thread.', msg };
   }
 
+  if (overLimit(app, household.id)) {
+    log('limited', 'Monthly Claude limit reached');
+    return { status: 'limited', reply: 'Your family has used this month’s Claude limit, so nothing was done. An admin can raise it in Family Flow.', msg };
+  }
+
   const actions = app.actions.filter((a) => MAIL_ACTIONS.includes(a.name) && allowed(identity, a.access));
   const ctx = {
     members: db.prepare('SELECT id, name, role FROM members WHERE household_id = ? ORDER BY created_at').all(household.id),
@@ -165,9 +171,12 @@ export async function handleMessage(app, deps, raw) {
   if (msg.attachments.length) header.push(`Attached files in the working folder: ${msg.attachments.map((a) => a.filename).join(', ')}`);
   if (msg.otherAttachments.length) header.push(`Other attachments (not readable): ${msg.otherAttachments.join(', ')}`);
 
-  const proposal = await deps.askClaude({ system, prompt: `${header.join('\n')}\n\n${msg.text}`, schema: actionsSchema(actions), files: msg.attachments });
+  const credential = credentialFor(app, household.id);
+  const answer = await deps.askClaude({ system, prompt: `${header.join('\n')}\n\n${msg.text}`, schema: actionsSchema(actions), files: msg.attachments, credential });
+  const proposal = answer.output;
 
   const mailId = randomUUID();
+  recordUsage(app, { householdId: household.id, memberId: member.id, source: 'mail', refId: mailId, answer, credential });
   const done = [];
   const skipped = [];
   const steps = [];

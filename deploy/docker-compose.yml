@@ -12,6 +12,8 @@ services:
       - FF_MAIL_USER=${FF_MAIL_USER:-}
       - FF_MAIL_PASSWORD=${FF_MAIL_PASSWORD:-}
       - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Seals families' own Claude credentials. Without it, a key file in the data folder is used.
+      - FF_SECRET_KEY=${FF_SECRET_KEY:-}
     volumes:
       # The database and its daily snapshots in backups/.
       - ${APPDATA_ROOT}/family-flow:/app/data

@@ -1,11 +1,14 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { lookup } from 'node:dns/promises';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { registerCatalog } from './agent.js';
 import { registerAuth } from './auth.js';
+import { secretBox } from './secrets.js';
 import { createEventBus } from './events.js';
 import agentRoutes from './routes/agent.js';
+import aiRoutes from './routes/ai.js';
 import auditRoutes from './routes/audit.js';
 import dayRoutes from './routes/days.js';
 import eventRoutes from './routes/events.js';
@@ -27,7 +30,7 @@ import weatherRoutes from './routes/weather.js';
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32) } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
   // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
   const app = Fastify({ logger, trustProxy: true, ajv: { customOptions: { removeAdditional: false } } });
@@ -38,6 +41,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('net', net);
   app.decorate('mailAddress', mailAddress);
   app.decorate('mailer', mailer);
+  app.decorate('secrets', secretBox(secretKey));
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
   registerCatalog(app);
@@ -65,6 +69,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(mcpRoutes);
   app.register(mailRoutes);
   app.register(meRoutes);
+  app.register(aiRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

@@ -48,7 +48,8 @@ function fakes(answers) {
         asked.push(args);
         const next = answers.shift();
         if (next instanceof Error) throw next;
-        return typeof next === 'function' ? next(args) : next;
+        const output = typeof next === 'function' ? next(args) : next;
+        return { output, usage: { input_tokens: 4000, output_tokens: 300 }, costUsd: 0.0165, model: 'claude-test' };
       },
     },
   };

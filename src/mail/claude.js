@@ -6,11 +6,11 @@ import path from 'node:path';
 const TIMEOUT_MS = 5 * 60_000;
 
 /**
- * Asks Claude Code, headless, for a JSON answer that fits `schema`. Its only
- * tool is reading the attachments, from a folder that holds nothing else, so an
- * email can inform the answer but never make Claude act.
+ * Asks Claude Code, headless, for a JSON answer that fits `schema`, and reports
+ * what it used. Its only tool is reading the attachments, from a folder that
+ * holds nothing else, so an email can inform the answer but never make Claude act.
  */
-export async function askClaude({ bin = 'claude', model = 'sonnet', system, prompt, schema, files = [] }) {
+export async function askClaude({ bin = 'claude', model = 'sonnet', system, prompt, schema, files = [], credential = null }) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ff-mail-'));
   try {
     for (const f of files) await fs.writeFile(path.join(dir, f.filename), f.content);
@@ -22,7 +22,7 @@ export async function askClaude({ bin = 'claude', model = 'sonnet', system, prom
       '--system-prompt', system,
     ];
     if (files.length) args.push('--allowedTools', 'Read');
-    const { code, stdout, stderr } = await run(bin, args, prompt, dir);
+    const { code, stdout, stderr } = await run(bin, args, prompt, dir, credentialEnv(process.env, credential));
     let out;
     try {
       out = JSON.parse(stdout);
@@ -32,15 +32,31 @@ export async function askClaude({ bin = 'claude', model = 'sonnet', system, prom
     if (out.is_error || typeof out.structured_output !== 'object' || !out.structured_output) {
       throw new Error(`claude: ${String(out.result ?? '').slice(0, 300)}`);
     }
-    return out.structured_output;
+    return {
+      output: out.structured_output,
+      usage: out.usage ?? {},
+      // Claude's own estimate at list prices, also on a subscription.
+      costUsd: out.total_cost_usd ?? null,
+      model: Object.keys(out.modelUsage ?? {})[0] ?? model,
+    };
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
 
-function run(bin, args, input, cwd) {
+/** The environment Claude runs with: a family's own credential replaces the server's, never adds to it. */
+export function credentialEnv(base, credential) {
+  const env = { ...base, DISABLE_AUTOUPDATER: '1' };
+  if (!credential) return env;
+  delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  delete env.ANTHROPIC_API_KEY;
+  env[credential.kind === 'api_key' ? 'ANTHROPIC_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'] = credential.secret;
+  return env;
+}
+
+function run(bin, args, input, cwd, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, env: { ...process.env, DISABLE_AUTOUPDATER: '1' } });
+    const child = spawn(bin, args, { cwd, env });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {

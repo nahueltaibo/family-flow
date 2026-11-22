@@ -7,6 +7,7 @@ import { startMailAgent } from './mail/agent.js';
 import { askClaude } from './mail/claude.js';
 import { gmailInbox, gmailMailer, gmailSender, gmailTransport } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
+import { loadSecretKey } from './secrets.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -18,6 +19,7 @@ const devMailer = async ({ to, subject, text }) => app.log.warn({ to, subject, t
 const app = buildApp({
   db,
   logger: true,
+  secretKey: loadSecretKey(process.env, config.dataDir),
   mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
   mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,
 });

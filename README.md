@@ -108,6 +108,8 @@ flowchart TD
 | `POST /mcp` | Claude token | MCP over HTTP |
 | `GET`, `POST`, `DELETE /api/v1/me/email`, `POST /api/v1/me/email/verify` | signed in | Your own email for Claude, confirmed by a code |
 | `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
+| `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
+| `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -206,6 +208,15 @@ flowchart TD
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
 - **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
+
+## Paying for Claude
+
+The Claude panel's MCP connection runs Claude on each person's own computer, on their own plan, so the server pays nothing for it. The email agent runs Claude on the server, so its use is metered.
+
+- **Every call is recorded:** family, person, model, tokens, and Claude's own cost estimate at list prices. Parents see this month's use in the Claude panel, by person, with whose credential paid.
+- **A monthly cap:** an admin can cap tokens per month. At the cap, email stops without calling Claude and tells the sender.
+- **A family's own credential:** an admin can paste the family's Claude subscription token (`claude setup-token`) or an Anthropic API key. That family's email then runs on it instead of the server's. It's sealed with AES-256-GCM and never shown again, only its last 4 characters.
+- **The server's key:** set `FF_SECRET_KEY` (32 random bytes, base64) to seal credentials. Without it, the server makes `secret.key` in the data folder, which protects a copied database but not a copied data folder.
 
 ## On phones and tablets
 

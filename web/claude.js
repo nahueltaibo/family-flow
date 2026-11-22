@@ -1,4 +1,5 @@
 import { api, h, timeAgo } from './dom.js';
+import { usageSection } from './usage.js';
 
 let fieldCount = 0;
 function field(label, input) {
@@ -25,7 +26,7 @@ function copyButton(text) {
 }
 
 export async function claudePanel(ctx) {
-  const [{ tokens }, mail, { messages }] = await Promise.all([api('/agent/tokens'), api('/mail/settings'), api('/mail')]);
+  const [{ tokens }, mail, { messages }, usage] = await Promise.all([api('/agent/tokens'), api('/mail/settings'), api('/mail'), usageSection(ctx)]);
   const admin = ctx.state.member.role === 'admin';
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const command = (token) => `claude mcp add --transport http family-flow ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
@@ -67,7 +68,8 @@ export async function claudePanel(ctx) {
     list,
     ctx.form === 'claude' ? connectForm(ctx, admin) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('claude') }, 'Connect Claude'),
     error,
-    mailSection(ctx, mail, messages));
+    mailSection(ctx, mail, messages),
+    usage);
 }
 
 const STATUS = { done: 'Done', nothing: 'Nothing to do', undone: 'Undo', failed: 'Couldn’t read it' };
