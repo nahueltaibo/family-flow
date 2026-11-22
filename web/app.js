@@ -398,7 +398,14 @@ function activityPanel(entries) {
       h('span', { class: 'muted small nowrap' }, timeAgo(e.at)))));
 }
 
-refresh().catch((err) => show(h('p', { class: 'error' }, err.message)));
+refresh().catch((err) => show(h('section', { class: 'panel' },
+  h('p', { class: 'error' }, err.message),
+  h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Try again'))));
+
+// Service workers need HTTPS or localhost. Over plain HTTP the app still works, just not offline.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 // Countdowns and the undo window move with the clock, so a signed-in page redraws
 // every 15 s, unless a form is open.

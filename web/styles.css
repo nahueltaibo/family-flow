@@ -35,6 +35,8 @@
 
 body {
   margin: 0;
+  /* Room for the notch and home bar when it runs as an installed app. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--surface);
   color: var(--ink);
   font: 16px/24px Inter, system-ui, sans-serif;
@@ -211,3 +213,6 @@ h2 + .item { border-top: 0; }
 input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
 /* On a phone the buttons wrap under the text instead of squeezing it. */
 .item > .grow { flex: 1 1 220px; }
+.progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
+.progress > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s; }
+.chip-accent { align-self: flex-start; margin: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }

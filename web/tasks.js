@@ -108,10 +108,32 @@ export function myTasksPanel(ctx) {
 
 // --- Parents: today across the family ----------------------------------------
 
+/** One person's day at a glance. Upcoming tasks count toward the total, not as late. */
+export function summarize(tasks) {
+  const done = tasks.filter((t) => t.state === 'done').length;
+  return {
+    total: tasks.length,
+    done,
+    waiting: tasks.filter((t) => t.review === 'pending').length,
+    missed: tasks.filter((t) => t.state === 'missed').length,
+    late: tasks.filter((t) => t.state === 'open' && now() >= Date.parse(t.dueAt)).length,
+  };
+}
+
+function summaryLine(s) {
+  return [
+    `${s.done} of ${s.total} done`,
+    s.waiting && `${s.waiting} waiting for you`,
+    s.late && `${s.late} late`,
+    s.missed && `${s.missed} missed`,
+  ].filter(Boolean).join(' · ');
+}
+
 export function todayPanel(ctx) {
   const tz = ctx.state.household.timezone;
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
+  const waitingTotal = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
 
   const row = (task) => h('div', { class: 'item' },
     h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
@@ -134,10 +156,21 @@ export function todayPanel(ctx) {
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
     ctx.form === 'task' && taskForm(ctx),
     people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
-    people.map((m) => h('div', { class: 'person-tasks' },
-      h('div', { class: 'row' }, avatar(m), h('b', {}, m.name),
-        h('span', { class: 'muted small' }, (ctx.tasks.dayTypes[m.id] ?? []).map((t) => DAY_TYPE_LABEL[t]).join(', ') || 'Day off')),
-      ctx.tasks.tasks.filter((t) => t.memberId === m.id).map(row))),
+    waitingTotal > 0 && h('p', { class: 'chip chip-accent' }, `${waitingTotal} ${waitingTotal === 1 ? 'task is' : 'tasks are'} waiting for your OK`),
+    people.map((m) => {
+      const theirs = ctx.tasks.tasks.filter((t) => t.memberId === m.id);
+      const s = summarize(theirs);
+      return h('div', { class: 'person-tasks' },
+        h('div', { class: 'row' }, avatar(m),
+          h('div', { class: 'grow' },
+            h('b', {}, m.name),
+            h('span', { class: 'muted small block' }, `${summaryLine(s)} · ${(ctx.tasks.dayTypes[m.id] ?? []).map((t) => DAY_TYPE_LABEL[t]).join(', ') || 'Day off'}`))),
+        h('div', {
+          class: 'progress', role: 'progressbar', 'aria-label': `${m.name}: ${summaryLine(s)}`,
+          'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
+        }, h('span', { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%;background:${m.color}` })),
+        theirs.map(row));
+    }),
     error);
 }
 
