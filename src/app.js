@@ -42,7 +42,14 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(routineRoutes);
   app.register(dayRoutes);
   app.register(streamRoutes);
-  app.register(fastifyStatic, { root: WEB_DIR });
+  app.register(fastifyStatic, {
+    root: WEB_DIR,
+    // This version passes Fastify's reply, not the raw response.
+    setHeaders(reply, filePath) {
+      if (filePath.endsWith('sw.js')) reply.header('cache-control', 'no-cache');
+      if (filePath.endsWith('.webmanifest')) reply.header('content-type', 'application/manifest+json');
+    },
+  });
 
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found.' });

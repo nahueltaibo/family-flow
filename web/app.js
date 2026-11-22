@@ -35,6 +35,11 @@ function connectStream() {
   stream = new EventSource('/api/v1/stream');
   stream.onopen = () => { live.hidden = false; };
   stream.onerror = () => { live.hidden = true; };
+  // The stream notices a lost network late, so a failed call or the browser says so first.
+  const offline = () => { live.hidden = true; };
+  window.addEventListener('ff:offline', offline);
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', () => { live.hidden = stream?.readyState !== EventSource.OPEN; });
   // An open form keeps what was typed; the next save or cancel refreshes anyway.
   const onChange = () => { if (!screen.form) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
@@ -398,7 +403,14 @@ function activityPanel(entries) {
       h('span', { class: 'muted small nowrap' }, timeAgo(e.at)))));
 }
 
-refresh().catch((err) => show(h('p', { class: 'error' }, err.message)));
+refresh().catch((err) => show(h('section', { class: 'panel' },
+  h('p', { class: 'error' }, err.message),
+  h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Try again'))));
+
+// Service workers need HTTPS or localhost. Over plain HTTP the app still works, just not offline.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 // Countdowns and the undo window move with the clock, so a signed-in page redraws
 // every 15 s, unless a form is open.

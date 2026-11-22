@@ -14,11 +14,17 @@ export function h(tag, props = {}, ...children) {
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`/api/v1${path}`, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    window.dispatchEvent(new Event('ff:offline'));
+    throw Object.assign(new Error('Can’t reach Family Flow right now. Nothing was saved. Check the Wi-Fi and try again.'), { offline: true });
+  }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status, data });
   return data;
