@@ -20,6 +20,11 @@ export const ACTIONS = {
   'rewards.read': ['admin', 'parent', 'kid'],
   'rewards.request': ['admin', 'parent', 'kid'],
   'rewards.manage': ['admin', 'parent'],
+  'events.read': ['admin', 'parent', 'kid'],
+  'events.manage': ['admin', 'parent'],
+  'feeds.manage': ['admin', 'parent'],
+  'weather.read': ['admin', 'parent', 'kid'],
+  'household.manage': ['admin'],
 };
 
 export function can(role, action) {

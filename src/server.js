@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { startOutsideRefresher } from './calendar.js';
 import { backupDaily } from './backup.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
@@ -22,11 +23,13 @@ const runBackup = () => {
 runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
 const stopScheduler = startScheduler(app);
+const stopRefresher = startOutsideRefresher(app);
 
 const shutdown = async (signal) => {
   app.log.info({ signal }, 'shutting down');
   clearInterval(backupTimer);
   stopScheduler();
+  stopRefresher();
   await app.close();
   db.close();
   process.exit(0);

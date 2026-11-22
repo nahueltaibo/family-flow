@@ -1,4 +1,5 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
+import { calendarPanel, weatherCard } from './calendar.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
@@ -47,6 +48,8 @@ function connectStream() {
   stream.addEventListener('device.changed', onChange);
   stream.addEventListener('tasks.changed', onChange);
   stream.addEventListener('rewards.changed', onChange);
+  stream.addEventListener('events.changed', onChange);
+  stream.addEventListener('weather.changed', onChange);
 }
 
 async function render() {
@@ -241,22 +244,28 @@ async function homeView() {
     refresh,
   };
   const mine = myTasksPanel(ctx);
-  if (me.role === 'kid') return [header, mine, await myRewardsPanel(ctx)];
+  if (me.role === 'kid') {
+    const [weather, rewards, calendar] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), calendarPanel(ctx)]);
+    return [header, weather, mine, rewards, calendar].filter(Boolean);
+  }
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days, rewards, week] = await Promise.all([
+  const [devices, audit, routines, days, rewards, week, weather, calendar] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
     api('/routines').then((r) => r.routines),
     api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
     rewardsPanel(ctx),
     weekPanel(ctx, ctx.tasks.today),
+    weatherCard(ctx),
+    calendarPanel(ctx),
   ]);
   const panels = [header];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
+  panels.push(weather);
   // A parent's own tasks only show when they have some.
   if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
-  panels.push(todayPanel(ctx), rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
+  panels.push(todayPanel(ctx), calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
   if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
@@ -413,6 +422,13 @@ function describe(entry) {
     case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'points'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;
+    case 'event.created': return `${actor} added “${target}” on ${dayName(entry.detail?.date)}`;
+    case 'event.updated': return `${actor} changed “${target}”`;
+    case 'event.skipped': return `${actor} removed “${target}” on ${dayName(entry.detail?.date)} only`;
+    case 'event.deleted': return `${actor} deleted “${target}”`;
+    case 'feed.added': return `${actor} added the calendar link “${target}”`;
+    case 'feed.removed': return `${actor} removed the calendar link “${target}”`;
+    case 'household.location': return `${actor} set the town to ${entry.detail?.name}`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }
