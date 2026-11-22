@@ -31,11 +31,15 @@ async function turnOffPush(sub) {
 /** The bell in the header: a count of unread notices that opens the list. */
 export async function bell(ctx) {
   const data = await api('/notifications');
+  // A notice that lands while the list is open is seen at once.
+  if (open && data.unread) {
+    await api('/notifications/read', { method: 'POST' }).catch(() => {});
+    data.unread = 0;
+  }
   const button = h('button', {
     class: 'btn bell', type: 'button', 'aria-expanded': String(open), 'aria-label': data.unread ? `Notifications, ${data.unread} new` : 'Notifications',
-    onclick: async () => {
+    onclick: () => {
       open = !open;
-      if (open && data.unread) await api('/notifications/read', { method: 'POST' }).catch(() => {});
       ctx.rerender();
     },
   }, '🔔', data.unread ? h('span', { class: 'bell-count' }, String(data.unread)) : null);

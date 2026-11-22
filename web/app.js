@@ -300,7 +300,7 @@ async function homeView() {
   const me = state.member;
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
   const notices = await bell({ rerender });
-  const header = h('section', { class: 'panel row' },
+  const header = h('section', { class: 'panel row home-header' },
     avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
     notices.button,
