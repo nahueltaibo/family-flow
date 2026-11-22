@@ -1,5 +1,6 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { calendarPanel, weatherCard } from './calendar.js';
+import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
@@ -262,7 +263,7 @@ async function homeView() {
   }
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days, rewards, week, weather, calendar, lists] = await Promise.all([
+  const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
     api('/routines').then((r) => r.routines),
@@ -272,6 +273,7 @@ async function homeView() {
     weatherCard(ctx),
     calendarPanel(ctx),
     listsPanel(ctx),
+    claudePanel(ctx),
   ]);
   const panels = [header];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
@@ -280,6 +282,7 @@ async function homeView() {
   if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
   panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
   if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
+  panels.push(claude);
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
 }
@@ -446,6 +449,8 @@ function describe(entry) {
     case 'list.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'list.deleted': return `${actor} deleted the list “${target}”`;
     case 'list.cleared': return `${actor} cleared ${entry.detail?.count} done from “${target}”`;
+    case 'agent.connected': return `${actor} connected Claude as “${target}”${entry.detail?.onItsOwn ? ', on its own' : ''}`;
+    case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }

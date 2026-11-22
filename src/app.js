@@ -2,14 +2,17 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
+import { registerCatalog } from './agent.js';
 import { registerAuth } from './auth.js';
 import { createEventBus } from './events.js';
+import agentRoutes from './routes/agent.js';
 import auditRoutes from './routes/audit.js';
 import dayRoutes from './routes/days.js';
 import eventRoutes from './routes/events.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import listRoutes from './routes/lists.js';
+import mcpRoutes from './routes/mcp.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
 import routineRoutes from './routes/routines.js';
@@ -32,6 +35,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('net', net);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
+  registerCatalog(app);
 
   app.setErrorHandler((err, request, reply) => {
     if (err.validation) return reply.code(400).send({ error: err.message });
@@ -52,6 +56,8 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(eventRoutes);
   app.register(weatherRoutes);
   app.register(listRoutes);
+  app.register(agentRoutes);
+  app.register(mcpRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

@@ -78,6 +78,9 @@ export default async function taskRoutes(app) {
     if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
     if (!isRealDate(body.date)) return reply.code(400).send({ error: 'Not a real date.' });
     if (!timesInOrder(body)) return reply.code(400).send({ error: 'Times must go shows, then due, then expires.' });
+    if (request.member.agent && !request.member.agent.memberId && body.reward.amount > 0) {
+      return reply.code(403).send({ error: 'On its own, Claude can only add tasks with no reward. A parent sets rewards.' });
+    }
     const member = db.prepare('SELECT id, name FROM members WHERE id = ? AND household_id = ?').get(body.memberId, householdId);
     if (!member) return reply.code(404).send({ error: 'No such member.' });
 
