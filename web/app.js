@@ -145,7 +145,8 @@ function pinView(member) {
     try {
       await signIn(member, digits);
     } catch (err) {
-      fail(error, err.data?.attemptsLeft ? new Error(`Wrong PIN. ${err.data.attemptsLeft} tries left.`) : err);
+      const left = err.data?.attemptsLeft;
+      fail(error, left ? new Error(`Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left.`) : err);
       digits = '';
       paint();
       busy = false;

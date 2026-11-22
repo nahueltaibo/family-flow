@@ -30,11 +30,20 @@ export const avatar = (member, size = '') => h('span', {
   'aria-hidden': 'true',
 }, member.avatar || member.name.slice(0, 1).toUpperCase());
 
-export function guessDeviceName() {
-  const ua = navigator.userAgent;
-  if (/iPad|Tablet|Android(?!.*Mobile)/.test(ua)) return 'Tablet';
-  if (/iPhone|Android/.test(ua)) return 'Phone';
-  return 'Computer';
+/** A starting name like "Chrome on Windows". The person can change it before asking. */
+export function guessDeviceName(ua = navigator.userAgent) {
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /Firefox\//.test(ua) ? 'Firefox'
+      : /Chrome\//.test(ua) ? 'Chrome'
+        : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /iPad/.test(ua) ? 'iPad'
+    : /iPhone/.test(ua) ? 'iPhone'
+      : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+        : /Windows/.test(ua) ? 'Windows'
+          : /Mac OS X/.test(ua) ? 'Mac'
+            : /CrOS/.test(ua) ? 'Chromebook'
+              : /Linux/.test(ua) ? 'Linux' : 'this device';
+  return `${browser} on ${os}`;
 }
 
 export function timeAgo(iso) {
