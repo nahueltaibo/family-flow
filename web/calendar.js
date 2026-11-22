@@ -138,13 +138,16 @@ export async function calendarPanel(ctx) {
   const parent = isParent(ctx);
   const move = (dir) => () => {
     view.anchor = view.mode === 'week' ? addDays(view.anchor, dir * 7) : addDays(`${view.anchor.slice(0, 7)}-15`, dir * 30);
-    view.selected = view.mode === 'week' ? mondayOf(view.anchor) : `${view.anchor.slice(0, 7)}-01`;
-    if (view.anchor.slice(0, 7) === today.slice(0, 7) || (view.mode === 'week' && mondayOf(view.anchor) === mondayOf(today))) view.selected = today;
+    // The selected day, which new events start on, stays inside what's on screen.
+    const showsToday = view.mode === 'week' ? mondayOf(view.anchor) === mondayOf(today) : view.anchor.slice(0, 7) === today.slice(0, 7);
+    view.selected = showsToday ? today : view.mode === 'week' ? mondayOf(view.anchor) : `${view.anchor.slice(0, 7)}-01`;
     ctx.rerender();
   };
   const setMode = (mode) => () => { view.mode = mode; view.anchor = view.selected; ctx.rerender(); };
   const title = view.mode === 'week'
-    ? `${dayLabel(from, { month: 'short', day: 'numeric' })} – ${dayLabel(to, { month: 'short', day: 'numeric' })}`
+    ? (from.slice(0, 7) === to.slice(0, 7)
+      ? `${dayLabel(from, { month: 'short', day: 'numeric' })}–${Number(to.slice(8))}`
+      : `${dayLabel(from, { month: 'short', day: 'numeric' })} – ${dayLabel(to, { month: 'short', day: 'numeric' })}`)
     : dayLabel(`${view.anchor.slice(0, 7)}-15`, { month: 'long', year: 'numeric' });
 
   const formFor = ctx.form?.startsWith('event:') ? ctx.form : null;
