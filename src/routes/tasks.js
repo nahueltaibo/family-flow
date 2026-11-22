@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { settleAfterTaskChange, settleDay } from '../rewards.js';
 import { householdOf, materialize, publicTask, REWARD_KINDS, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
 
@@ -92,6 +93,8 @@ export default async function taskRoutes(app) {
       .run(task.id, householdId, task.member_id, task.date, title, task.icon, task.show_at, task.due_at, task.expires_at,
         task.reward_kind, task.reward_amount, task.needs_approval, app.nowIso(), request.member.id);
     recordAudit(app, householdId, { member: request.member, action: 'task.created', target: target(task), detail: { for: member.name, date: task.date } });
+    // A new task can take back today's all-done bonus until it's done too.
+    settleDay(app, householdId, task.date, request.member.id);
     changed(householdId, task.id);
     return reply.code(201).send({ task: publicTask(task, app.now()) });
   });
@@ -102,6 +105,7 @@ export default async function taskRoutes(app) {
     if (task.routine_id) return reply.code(409).send({ error: 'This comes from a routine. Change the routine or the day instead.' });
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
     recordAudit(app, task.household_id, { member: request.member, action: 'task.deleted', target: target(task) });
+    settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return reply.code(204).send();
   });
@@ -121,6 +125,7 @@ export default async function taskRoutes(app) {
     db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = ?, review = ?, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?')
       .run(new Date(now).toISOString(), request.member.id, late, review, task.id);
     recordAudit(app, task.household_id, { member: request.member, action: 'task.completed', target: target(task), detail: late ? { late: true } : null });
+    settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return { task: publicTask(find(request), now) };
   });
@@ -134,6 +139,7 @@ export default async function taskRoutes(app) {
     if (!own && !isParent(request.member)) return reply.code(403).send({ error: 'Too late to undo. Ask a parent.' });
     db.prepare('UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?').run(task.id);
     recordAudit(app, task.household_id, { member: request.member, action: 'task.undone', target: target(task) });
+    settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return { task: publicTask(find(request), app.now()) };
   });
@@ -148,6 +154,7 @@ export default async function taskRoutes(app) {
     if (approve) db.prepare("UPDATE tasks SET review = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
     else db.prepare("UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
     recordAudit(app, task.household_id, { member: request.member, action: approve ? 'task.approved' : 'task.rejected', target: target(task) });
+    settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return { task: publicTask(find(request), app.now()) };
   });

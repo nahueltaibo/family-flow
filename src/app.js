@@ -8,6 +8,7 @@ import dayRoutes from './routes/days.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import memberRoutes from './routes/members.js';
+import rewardRoutes from './routes/rewards.js';
 import routineRoutes from './routes/routines.js';
 import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
@@ -41,6 +42,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(taskRoutes);
   app.register(routineRoutes);
   app.register(dayRoutes);
+  app.register(rewardRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

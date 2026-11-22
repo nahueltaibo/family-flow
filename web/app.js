@@ -1,4 +1,5 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
+import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
@@ -45,6 +46,7 @@ function connectStream() {
   stream.addEventListener('member.changed', onChange);
   stream.addEventListener('device.changed', onChange);
   stream.addEventListener('tasks.changed', onChange);
+  stream.addEventListener('rewards.changed', onChange);
 }
 
 async function render() {
@@ -239,20 +241,22 @@ async function homeView() {
     refresh,
   };
   const mine = myTasksPanel(ctx);
-  if (me.role === 'kid') return [header, mine];
+  if (me.role === 'kid') return [header, mine, await myRewardsPanel(ctx)];
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days] = await Promise.all([
+  const [devices, audit, routines, days, rewards, week] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
     api('/routines').then((r) => r.routines),
     api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
+    rewardsPanel(ctx),
+    weekPanel(ctx, ctx.tasks.today),
   ]);
   const panels = [header];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
   // A parent's own tasks only show when they have some.
   if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
-  panels.push(todayPanel(ctx), routinesPanel(ctx, routines), daysPanel(ctx, days));
+  panels.push(todayPanel(ctx), rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
   if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
@@ -366,6 +370,15 @@ function devicesPanel(devices) {
 
 const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+function amountText(detail) {
+  if (!detail) return '';
+  const sign = detail.amount < 0 ? '−' : '';
+  const n = Math.abs(detail.amount);
+  if (detail.kind === 'cents') return `${sign}$${(n / 100).toFixed(2)}`;
+  if (detail.kind === 'minutes') return `${sign}${n} min`;
+  return `${sign}★ ${n}`;
+}
+
 function describe(entry) {
   const actor = entry.actor.name ?? 'Family Flow';
   const target = entry.target?.name ?? '';
@@ -390,6 +403,16 @@ function describe(entry) {
     case 'routine.updated': return `${actor} changed the routine “${target}”`;
     case 'routine.deleted': return `${actor} deleted the routine “${target}”`;
     case 'day.changed': return `${actor} set ${dayName(target)} to ${(entry.detail?.types ?? []).map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'nothing'} for ${entry.detail?.for}`;
+    case 'reward.requested': return `${actor} asked for “${target}” (★ ${entry.detail?.cost})`;
+    case 'reward.cancelled': return `${actor} cancelled the request for “${target}”`;
+    case 'reward.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
+    case 'reward.rejected': return `${actor} said not now to “${target}” for ${entry.detail?.for}`;
+    case 'catalog.created': return `${actor} added “${target}” for ★ ${entry.detail?.cost}`;
+    case 'catalog.updated': return `${actor} changed “${target}”`;
+    case 'catalog.deleted': return `${actor} removed “${target}” from the rewards`;
+    case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}`;
+    case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'points'} by ${amountText(entry.detail)}`;
+    case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }

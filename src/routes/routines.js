@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { settleDay } from '../rewards.js';
 import { DAY_TYPES, rematerialize, todayFor } from '../tasks.js';
 import { rewardSchema, timeFields, timesInOrder } from './tasks.js';
 
@@ -48,7 +49,9 @@ export default async function routineRoutes(app) {
   };
   // Today's untouched tasks follow the change at once; ticked ones keep what they were.
   const applyToday = (householdId, id) => {
-    rematerialize(app, householdId, todayFor(app, householdId));
+    const today = todayFor(app, householdId);
+    rematerialize(app, householdId, today);
+    settleDay(app, householdId, today);
     app.events.publish('tasks.changed', { householdId, id });
   };
 
