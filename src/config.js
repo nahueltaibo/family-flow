@@ -19,5 +19,7 @@ export function loadConfig(env = process.env) {
       everyMs: Number(env.FF_MAIL_EVERY_S ?? 60) * 1000,
     } : null,
     claude: { bin: env.CLAUDE_BIN || 'claude', model: env.CLAUDE_MODEL || 'sonnet' },
+    // Local testing only: mail the app sends is printed to the log instead, and no inbox is read.
+    devMail: env.FF_DEV_MAIL === '1',
   };
 }

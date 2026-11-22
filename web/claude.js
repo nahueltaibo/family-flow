@@ -67,12 +67,12 @@ export async function claudePanel(ctx) {
     list,
     ctx.form === 'claude' ? connectForm(ctx, admin) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('claude') }, 'Connect Claude'),
     error,
-    mailSection(ctx, mail, messages, admin));
+    mailSection(ctx, mail, messages));
 }
 
 const STATUS = { done: 'Done', nothing: 'Nothing to do', undone: 'Undo', failed: 'Couldn’t read it' };
 
-function mailSection(ctx, mail, messages, admin) {
+function mailSection(ctx, mail, messages) {
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const undo = (m) => async (e) => {
     e.currentTarget.disabled = true;
@@ -89,7 +89,7 @@ function mailSection(ctx, mail, messages, admin) {
     mail.enabled
       ? h('p', { class: 'small' }, 'Email or forward things to ', h('b', {}, mail.address), ' from your own address, like a school note or “add milk”. Claude does it as you and replies with what it did. Reply “undo” to take it back.')
       : h('p', { class: 'muted small' }, 'Email isn’t set up on the server yet.'),
-    admin && h('p', { class: 'muted small' }, 'Each person’s address is set in Family. Mail from anyone else is ignored.'),
+    h('p', { class: 'muted small' }, 'Each person adds and confirms their own address under “Your email”. Mail from any other address is ignored.'),
     messages.map((m) => h('div', { class: 'item' },
       h('div', { class: 'grow' },
         h('b', {}, m.subject || '(no subject)'),
@@ -97,55 +97,5 @@ function mailSection(ctx, mail, messages, admin) {
         m.steps.map((s) => h('span', { class: `small block${s.undone ? ' struck' : ''}` }, s.summary)),
         m.summary && h('span', { class: 'muted small block' }, m.summary)),
       m.canUndo && h('button', { class: 'btn', type: 'button', onclick: undo(m) }, 'Undo'))),
-    admin && mail.enabled && trustedForm(ctx, mail.trustedSenders),
     error);
-}
-
-function trustedForm(ctx, senders) {
-  const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const box = h('textarea', { rows: 2, placeholder: 'news@school.example' }, senders.join('\n'));
-  return h('details', { class: 'history' },
-    h('summary', {}, `Trusted senders (${senders.length})`),
-    h('p', { class: 'muted small' }, 'Mail from these addresses, like the school, is read too. Claude acts on its own then: only events, list items and tasks with no reward, and it doesn’t reply. One address per line.'),
-    h('form', {
-      class: 'subform',
-      onsubmit: async (e) => {
-        e.preventDefault();
-        error.hidden = true;
-        try {
-          await api('/mail/settings', { method: 'PUT', body: { trustedSenders: box.value.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean) } });
-          await ctx.refresh();
-        } catch (err) {
-          error.textContent = err.message;
-          error.hidden = false;
-        }
-      },
-    }, field('Addresses', box), error, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save')));
-}
-
-function connectForm(ctx, admin) {
-  const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const name = h('input', { required: true, maxLength: 40, placeholder: `${ctx.state.member.name}’s laptop` });
-  const onItsOwn = admin && h('input', { type: 'checkbox' });
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (e) => {
-      e.preventDefault();
-      error.hidden = true;
-      try {
-        fresh = await api('/agent/tokens', { method: 'POST', body: { name: name.value, onItsOwn: Boolean(onItsOwn?.checked) } });
-        ctx.closeForm();
-        await ctx.refresh();
-      } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-      }
-    },
-  },
-  field('Name this connection', name),
-  onItsOwn && h('label', { class: 'check' }, onItsOwn, 'Claude on its own (for automations): only events, one-off tasks with no reward, and list items'),
-  error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Make a token'),
-    h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
 }

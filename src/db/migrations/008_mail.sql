@@ -1,10 +1,14 @@
--- The address a member mails Claude from. Mail is trusted only from these,
--- and only when Gmail's DMARC check says the address really sent it.
+-- The address a member mails Claude from, set and verified by the member:
+-- the app mails a code there, and they type it in while signed in. Mail is
+-- read only from verified addresses, and only when Gmail's DMARC check says
+-- that address really sent it.
 ALTER TABLE members ADD COLUMN email TEXT;
+ALTER TABLE members ADD COLUMN email_verified_at TEXT;
+ALTER TABLE members ADD COLUMN pending_email TEXT;
+ALTER TABLE members ADD COLUMN email_code_hash TEXT;
+ALTER TABLE members ADD COLUMN email_code_expires_at TEXT;
+ALTER TABLE members ADD COLUMN email_code_attempts INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX members_email ON members(household_id, lower(email)) WHERE email IS NOT NULL;
-
--- Senders outside the family whose mail Claude may act on, on its own, like the school.
-ALTER TABLE households ADD COLUMN mail_trusted_senders TEXT NOT NULL DEFAULT '[]';
 
 -- Every message handled once, by its Message-ID, so a failed archive never runs it twice.
 CREATE TABLE mail_log (

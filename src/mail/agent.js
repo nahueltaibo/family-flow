@@ -10,10 +10,7 @@ const MAX_ACTIONS = 15;
 export const MAX_ATTEMPTS = 3;
 
 /** What mail can ask for. Deletes are only for things the same thread added, so a reply can fix them. */
-const MAIL_ACTIONS = {
-  member: ['add_event', 'add_task', 'add_routine', 'add_list_item', 'set_day_type', 'delete_event', 'delete_task', 'remove_list_item'],
-  onItsOwn: ['add_event', 'add_task', 'add_list_item'],
-};
+const MAIL_ACTIONS = ['add_event', 'add_task', 'add_routine', 'add_list_item', 'set_day_type', 'delete_event', 'delete_task', 'remove_list_item'];
 const FIXES = new Set(['delete_event', 'delete_task', 'remove_list_item']);
 
 const SYSTEM = `You read one email sent to a family's Family Flow app, and list what to do in the app.
@@ -91,10 +88,12 @@ function undoFor(name, args, body) {
   }
 }
 
-function identityFor(member, householdId) {
-  return member
-    ? { ...member, agent: { tokenId: 'mail', memberId: member.id, label: `Claude, for ${member.name} (email)` } }
-    : { id: 'ai:mail', household_id: householdId, name: 'Claude', role: 'ai', agent: { tokenId: 'mail', memberId: null, label: 'Claude (email)' } };
+const identityFor = (member) => ({ ...member, agent: { tokenId: 'mail', memberId: member.id, label: `Claude, for ${member.name} (email)` } });
+
+/** The family member whose verified address sent this, if Gmail confirms it. */
+export function senderOf(db, householdId, msg) {
+  if (!msg.authenticated || !msg.from) return null;
+  return db.prepare('SELECT * FROM members WHERE household_id = ? AND lower(email) = ? AND email_verified_at IS NOT NULL').get(householdId, msg.from) ?? null;
 }
 
 /** Takes back every step a thread made that can be taken back. Returns a line per step. */
@@ -128,28 +127,24 @@ export async function handleMessage(app, deps, raw) {
   // One family per server for now; hosting more comes with invites.
   const household = db.prepare('SELECT * FROM households ORDER BY created_at LIMIT 1').get();
   if (!household) return { status: 'ignored', reply: null, msg };
-  const member = msg.authenticated && msg.from
-    ? db.prepare('SELECT * FROM members WHERE household_id = ? AND lower(email) = ?').get(household.id, msg.from)
-    : null;
-  const trusted = msg.authenticated && JSON.parse(household.mail_trusted_senders).includes(msg.from);
+  const member = senderOf(db, household.id, msg);
   const log = (status, summary) => db.prepare(`INSERT INTO mail_log (id, household_id, message_key, thread_key, from_address, member_id, subject, status, summary, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), household.id, msg.key, msg.threadKey, msg.from, member?.id ?? null, msg.subject.slice(0, 200), status, summary, app.nowIso());
 
-  // Unknown or unverified senders get nothing, not even a reply, so a stranger can't use this.
-  if (!member && !trusted) {
-    log('ignored', msg.authenticated ? 'Not a family address' : 'Sender not verified');
+  // Anyone else gets nothing, not even a reply, so a stranger can't use this.
+  if (!member) {
+    log('ignored', msg.authenticated ? 'Not a verified family address' : 'Sender not verified');
     return { status: 'ignored', reply: null, msg };
   }
-  const identity = identityFor(member, household.id);
+  const identity = identityFor(member);
 
-  if (member && isUndo(msg.text)) {
+  if (isUndo(msg.text)) {
     const lines = await undoThread(app, msg.threadKey, identity);
     log('undone', lines.join('\n'));
     return { status: 'undone', reply: lines.length ? lines.join('\n') : 'There was nothing to take back in this thread.', msg };
   }
 
-  const names = member ? MAIL_ACTIONS.member : MAIL_ACTIONS.onItsOwn;
-  const actions = app.actions.filter((a) => names.includes(a.name) && allowed(identity, a.access));
+  const actions = app.actions.filter((a) => MAIL_ACTIONS.includes(a.name) && allowed(identity, a.access));
   const ctx = {
     members: db.prepare('SELECT id, name, role FROM members WHERE household_id = ? ORDER BY created_at').all(household.id),
     lists: db.prepare('SELECT id, name, kind FROM lists WHERE household_id = ? ORDER BY position').all(household.id),
@@ -160,9 +155,7 @@ export async function handleMessage(app, deps, raw) {
     .replace('{household}', household.name)
     .replace('{today}', `${new Date(`${today}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })} ${today}`)
     .replace('{tz}', household.timezone)
-    .replace('{sender}', member
-      ? `The sender is ${member.name} (${member.role}). Act for them.`
-      : `The sender, ${msg.from}, is outside the family but trusted. You act on your own: only events, list items, and tasks with a reward of 0.`)
+    .replace('{sender}', `The sender is ${member.name} (${member.role}). Act for them.`)
     .replace('{members}', ctx.members.map((m) => `- ${m.id}, ${m.name}, ${m.role}`).join('\n'))
     .replace('{lists}', ctx.lists.map((l) => `- ${l.id}, ${l.name}, ${l.kind}`).join('\n') || '- none')
     .replace('{thread}', earlier.length
@@ -215,8 +208,6 @@ export async function handleMessage(app, deps, raw) {
   }
   if (done.length) app.events.publish('mail.changed', { householdId: household.id, id: mailId });
 
-  // Only family members get a reply; a trusted outside sender's mail just shows in the app.
-  if (!member) return { status, reply: null, msg };
   const parts = [done.length ? `Done in Family Flow:\n${done.map((d) => `- ${d}`).join('\n')}` : 'Nothing to do in Family Flow from this email.'];
   if (skipped.length) parts.push(skipped.join('\n'));
   if (proposal.note?.trim()) parts.push(proposal.note.trim());
@@ -239,7 +230,8 @@ export async function runOnce(app, deps, attempts = new Map()) {
       attempts.set(msg.key, n);
       app.log.warn({ err: err.message, subject: msg.subject, attempt: n }, 'mail: claude failed');
       if (n < MAX_ATTEMPTS) continue;
-      const member = msg.authenticated ? app.db.prepare('SELECT * FROM members WHERE lower(email) = ?').get(msg.from) : null;
+      const household = app.db.prepare('SELECT id FROM households ORDER BY created_at LIMIT 1').get();
+      const member = household ? senderOf(app.db, household.id, msg) : null;
       result = { status: 'failed', msg, reply: member ? `I couldn't read this email, so nothing was done.\n\n${err.message}` : null };
     }
     attempts.delete(result.msg.key);

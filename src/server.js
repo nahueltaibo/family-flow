@@ -5,14 +5,22 @@ import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
 import { startMailAgent } from './mail/agent.js';
 import { askClaude } from './mail/claude.js';
-import { gmailInbox, gmailSender } from './mail/gmail.js';
+import { gmailInbox, gmailMailer, gmailSender, gmailTransport } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
 const config = loadConfig();
 const db = openDatabase(config.dbFile);
-const app = buildApp({ db, logger: true, mailAddress: config.mail?.address });
+const transport = config.mail ? gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }) : null;
+// Mail goes out from the Gmail account itself: it can't send as the forwarding address without extra setup.
+const devMailer = async ({ to, subject, text }) => app.log.warn({ to, subject, text }, 'dev mail, not sent');
+const app = buildApp({
+  db,
+  logger: true,
+  mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
+  mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,
+});
 
 // Hourly check, one snapshot per day: a restart never skips a day.
 const runBackup = () => {
@@ -30,7 +38,7 @@ const stopRefresher = startOutsideRefresher(app);
 const stopMail = config.mail
   ? startMailAgent(app, {
     inbox: gmailInbox({ user: config.mail.user, password: config.mail.password, host: config.mail.imapHost }),
-    send: gmailSender({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }),
+    send: gmailSender(transport, config.mail.user),
     askClaude: (args) => askClaude({ ...config.claude, ...args }),
   }, config.mail.everyMs)
   : () => {};

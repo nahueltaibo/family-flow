@@ -4,7 +4,7 @@ import { runOnce, MAX_ATTEMPTS } from '../src/mail/agent.js';
 import { authenticated, isUndo, readMessage } from '../src/mail/message.js';
 import { addMemberWithDevice, fakeClock, setUpFamily, testApp } from './helpers.js';
 
-const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468', email: 'robin@example.org' };
+const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
 
 /** A raw email as Gmail would hand it over, with Gmail's own check on top. */
 function email({ from = 'nahuel@example.org', subject = 'Swim', body = 'Swim lesson Tuesday 4pm', id, inReplyTo, references, auth = 'pass', extraHeaders = [], attachment }) {
@@ -54,14 +54,23 @@ function fakes(answers) {
   };
 }
 
+/** Confirms an address the way a person does: ask for a code, read it from the mail, type it in. */
+async function confirmEmail(device, outbox, address) {
+  assert.equal((await device.post('/api/v1/me/email', { email: address })).statusCode, 202);
+  const code = outbox.findLast((m) => m.to === address).text.match(/\d{6}/)[0];
+  assert.equal((await device.post('/api/v1/me/email/verify', { code })).statusCode, 200);
+}
+
 async function family() {
   const clock = fakeClock('2026-11-23T14:00:00Z');
-  const { app, db } = testApp({ now: clock.now });
+  const outbox = [];
+  const { app, db } = testApp({ now: clock.now, mailAddress: 'flow@taibo.ca', mailer: async (m) => { outbox.push(m); } });
   const { admin, adminId } = await setUpFamily(app);
-  await admin.patch(`/api/v1/members/${adminId}`, { email: 'nahuel@example.org' });
+  await confirmEmail(admin, outbox, 'nahuel@example.org');
   const kid = await addMemberWithDevice(app, admin, robin);
+  await confirmEmail(kid.device, outbox, 'robin@example.org');
   const { lists } = (await admin.get('/api/v1/lists')).json();
-  return { app, db, admin, adminId, kid, shopping: lists.find((l) => l.kind === 'shopping') };
+  return { app, db, clock, outbox, admin, adminId, kid, shopping: lists.find((l) => l.kind === 'shopping') };
 }
 
 const eventArgs = { title: 'Swim lesson', allDay: false, startDate: '2026-11-24', startTime: '16:00', endDate: '2026-11-24', endTime: '17:00' };
@@ -120,25 +129,16 @@ test('strangers and forged senders get nothing, not even a reply', async () => {
   assert.equal(f.sent.length, 0);
 });
 
-test('a trusted outside sender gets Claude’s own narrow scope and no reply', async () => {
-  const { app, admin, kid } = await family();
-  assert.equal((await kid.device.put('/api/v1/mail/settings', { trustedSenders: ['news@school.example'] })).statusCode, 403);
-  assert.equal((await admin.put('/api/v1/mail/settings', { trustedSenders: ['News@School.example'] })).statusCode, 200);
-  const f = fakes([{
-    actions: [
-      { action: 'add_event', args: { title: 'PD day', allDay: true, startDate: '2026-11-27', endDate: '2026-11-27' } },
-      { action: 'add_task', args: { memberId: kid.id, date: '2026-11-24', title: 'Bring form', showAt: '07:00', dueAt: '08:30', expiresAt: '09:00', reward: { kind: 'points', amount: 5 } } },
-    ],
-  }]);
-  f.put(email({ id: '<n1@school.example>', from: 'news@school.example', subject: 'Newsletter' }));
+test('an address that isn’t confirmed yet is ignored, like a stranger’s', async () => {
+  const { app, admin } = await family();
+  const sam = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
+  // Sam asks for a code but never types it in.
+  await sam.device.post('/api/v1/me/email', { email: 'sam@example.org' });
+  const f = fakes([]);
+  f.put(email({ id: '<p1@example.org>', from: 'sam@example.org' }));
   await runOnce(app, f.deps);
-
-  assert.equal(f.sent.length, 0);
-  const offered = f.asked[0].schema.properties.actions.items.anyOf.map((a) => a.properties.action.const);
-  assert.deepEqual(offered.sort(), ['add_event', 'add_list_item', 'add_task']);
-  const { messages } = (await admin.get('/api/v1/mail')).json();
-  assert.deepEqual(messages[0].steps.map((s) => s.summary), ['Event: PD day, 2026-11-27 (everyone)']);
-  assert.equal((await admin.get('/api/v1/tasks?date=2026-11-24')).json().tasks.length, 0);
+  assert.deepEqual(f.filed.map(([, st]) => st), ['ignored']);
+  assert.equal(f.asked.length + f.sent.length, 0);
 });
 
 test('a kid’s email can only do what the kid can', async () => {
@@ -232,13 +232,55 @@ test('attachments reach Claude as files; other kinds are only named', async () =
   assert.equal(parsed.threadKey, '<a2@x>');
 });
 
-test('member emails: an admin sets them, they’re unique, and only the admin sees them', async () => {
-  const { app, admin, kid } = await family();
+test('each person confirms their own address with a code; nobody sets someone else’s', async () => {
+  const { app, clock, outbox, admin, adminId, kid } = await family();
   const sam = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
-  const clash = await admin.patch(`/api/v1/members/${sam.id}`, { email: 'Robin@Example.org' });
-  assert.equal(clash.statusCode, 409);
-  assert.equal((await admin.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin').email, 'robin@example.org');
-  assert.equal((await sam.device.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin').email, undefined);
-  assert.equal((await kid.device.get('/api/v1/mail')).statusCode, 403);
-  assert.equal((await sam.device.get('/api/v1/mail/settings')).json().enabled, false);
+
+  // The admin can't set an address for anyone; the field isn't there any more.
+  await admin.patch(`/api/v1/members/${sam.id}`, { email: 'sam@example.org' });
+  assert.equal((await sam.device.get('/api/v1/me/email')).json().email, null);
+
+  // A code goes to the address; it only counts when typed in by the same person.
+  assert.equal((await sam.device.post('/api/v1/me/email', { email: 'Sam@Example.org' })).statusCode, 202);
+  const mail = outbox.at(-1);
+  assert.equal(mail.to, 'sam@example.org');
+  const code = mail.text.match(/\d{6}/)[0];
+  assert.equal((await sam.device.get('/api/v1/me/email')).json().pending, 'sam@example.org');
+  assert.equal((await kid.device.post('/api/v1/me/email/verify', { code })).statusCode, 410, 'Robin has no pending code');
+  assert.match((await sam.device.post('/api/v1/me/email/verify', { code: code === '000000' ? '111111' : '000000' })).json().error, /4 tries left/);
+  const ok = (await sam.device.post('/api/v1/me/email/verify', { code })).json();
+  assert.deepEqual([ok.email, ok.verified, ok.pending], ['sam@example.org', true, null]);
+
+  // An address already confirmed by someone else in the family can't be claimed.
+  assert.equal((await sam.device.post('/api/v1/me/email', { email: 'robin@example.org' })).statusCode, 409);
+
+  // Codes expire, and five wrong ones cancel the request.
+  const lastCode = () => outbox.at(-1).text.match(/\d{6}/)[0];
+  await sam.device.post('/api/v1/me/email', { email: 'sam2@example.org' });
+  clock.add(31);
+  assert.equal((await sam.device.post('/api/v1/me/email/verify', { code: lastCode() })).statusCode, 410);
+  await sam.device.post('/api/v1/me/email', { email: 'sam2@example.org' });
+  const wrong = lastCode() === '999999' ? '888888' : '999999';
+  for (let i = 0; i < 4; i++) await sam.device.post('/api/v1/me/email/verify', { code: wrong });
+  assert.equal((await sam.device.post('/api/v1/me/email/verify', { code: wrong })).statusCode, 429);
+  // The confirmed address is untouched by any of that.
+  assert.equal((await sam.device.get('/api/v1/me/email')).json().email, 'sam@example.org');
+
+  // Nobody sees anyone else's address, and Claude can't change it.
+  assert.ok((await admin.get('/api/v1/members')).json().members.every((m) => m.email === undefined));
+  const { token } = (await admin.post('/api/v1/agent/tokens', { name: 'Laptop' })).json();
+  const res = await app.inject({ method: 'POST', url: '/api/v1/me/email', payload: { email: 'x@example.org' }, headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.statusCode, 403);
+
+  assert.equal((await sam.device.delete('/api/v1/me/email')).statusCode, 204);
+  assert.equal((await sam.device.get('/api/v1/me/email')).json().email, null);
+  assert.ok(adminId);
+});
+
+test('with no mailbox on the server, addresses can’t be added', async () => {
+  const { app } = testApp();
+  const { admin } = await setUpFamily(app);
+  assert.equal((await admin.post('/api/v1/me/email', { email: 'a@example.org' })).statusCode, 503);
+  assert.equal((await admin.get('/api/v1/me/email')).json().mailEnabled, false);
+  assert.equal((await admin.get('/api/v1/mail/settings')).json().enabled, false);
 });
