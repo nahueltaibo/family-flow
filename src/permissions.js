@@ -25,6 +25,9 @@ export const ACTIONS = {
   'feeds.manage': ['admin', 'parent'],
   'weather.read': ['admin', 'parent', 'kid'],
   'household.manage': ['admin'],
+  'lists.read': ['admin', 'parent', 'kid'],
+  'lists.edit': ['admin', 'parent', 'kid'],
+  'lists.manage': ['admin', 'parent'],
 };
 
 export function can(role, action) {
