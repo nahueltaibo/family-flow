@@ -86,6 +86,14 @@ flowchart TD
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
 | `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day for everyone or one person |
+| `GET /api/v1/rewards/members/:id` | own, or parent | Balances, streak, history and requests |
+| `GET /api/v1/rewards/overview` | parent | Everyone's balances and pending requests |
+| `GET /api/v1/rewards/week?start=` | parent | The week's summary per kid |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/catalog` | read: signed in, change: parent | Things points buy |
+| `POST /api/v1/rewards/requests`, `DELETE /api/v1/rewards/requests/:id` | signed in | Ask to spend points, or cancel |
+| `POST /api/v1/rewards/requests/:id/decision` | parent | Approve or say not now |
+| `POST /api/v1/rewards/ledger` | parent | Payout or correction |
+| `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -111,7 +119,18 @@ stateDiagram-v2
 - **Public holidays aren't loaded yet.** A parent marks them in the Days panel.
 - **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
 - **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
-- **Rewards** (points, screen-time minutes or money) are shown on each task. Balances come with E4.
+
+## Rewards
+
+A task's reward is points, screen-time minutes or money. It goes into a ledger: one row per amount earned, spent or corrected, never edited. Each kid's balance per kind is the sum.
+
+- **Settled, not counted.** Every tick, undo, approval and send-back brings a task's ledger rows to what it should have paid, so nothing pays twice.
+- **On time only.** A task pays when it's done before due and, if it needs one, approved.
+- **All-done bonus:** when every task of a day pays, the kid gets a bonus in points (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too.
+- **Streak:** all-done days in a row. Days with no tasks don't break it.
+- **Spending:** kids ask for things from a parent-made catalog. The points are held until a parent approves or says not now.
+- **Payouts:** a parent marks screen time used or money paid, or corrects a balance with a note. Family Flow only records money; paying is up to you.
+- **This week:** per kid, on time, waiting, late and missed tasks, all-done days, and what was earned and used.
 
 ## On phones and tablets
 
