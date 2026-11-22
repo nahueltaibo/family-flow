@@ -1,11 +1,14 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { lookup } from 'node:dns/promises';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { registerCatalog } from './agent.js';
 import { registerAuth } from './auth.js';
+import { secretBox } from './secrets.js';
 import { createEventBus } from './events.js';
 import agentRoutes from './routes/agent.js';
+import aiRoutes from './routes/ai.js';
 import auditRoutes from './routes/audit.js';
 import dayRoutes from './routes/days.js';
 import eventRoutes from './routes/events.js';
@@ -26,8 +29,27 @@ import weatherRoutes from './routes/weather.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
+/** Schema errors in plain words: "tokens must be at least 1000", not "body/tokens must be >= 1000". */
+export function plainValidation(errors) {
+  return errors.map((e) => {
+    const field = (e.instancePath || '').split('/').filter(Boolean).join(' ') || 'The request';
+    switch (e.keyword) {
+      case 'required': return `${e.params.missingProperty} is missing.`;
+      case 'additionalProperties': return `${e.params.additionalProperty} isn’t something this takes.`;
+      case 'minimum': return `${field} must be at least ${e.params.limit}.`;
+      case 'maximum': return `${field} must be at most ${e.params.limit}.`;
+      case 'minLength': return e.params.limit === 1 ? `${field} can’t be empty.` : `${field} must be at least ${e.params.limit} characters.`;
+      case 'maxLength': return `${field} must be at most ${e.params.limit} characters.`;
+      case 'pattern': case 'format': return `${field} isn’t in the right format.`;
+      case 'enum': return `${field} must be one of: ${e.params.allowedValues.join(', ')}.`;
+      case 'type': return `${field} must be a ${e.params.type}.`;
+      default: return `${field} ${e.message}.`;
+    }
+  })[0];
+}
+
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32) } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
   // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
   const app = Fastify({ logger, trustProxy: true, ajv: { customOptions: { removeAdditional: false } } });
@@ -38,12 +60,24 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('net', net);
   app.decorate('mailAddress', mailAddress);
   app.decorate('mailer', mailer);
+  app.decorate('secrets', secretBox(secretKey));
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
   registerCatalog(app);
 
+  // An empty JSON body, like a DELETE that says it's JSON, is no body rather than an error.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (!body.trim()) return done(null, undefined);
+    try {
+      done(null, JSON.parse(body));
+    } catch {
+      done(Object.assign(new Error('That isn’t valid JSON.'), { statusCode: 400 }));
+    }
+  });
+
   app.setErrorHandler((err, request, reply) => {
-    if (err.validation) return reply.code(400).send({ error: err.message });
+    if (err.validation) return reply.code(400).send({ error: plainValidation(err.validation) });
+    if (err.statusCode >= 400 && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
     request.log.error(err);
     return reply.code(500).send({ error: 'Something went wrong.' });
   });
@@ -65,6 +99,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(mcpRoutes);
   app.register(mailRoutes);
   app.register(meRoutes);
+  app.register(aiRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

@@ -453,6 +453,9 @@ function describe(entry) {
     case 'list.deleted': return `${actor} deleted the list “${target}”`;
     case 'list.cleared': return `${actor} cleared ${entry.detail?.count} done from “${target}”`;
     case 'agent.connected': return `${actor} connected Claude as “${target}”${entry.detail?.onItsOwn ? ', on its own' : ''}`;
+    case 'ai.limit': return entry.detail?.tokens ? `${actor} set Claude’s monthly limit to ${entry.detail.tokens.toLocaleString()} tokens` : `${actor} removed Claude’s monthly limit`;
+    case 'ai.credential.set': return `${actor} set the family’s own Claude ${entry.detail?.kind === 'api_key' ? 'API key' : 'subscription'}`;
+    case 'ai.credential.removed': return `${actor} removed the family’s own Claude credential`;
     case 'email.verified': return `${actor} confirmed their email for Claude`;
     case 'email.removed': return `${actor} removed their email for Claude`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;

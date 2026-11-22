@@ -11,7 +11,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test \"test/*.test.js\"",
-    "check": "node --check src/server.js && node --check web/app.js && node --check web/tasks.js && node --check web/dom.js && node --check web/sw.js && node --check web/rewards.js && node --check web/calendar.js && node --check web/lists.js && node --check web/claude.js && node --check web/me.js"
+    "check": "node --check src/server.js && node --check web/app.js && node --check web/tasks.js && node --check web/dom.js && node --check web/sw.js && node --check web/rewards.js && node --check web/calendar.js && node --check web/lists.js && node --check web/claude.js && node --check web/me.js && node --check web/usage.js"
   },
   "dependencies": {
     "@fastify/static": "^10.1.12",

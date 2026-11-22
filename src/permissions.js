@@ -28,6 +28,8 @@ export const ACTIONS = {
   'actions.read': ['admin', 'parent', 'kid'],
   'agent.tokens': ['admin', 'parent'],
   'mail.read': ['admin', 'parent'],
+  'ai.usage': ['admin', 'parent'],
+  'ai.manage': ['admin'],
   'lists.read': ['admin', 'parent', 'kid'],
   'lists.edit': ['admin', 'parent', 'kid'],
   'lists.manage': ['admin', 'parent'],
