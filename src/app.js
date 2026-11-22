@@ -1,10 +1,12 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
+import { lookup } from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
 import { registerAuth } from './auth.js';
 import { createEventBus } from './events.js';
 import auditRoutes from './routes/audit.js';
 import dayRoutes from './routes/days.js';
+import eventRoutes from './routes/events.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import memberRoutes from './routes/members.js';
@@ -14,16 +16,19 @@ import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import streamRoutes from './routes/stream.js';
 import taskRoutes from './routes/tasks.js';
+import weatherRoutes from './routes/weather.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup } } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('db', db);
   app.decorate('events', events);
   app.decorate('now', now);
+  // Outside calls (calendar feeds, weather) go through here, so tests can stand in for the network.
+  app.decorate('net', net);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
 
@@ -43,6 +48,8 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(routineRoutes);
   app.register(dayRoutes);
   app.register(rewardRoutes);
+  app.register(eventRoutes);
+  app.register(weatherRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,
