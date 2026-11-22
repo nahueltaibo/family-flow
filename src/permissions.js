@@ -27,6 +27,8 @@ export const ACTIONS = {
   'household.manage': ['admin'],
   'actions.read': ['admin', 'parent', 'kid'],
   'agent.tokens': ['admin', 'parent'],
+  'mail.read': ['admin', 'parent'],
+  'mail.manage': ['admin'],
   'lists.read': ['admin', 'parent', 'kid'],
   'lists.edit': ['admin', 'parent', 'kid'],
   'lists.manage': ['admin', 'parent'],
@@ -50,7 +52,7 @@ export function can(role, action) {
 
 /** `member` is the caller as auth resolved it; an agent token adds `member.agent`. */
 export function allowed(member, action) {
-  if (!member.agent) return can(member.role, action);
+  if (!member.agent || member.agent.asSelf) return can(member.role, action);
   if (!member.agent.memberId) return AI_ON_ITS_OWN.has(action);
   return AI_FOR_MEMBER.has(action) && can(member.role, action);
 }

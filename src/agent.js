@@ -1,4 +1,4 @@
-import { hashToken } from './auth.js';
+import { hashToken, newToken } from './auth.js';
 
 const TOUCH_EVERY_MS = 60_000;
 
@@ -38,6 +38,7 @@ export const CATALOG = {
 export function registerCatalog(app) {
   const actions = [];
   app.decorate('actions', actions);
+  app.decorate('internalAgents', new Map());
   app.addHook('onRoute', (route) => {
     const methods = [route.method].flat();
     for (const method of methods) {
@@ -61,6 +62,8 @@ export function registerCatalog(app) {
 export function resolveAgent(app, request) {
   const header = request.headers.authorization ?? '';
   if (!header.startsWith('Bearer ')) return null;
+  const internal = app.internalAgents.get(hashToken(header.slice(7).trim()));
+  if (internal) return internal.agent ? internal : { ...internal, agent: { tokenId: 'app', memberId: internal.id, label: internal.name, asSelf: true } };
   const token = app.db.prepare('SELECT * FROM agent_tokens WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(header.slice(7).trim()));
   if (!token) return null;
   if (!token.last_used_at || app.now() - Date.parse(token.last_used_at) > TOUCH_EVERY_MS) {
@@ -73,4 +76,19 @@ export function resolveAgent(app, request) {
   }
   // On its own, Claude is a member of no one: it has an id for the log, and the "ai" role.
   return { id: `ai:${token.id}`, household_id: token.household_id, name: 'Claude', role: 'ai', color: '#9aa6aa', agent: { tokenId: token.id, memberId: null, label: 'Claude' } };
+}
+
+/**
+ * Runs `fn` with a bearer token that acts as `identity` and exists only in this
+ * process, for as long as `fn` runs. The mail agent calls the API this way.
+ */
+export async function withInternalAgent(app, identity, fn) {
+  const token = `ffi_${newToken()}`;
+  const key = hashToken(token);
+  app.internalAgents.set(key, identity);
+  try {
+    return await fn(`Bearer ${token}`);
+  } finally {
+    app.internalAgents.delete(key);
+  }
 }

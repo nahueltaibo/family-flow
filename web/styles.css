@@ -264,3 +264,6 @@ textarea { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(
 .chip-btn, .seg button { min-height: var(--tap); }
 code { font: 13px/18px ui-monospace, Consolas, monospace; }
 .secret { display: block; padding: 10px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); word-break: break-all; user-select: all; }
+.mail { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.mail h3 { margin: 0; font: 600 17px/24px Outfit, Inter, sans-serif; }
+.struck { text-decoration: line-through; color: var(--ink-muted); }

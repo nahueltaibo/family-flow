@@ -57,6 +57,7 @@ function connectStream() {
   stream.addEventListener('events.changed', onChange);
   stream.addEventListener('weather.changed', onChange);
   stream.addEventListener('lists.changed', onChange);
+  stream.addEventListener('mail.changed', onChange);
 }
 
 /** True while a text box has focus and something typed in it, which a redraw would wipe. */
@@ -340,6 +341,7 @@ function memberForm(member) {
   })));
   paint();
   const pin = pinInput({ required: !member, placeholder: member ? 'Leave blank to keep' : '' });
+  const email = h('input', { type: 'email', maxLength: 120, value: member?.email ?? '', placeholder: 'For emailing Claude (optional)', autocomplete: 'off' });
   const error = errorLine();
   const close = () => { screen = { name: 'picker' }; return refresh(); };
   return h('form', {
@@ -347,7 +349,7 @@ function memberForm(member) {
     onsubmit: async (event) => {
       event.preventDefault();
       error.hidden = true;
-      const body = { name: name.value, role: role.value, color };
+      const body = { name: name.value, role: role.value, color, email: email.value.trim() || null };
       if (pin.value) body.pin = pin.value;
       try {
         await api(member ? `/members/${member.id}` : '/members', { method: member ? 'PATCH' : 'POST', body });
@@ -357,7 +359,7 @@ function memberForm(member) {
       }
     },
   },
-  field('Name', name), field('Role', role), field('Colour', swatches), field(member ? 'New PIN' : '4-digit PIN', pin), error,
+  field('Name', name), field('Role', role), field('Colour', swatches), field(member ? 'New PIN' : '4-digit PIN', pin), field('Email', email), error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, member ? 'Save' : 'Add'),
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
@@ -450,6 +452,7 @@ function describe(entry) {
     case 'list.deleted': return `${actor} deleted the list “${target}”`;
     case 'list.cleared': return `${actor} cleared ${entry.detail?.count} done from “${target}”`;
     case 'agent.connected': return `${actor} connected Claude as “${target}”${entry.detail?.onItsOwn ? ', on its own' : ''}`;
+    case 'mail.trusted': return `${actor} set ${entry.detail?.count} trusted ${entry.detail?.count === 1 ? 'sender' : 'senders'} for email`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;

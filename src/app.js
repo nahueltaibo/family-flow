@@ -12,6 +12,7 @@ import eventRoutes from './routes/events.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import listRoutes from './routes/lists.js';
+import mailRoutes from './routes/mail.js';
 import mcpRoutes from './routes/mcp.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
@@ -25,7 +26,7 @@ import weatherRoutes from './routes/weather.js';
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup } } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('db', db);
@@ -33,6 +34,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('now', now);
   // Outside calls (calendar feeds, weather) go through here, so tests can stand in for the network.
   app.decorate('net', net);
+  app.decorate('mailAddress', mailAddress);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
   registerCatalog(app);
@@ -58,6 +60,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(listRoutes);
   app.register(agentRoutes);
   app.register(mcpRoutes);
+  app.register(mailRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

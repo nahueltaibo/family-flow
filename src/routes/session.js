@@ -40,7 +40,7 @@ export default async function sessionRoutes(app) {
       device ? db.prepare('SELECT member_id, status FROM device_members WHERE device_id = ?').all(device.id).map((l) => [l.member_id, l.status]) : [],
     );
     const members = db.prepare('SELECT * FROM members WHERE household_id = ? ORDER BY created_at').all(household.id)
-      .map((m) => ({ ...publicMember(m), access: links.get(m.id) ?? 'none' }));
+      .map((m) => ({ ...publicMember(m), access: links.get(m.id) ?? 'none', ...(member?.role === 'admin' ? { email: m.email } : {}) }));
 
     return {
       setupNeeded: false,

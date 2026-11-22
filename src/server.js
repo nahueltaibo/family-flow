@@ -3,13 +3,16 @@ import { startOutsideRefresher } from './calendar.js';
 import { backupDaily } from './backup.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
+import { startMailAgent } from './mail/agent.js';
+import { askClaude } from './mail/claude.js';
+import { gmailInbox, gmailSender } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
 const config = loadConfig();
 const db = openDatabase(config.dbFile);
-const app = buildApp({ db, logger: true });
+const app = buildApp({ db, logger: true, mailAddress: config.mail?.address });
 
 // Hourly check, one snapshot per day: a restart never skips a day.
 const runBackup = () => {
@@ -24,12 +27,21 @@ runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
 const stopScheduler = startScheduler(app);
 const stopRefresher = startOutsideRefresher(app);
+const stopMail = config.mail
+  ? startMailAgent(app, {
+    inbox: gmailInbox({ user: config.mail.user, password: config.mail.password, host: config.mail.imapHost }),
+    send: gmailSender({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }),
+    askClaude: (args) => askClaude({ ...config.claude, ...args }),
+  }, config.mail.everyMs)
+  : () => {};
+if (!config.mail) app.log.info('mail agent off: set FF_MAIL_USER and FF_MAIL_PASSWORD to turn it on');
 
 const shutdown = async (signal) => {
   app.log.info({ signal }, 'shutting down');
   clearInterval(backupTimer);
   stopScheduler();
   stopRefresher();
+  stopMail();
   await app.close();
   db.close();
   process.exit(0);
