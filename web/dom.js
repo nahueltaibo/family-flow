@@ -22,6 +22,7 @@ export async function api(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
+    window.dispatchEvent(new Event('ff:offline'));
     throw Object.assign(new Error('Can’t reach Family Flow right now. Nothing was saved. Check the Wi-Fi and try again.'), { offline: true });
   }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));

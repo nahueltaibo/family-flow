@@ -113,6 +113,14 @@ stateDiagram-v2
 - **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
 - **Rewards** (points, screen-time minutes or money) are shown on each task. Balances come with E4.
 
+## On phones and tablets
+
+Family Flow can be added to a home screen, where it opens full screen with its own icon.
+
+- **iPhone and iPad:** Safari, Share, Add to Home Screen. This works over plain HTTP too.
+- **Android:** Chrome offers Install only over HTTPS. Over plain HTTP it adds a shortcut that opens in the browser.
+- **Offline:** over HTTPS or localhost, a service worker keeps the app's files, so it opens without a network and says it can't reach the server. It never caches `/api`, so a tick without a network fails visibly instead of looking saved.
+
 ## Deploy
 
 Every merge to main is a release. [ci.yml](.github/workflows/ci.yml) runs the checks, tags the next patch version and calls [deploy.yml](.github/workflows/deploy.yml). That builds `ghcr.io/nahueltaibo/family-flow:<tag>`, and a runner on homelab-p1 swaps the container over. If the new one isn't healthy within 3 minutes, it rolls back. It runs beside family-calendar, at http://homelab-p1:8071.

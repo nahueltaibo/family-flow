@@ -35,6 +35,11 @@ function connectStream() {
   stream = new EventSource('/api/v1/stream');
   stream.onopen = () => { live.hidden = false; };
   stream.onerror = () => { live.hidden = true; };
+  // The stream notices a lost network late, so a failed call or the browser says so first.
+  const offline = () => { live.hidden = true; };
+  window.addEventListener('ff:offline', offline);
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', () => { live.hidden = stream?.readyState !== EventSource.OPEN; });
   // An open form keeps what was typed; the next save or cancel refreshes anyway.
   const onChange = () => { if (!screen.form) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
