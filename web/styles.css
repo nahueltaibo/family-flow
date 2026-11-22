@@ -1,0 +1,99 @@
+/* Family Flow design system tokens: Day (light) and Night (dark). */
+:root {
+  --surface: #f5f6f3;
+  --surface-raised: #ffffff;
+  --ink: #1d2529;
+  --ink-muted: #5b666b;
+  --line: #dfe3df;
+  --accent: #23707f;
+  --on-accent: #ffffff;
+  --critical: #b3261e;
+  --good: #2e7d4f;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --tap: 44px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #12171a;
+    --surface-raised: #1b2226;
+    --ink: #eef2f1;
+    --ink-muted: #9aa6aa;
+    --line: #2c363b;
+    --accent: #6cc3d2;
+    --on-accent: #0d1f23;
+    --critical: #f2938c;
+    --good: #7fd1ae;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 16px/24px Inter, system-ui, sans-serif;
+}
+
+.page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+h1, h2 { font-family: Outfit, Inter, sans-serif; font-weight: 600; margin: 0; }
+h1 { font-size: 28px; line-height: 34px; }
+h2 { font-size: 20px; line-height: 26px; }
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { flex: 1; }
+.brand-mark { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); }
+
+.live { font-size: 13px; color: var(--ink-muted); }
+.live[data-on="true"] { color: var(--good); }
+
+.muted { color: var(--ink-muted); margin: 0; }
+
+.panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+label { font-weight: 600; font-size: 14px; margin-top: 8px; }
+
+input {
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+input:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.btn {
+  min-height: var(--tap);
+  margin-top: 12px;
+  border: 0;
+  border-radius: 999px;
+  font: 600 16px/24px Inter, sans-serif;
+  cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: var(--on-accent); }
+.btn[disabled] { opacity: 0.6; cursor: default; }
+
+.error { color: var(--critical); margin: 4px 0 0; }

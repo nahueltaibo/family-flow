@@ -1,0 +1,44 @@
+name: Checks
+
+# Shared by pr.yml and ci.yml, so a PR and main run exactly the same checks.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-guard:
+    name: Secret Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Scan tracked files for credentials
+        run: |
+          pat='(-----BEGIN [A-Z ]*PRIVATE KEY-----|"type": *"service_account"|AIza[0-9A-Za-z_-]{35}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,})'
+          matches=$(git grep -nIE "$pat" -- . || true)
+          if [ -n "$matches" ]; then
+            echo "::error::Credential-shaped content in tracked files. Remove it, and revoke the key if it was ever pushed."
+            echo "$matches"
+            exit 1
+          fi
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    needs: secret-guard
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+      - name: Image builds
+        run: docker build -t family-flow:check .

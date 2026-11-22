@@ -1,0 +1,14 @@
+# Stack for homelab-p1, copied to ~/homelab/docker/family-flow/. deploy.yml pins the
+# image tag in release.env next to it.
+services:
+  family-flow:
+    image: ghcr.io/nahueltaibo/family-flow:${FAMILY_FLOW_IMAGE_TAG:-latest}
+    container_name: family-flow
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+    volumes:
+      # The database and its daily snapshots in backups/.
+      - ${APPDATA_ROOT}/family-flow:/app/data
+    ports:
+      - "8071:8071"
