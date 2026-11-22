@@ -99,6 +99,10 @@ flowchart TD
 | `GET`, `POST`, `DELETE /api/v1/feeds`, `POST /api/v1/feeds/:id/refresh` | parent | Calendar links |
 | `GET /api/v1/weather` | signed in | Forecast, what to wear, alert |
 | `GET /api/v1/places?q=`, `PUT /api/v1/household/location` | admin | Find and set the town |
+| `GET /api/v1/lists`, `GET /api/v1/lists/:id` | signed in | Lists, and one list's items and buy-again |
+| `POST`, `PATCH`, `DELETE /api/v1/lists` | parent | Make, rename, delete lists |
+| `POST /api/v1/lists/:id/items`, `PATCH`, `DELETE /api/v1/items/:id` | signed in | Add, edit, tick, remove items |
+| `POST /api/v1/lists/:id/clear-done` | signed in | Clear ticked items |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -145,6 +149,15 @@ Family Flow holds the family's own events. Other calendars show up beside them, 
 - **Repeats** are daily, weekly on chosen days, monthly or yearly, until a date. They keep their clock time across daylight saving, and one day of a repeat can be removed on its own.
 - **Calendar links** are ICS addresses, like a school calendar or a Google Calendar's "secret address in iCal format". They refresh every 15 minutes. A link must point to the public internet: the server refuses private, loopback and Tailscale addresses, also after a redirect, so a link can't reach machines at home.
 - **Weather** comes from [Open-Meteo](https://open-meteo.com), for the town an admin picks. It shows each day's forecast, what to wear today, and one alert when it matters. Only the town's coordinates leave the house.
+
+## Lists
+
+A family starts with a shopping list and a to-do list. Parents can add more, like a packing list, and rename or delete them; one list always stays.
+
+- **Anyone adds and ticks,** kids too, and every open page sees it at once.
+- **"2 avocados"** becomes the quantity 2 and the item "avocados". Adding an item that's already open updates it instead of listing it twice.
+- **Ticking a shopping item counts as buying it.** Items bought before come back as one-tap "buy again" chips, with their last quantity, once they're off the list.
+- **Items stay in the order they were added.** There are no aisles, since the family shops at different stores.
 
 ## On phones and tablets
 
