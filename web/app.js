@@ -2,6 +2,7 @@ import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { calendarPanel, weatherCard } from './calendar.js';
 import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
+import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
@@ -67,11 +68,26 @@ function typing() {
   return Boolean(el?.matches('input:not([type=checkbox]), textarea') && el.value);
 }
 
+let focus = null;
+
 async function render() {
+  focus?.stop();
+  focus = null;
+  applyScreenTheme(state.screen);
+  document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
   if (state.setupNeeded) return show(setupView());
+  if (state.screen && state.member) return show(...await focusView());
   if (state.member) return show(...await homeView());
   if (!state.household) return show(h('p', { class: 'muted' }, 'This device needs an invite link to join a family.'));
   const member = state.members.find((m) => m.id === screen.memberId);
+  if (state.screen) {
+    if (member && screen.name === 'pin') return show(pinView(member));
+    const ctx = { state, refresh, rerender: () => render().catch(() => {}) };
+    return show(await familyView(ctx, (m) => { screen = { name: 'pin', memberId: m.id }; render(); }));
+  }
+  if (state.device?.sharedStatus === 'pending') {
+    return show(h('section', { class: 'panel' }, h('h2', {}, 'Waiting for an admin'), h('p', { class: 'muted' }, `“${state.device.name}” asked to be the family screen. An admin approves it from their own device.`)));
+  }
   if (member && screen.name === 'pin' && member.access === 'approved') return show(pinView(member));
   if (member && screen.name === 'request' && member.access !== 'approved') return show(requestView(member));
   return show(pickerView());
@@ -130,6 +146,48 @@ function setupView() {
 
 const ACCESS_HINT = { approved: 'Enter PIN', pending: 'Waiting for an admin', rejected: 'Ask again', none: 'Ask for access' };
 
+/** A member's own view on the shared screen: their tasks and rewards, closing when left idle. */
+async function focusView() {
+  const close = async () => {
+    await api('/session', { method: 'DELETE' }).catch(() => {});
+    screen = { name: 'picker' };
+    await refresh();
+  };
+  const ctx = {
+    state,
+    tasks: await loadTasks(),
+    form: screen.form,
+    openForm: (form) => { screen = { name: 'picker', form }; render(); },
+    closeForm: () => { screen = { name: 'picker' }; },
+    rerender: () => { if (!screen.form) render().catch(() => {}); },
+    refresh,
+  };
+  focus = focusBar(ctx, state.screen.idleSeconds, close);
+  return [focus.node, myTasksPanel(ctx), await myRewardsPanel(ctx)];
+}
+
+function sharedOffer() {
+  const name = h('input', { required: true, maxLength: 40, value: 'Kitchen screen' });
+  const error = errorLine();
+  return h('details', { class: 'history' },
+    h('summary', {}, 'Use this as the family screen'),
+    h('form', {
+      class: 'subform',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          await api('/devices/request-shared', { method: 'POST', body: { deviceName: name.value } });
+          await refresh();
+        } catch (err) {
+          fail(error, err);
+        }
+      },
+    },
+    h('p', { class: 'muted small' }, 'For a screen everyone shares, like a kitchen frame. Anyone there sees the family’s day; each person opens their own view with their PIN. An admin approves it once.'),
+    field('Name for this screen', name), error,
+    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Ask an admin')));
+}
+
 function pickerView() {
   return h('section', { class: 'panel' },
     h('h2', {}, 'Who are you?'),
@@ -142,7 +200,8 @@ function pickerView() {
         screen = { name: m.access === 'approved' ? 'pin' : 'request', memberId: m.id };
         render();
       },
-    }, avatar(m, 'avatar-lg'), h('span', { class: 'person-name' }, m.name), h('span', { class: 'muted small' }, ACCESS_HINT[m.access])))));
+    }, avatar(m, 'avatar-lg'), h('span', { class: 'person-name' }, m.name), h('span', { class: 'muted small' }, ACCESS_HINT[m.access])))),
+    sharedOffer());
 }
 
 function backButton() {
@@ -310,14 +369,20 @@ function act(fn) {
 
 function requestsPanel(devices) {
   const waiting = devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ device: d, link: l })));
-  if (!waiting.length) return null;
+  const screens = devices.filter((d) => d.shared === 'pending');
+  if (!waiting.length && !screens.length) return null;
+  const decideScreen = (d, decision) => act(() => api(`/devices/${d.id}/shared`, { method: 'POST', body: { decision } }));
   const decide = (w, decision) => act(() => api(`/devices/${w.device.id}/members/${w.link.memberId}`, { method: 'POST', body: { decision } }));
   return h('section', { class: 'panel accent' },
     h('h2', {}, 'Waiting for you'),
     waiting.map((w) => h('div', { class: 'item' },
       h('div', { class: 'grow' }, h('b', {}, `${memberName(w.link.memberId)} on “${w.device.name}”`), h('span', { class: 'muted small block' }, `Asked ${timeAgo(w.link.requestedAt)}`)),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(w, 'approve') }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))));
+      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))),
+    screens.map((d) => h('div', { class: 'item' },
+      h('div', { class: 'grow' }, h('b', {}, `“${d.name}” wants to be the family screen`), h('span', { class: 'muted small block' }, `Anyone there will see the family’s day. Asked ${timeAgo(d.sharedRequestedAt)}`)),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: decideScreen(d, 'approve') }, 'Approve'),
+      h('button', { class: 'btn', type: 'button', onclick: decideScreen(d, 'reject') }, 'Reject'))));
 }
 
 function familyPanel() {
@@ -383,7 +448,7 @@ function devicesPanel(devices) {
   return h('section', { class: 'panel' },
     h('h2', {}, 'Devices'),
     devices.map((d) => {
-      const people = d.members.filter((l) => l.status === 'approved').map((l) => memberName(l.memberId)).join(', ') || 'nobody yet';
+      const people = d.shared === 'approved' ? 'Family screen' : d.members.filter((l) => l.status === 'approved').map((l) => memberName(l.memberId)).join(', ') || 'nobody yet';
       return h('div', { class: 'item' },
         h('div', { class: 'grow' }, h('b', {}, d.name), h('span', { class: 'muted small block' }, `${people} · seen ${timeAgo(d.lastSeenAt)}`)),
         d.current
@@ -393,7 +458,27 @@ function devicesPanel(devices) {
             type: 'button',
             onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
           }, 'Revoke'));
-    }));
+    }),
+    devices.some((d) => d.shared === 'approved') && nightForm());
+}
+
+/** When the family screen goes dark for the night. */
+function nightForm() {
+  const start = h('input', { type: 'time', required: true, value: state.nightStart ?? '20:30' });
+  const end = h('input', { type: 'time', required: true, value: state.nightEnd ?? '06:30' });
+  const error = errorLine();
+  return h('form', {
+    class: 'row night-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api('/household/night', { method: 'PUT', body: { nightStart: start.value, nightEnd: end.value } });
+        await refresh();
+      } catch (err) {
+        fail(error, err);
+      }
+    },
+  }, h('div', { class: 'grow' }, field('Screen night from', start)), h('div', { class: 'grow' }, field('until', end)), h('button', { class: 'btn', type: 'submit' }, 'Save'), error);
 }
 
 const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -458,6 +543,10 @@ function describe(entry) {
     case 'ai.credential.removed': return `${actor} removed the family’s own Claude credential`;
     case 'email.verified': return `${actor} confirmed their email for Claude`;
     case 'email.removed': return `${actor} removed their email for Claude`;
+    case 'screen.requested': return `“${target}” asked to be the family screen`;
+    case 'screen.approved': return `${actor} made “${target}” the family screen`;
+    case 'screen.rejected': return `${actor} turned down “${target}” as the family screen`;
+    case 'household.night': return `${actor} set the screen’s night to ${entry.detail?.nightStart}–${entry.detail?.nightEnd}`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
@@ -483,6 +572,14 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 
 // Countdowns and the undo window move with the clock, so a signed-in page redraws
 // every 15 s, unless a form is open.
+let lastOk = Date.now();
 setInterval(() => {
-  if (state?.member && !screen.form && !typing() && document.visibilityState === 'visible') render().catch(() => {});
+  if (screen.form || typing() || document.visibilityState !== 'visible') return;
+  if (state?.screen && !state.member) {
+    refresh().then(() => { lastOk = Date.now(); }).catch((err) => {
+      if (err.offline && !view.querySelector('.offline')) view.prepend(offlineBanner(lastOk));
+    });
+    return;
+  }
+  if (state?.member && !state.screen) render().catch(() => {});
 }, 15_000);
