@@ -26,13 +26,13 @@ export default async function sessionRoutes(app) {
 
   // Everything the page needs to pick its first screen.
   app.get('/api/v1/session', { config: { access: 'public' } }, async (request) => {
-    const households = db.prepare('SELECT id, name FROM households LIMIT 2').all();
+    const households = db.prepare('SELECT id, name, timezone FROM households LIMIT 2').all();
     if (households.length === 0) return { setupNeeded: true };
 
     const { device, member } = request;
     // An unknown device may list members only while the server hosts a single family.
     const household = device
-      ? db.prepare('SELECT id, name FROM households WHERE id = ?').get(device.household_id)
+      ? db.prepare('SELECT id, name, timezone FROM households WHERE id = ?').get(device.household_id)
       : households.length === 1 ? households[0] : null;
     if (!household) return { setupNeeded: false, household: null, device: null, member: null, members: [], claimable: false };
 

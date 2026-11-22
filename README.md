@@ -78,12 +78,40 @@ flowchart TD
 | `GET /api/v1/members` | signed in | The family |
 | `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
 | `GET /api/v1/audit` | admin, parent | Activity log |
+| `GET /api/v1/tasks?date=` | signed in | A day's tasks with their state, and each person's day types |
+| `POST /api/v1/tasks`, `DELETE /api/v1/tasks/:id` | parent | Add or delete a one-off task |
+| `POST /api/v1/tasks/:id/complete` | the task's owner | Tick it |
+| `POST /api/v1/tasks/:id/undo` | owner for 10 s, parent any time | Take a tick back |
+| `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |
+| `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
+| `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day for everyone or one person |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
 
 - **The LAN address is plain HTTP,** so a PIN typed there crosses the home network unencrypted. Tailscale encrypts its own traffic. HTTPS for the LAN is still to do.
 - **Anyone who can reach the server can see the family's first names** on the "Who are you?" screen, and can send access requests (10 can wait at a time).
+
+## Tasks and routines
+
+A routine makes the same task each day it runs. A task's show, due and expiry times are clock times in the family's time zone, and its state comes from the server's clock.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Upcoming
+    Upcoming --> Open: show time
+    Open --> Done: ticked before due, earns the reward
+    Open --> Done: ticked after due, late, earns nothing
+    Open --> Missed: expiry
+    Done --> Open: undo, or a parent sends it back
+```
+
+- **Day types** decide which days a routine runs: school, work, weekend, holiday. Monday to Friday default to school and work, the weekend to weekend. A parent can change a day for everyone, or for one person, like a sick day.
+- **Public holidays aren't loaded yet.** A parent marks them in the Days panel.
+- **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
+- **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
+- **Rewards** (points, screen-time minutes or money) are shown on each task. Balances come with E4.
 
 ## Deploy
 

@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { backupDaily } from './backup.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
+import { startScheduler } from './scheduler.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -20,10 +21,12 @@ const runBackup = () => {
 };
 runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
+const stopScheduler = startScheduler(app);
 
 const shutdown = async (signal) => {
   app.log.info({ signal }, 'shutting down');
   clearInterval(backupTimer);
+  stopScheduler();
   await app.close();
   db.close();
   process.exit(0);

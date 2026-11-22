@@ -1,4 +1,5 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
+import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
 const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
@@ -38,6 +39,7 @@ function connectStream() {
   const onChange = () => { if (!screen.form) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
   stream.addEventListener('device.changed', onChange);
+  stream.addEventListener('tasks.changed', onChange);
 }
 
 async function render() {
@@ -145,7 +147,8 @@ function pinView(member) {
     try {
       await signIn(member, digits);
     } catch (err) {
-      fail(error, err.data?.attemptsLeft ? new Error(`Wrong PIN. ${err.data.attemptsLeft} tries left.`) : err);
+      const left = err.data?.attemptsLeft;
+      fail(error, left ? new Error(`Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left.`) : err);
       digits = '';
       paint();
       busy = false;
@@ -221,15 +224,31 @@ async function homeView() {
         await refresh();
       },
     }, 'Sign out'));
-  const tasks = h('section', { class: 'panel' }, h('h2', {}, 'Your tasks'), h('p', { class: 'muted' }, 'Tasks arrive in the next update.'));
-  if (me.role === 'kid') return [header, tasks];
+  const ctx = {
+    state,
+    tasks: await loadTasks(),
+    form: screen.form,
+    openForm: (form) => { screen = { name: 'picker', form }; render(); },
+    closeForm: () => { screen = { name: 'picker' }; },
+    rerender: () => { if (!screen.form) render().catch(() => {}); },
+    refresh,
+  };
+  const mine = myTasksPanel(ctx);
+  if (me.role === 'kid') return [header, mine];
 
-  const [devices, audit] = await Promise.all([
+  const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
+  const [devices, audit, routines, days] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
+    api('/routines').then((r) => r.routines),
+    api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
   ]);
-  const panels = [header, tasks];
-  if (me.role === 'admin') panels.push(requestsPanel(devices), familyPanel(), devicesPanel(devices));
+  const panels = [header];
+  if (me.role === 'admin') panels.push(requestsPanel(devices));
+  // A parent's own tasks only show when they have some.
+  if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
+  panels.push(todayPanel(ctx), routinesPanel(ctx, routines), daysPanel(ctx, days));
+  if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
 }
@@ -340,6 +359,8 @@ function devicesPanel(devices) {
     }));
 }
 
+const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 function describe(entry) {
   const actor = entry.actor.name ?? 'Family Flow';
   const target = entry.target?.name ?? '';
@@ -354,6 +375,17 @@ function describe(entry) {
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
+    case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
+    case 'task.deleted': return `${actor} deleted “${target}”`;
+    case 'task.completed': return `${actor} did “${target}”${entry.detail?.late ? ', late' : ''}`;
+    case 'task.undone': return `${actor} undid “${target}”`;
+    case 'task.approved': return `${actor} approved “${target}”`;
+    case 'task.rejected': return `${actor} sent back “${target}”`;
+    case 'routine.created': return `${actor} added the routine “${target}”`;
+    case 'routine.updated': return `${actor} changed the routine “${target}”`;
+    case 'routine.deleted': return `${actor} deleted the routine “${target}”`;
+    case 'day.changed': return `${actor} set ${dayName(target)} to ${(entry.detail?.types ?? []).map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'nothing'} for ${entry.detail?.for}`;
+    case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }
 }
@@ -367,3 +399,9 @@ function activityPanel(entries) {
 }
 
 refresh().catch((err) => show(h('p', { class: 'error' }, err.message)));
+
+// Countdowns and the undo window move with the clock, so a signed-in page redraws
+// every 15 s, unless a form is open.
+setInterval(() => {
+  if (state?.member && !screen.form && document.visibilityState === 'visible') render().catch(() => {});
+}, 15_000);

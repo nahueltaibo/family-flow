@@ -183,3 +183,31 @@ h2 + .item { border-top: 0; }
 .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch { width: var(--tap); height: var(--tap); border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
 .swatch[aria-checked="true"] { border-color: var(--ink); }
+
+.task-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.task-card.done { opacity: 0.7; }
+.task-card.late { border-color: var(--critical); }
+.task-icon { font-size: 36px; line-height: 1; width: 44px; text-align: center; flex: none; }
+.small-icon { font-size: 24px; width: 32px; }
+.task-title { font-size: 18px; }
+.reward { font-weight: 600; white-space: nowrap; }
+.btn-big { min-width: 72px; min-height: 72px; font-size: 28px; border-radius: 50%; padding: 0; }
+.person-tasks { display: flex; flex-direction: column; margin-top: 8px; }
+.person-tasks .item { padding-left: 8px; }
+.checks, .icons { display: flex; gap: 8px; flex-wrap: wrap; }
+.check { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); font-weight: 400; }
+.check input { width: 20px; height: 20px; min-height: 0; }
+.icon-choice { width: var(--tap); height: var(--tap); font-size: 22px; border: 2px solid var(--line); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
+.icon-choice[aria-checked="true"] { border-color: var(--accent); }
+.times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
+/* On a phone the buttons wrap under the text instead of squeezing it. */
+.item > .grow { flex: 1 1 220px; }
