@@ -410,8 +410,8 @@ function describe(entry) {
     case 'catalog.created': return `${actor} added “${target}” for ★ ${entry.detail?.cost}`;
     case 'catalog.updated': return `${actor} changed “${target}”`;
     case 'catalog.deleted': return `${actor} removed “${target}” from the rewards`;
-    case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}`;
-    case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'points'} by ${amountText(entry.detail)}`;
+    case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
+    case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'points'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;

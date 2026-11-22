@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
-import { availablePoints, KINDS, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
+import { availablePoints, formatAmount, KINDS, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 
@@ -176,7 +176,7 @@ export default async function rewardRoutes(app) {
     if (type === 'payout') {
       if (amount < 0) return reply.code(400).send({ error: 'Pay out a positive amount.' });
       const balance = db.prepare('SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND kind = ?').get(member.id, kind).n;
-      if (amount > balance) return reply.code(409).send({ error: `${member.name} only has ${balance}.`, balance });
+      if (amount > balance) return reply.code(409).send({ error: `${member.name} only has ${formatAmount(kind, balance)}.`, balance });
     }
     const note = request.body.note?.trim() || null;
     db.prepare(`INSERT INTO ledger (household_id, member_id, kind, amount, reason, note, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)

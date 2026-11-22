@@ -90,6 +90,8 @@ export async function myRewardsPanel(ctx) {
 
 // --- Parents: balances, requests, catalog -------------------------------------
 
+let catalogOpen = false;
+
 export async function rewardsPanel(ctx) {
   const [overview, { items }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog')]);
   const error = errorLine();
@@ -115,7 +117,7 @@ export async function rewardsPanel(ctx) {
         h('span', { class: 'muted small block' }, streakText(r.streak))),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`) }, 'Use or adjust')))),
     error,
-    h('details', { class: 'history', open: ctx.form?.startsWith('catalog') },
+    h('details', { class: 'history', open: catalogOpen || ctx.form?.startsWith('catalog'), ontoggle: (event) => { catalogOpen = event.currentTarget.open; } },
       h('summary', {}, `Things points buy (${items.length})`),
       items.map((item) => (ctx.form === `catalog:${item.id}` ? catalogForm(ctx, item) : h('div', { class: 'item' },
         h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
@@ -218,12 +220,12 @@ export async function weekPanel(ctx, today) {
   const money = (o) => balancesLine(o).filter((_, i) => [o.points, o.minutes, o.cents][i]).join(' · ') || 'nothing';
 
   return h('section', { class: 'panel' },
+    h('h2', {}, weekOffset === 0 ? 'This week' : `Week of ${label(week.start)}`),
     h('div', { class: 'row' },
-      h('h2', { class: 'grow' }, weekOffset === 0 ? 'This week' : `Week of ${label(week.start)}`),
+      h('span', { class: 'muted small grow' }, `${label(week.start)} to ${label(week.end)}`),
       h('button', { class: 'btn', type: 'button', 'aria-label': 'Previous week', onclick: move(-1) }, '‹'),
       weekOffset !== 0 && h('button', { class: 'btn', type: 'button', onclick: move(0) }, 'This week'),
       weekOffset < 0 && h('button', { class: 'btn', type: 'button', 'aria-label': 'Next week', onclick: move(1) }, '›')),
-    h('p', { class: 'muted small' }, `${label(week.start)} to ${label(week.end)}`),
     week.members.length === 0 && h('p', { class: 'muted' }, 'Nothing this week yet.'),
     week.members.map((s) => {
       const m = ctx.state.members.find((x) => x.id === s.memberId);
@@ -231,8 +233,11 @@ export async function weekPanel(ctx, today) {
         avatar(m),
         h('div', { class: 'grow' },
           h('b', {}, m.name),
-          h('span', { class: 'small block' }, `${s.onTime} on time · ${s.late} late · ${s.missed} missed of ${s.tasks} · ${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`),
-          h('span', { class: 'muted small block' }, `Earned ${money(s.earned)} · used ${money(s.spent)} · ${streakText(s.streak)}`)));
+          h('span', { class: 'small block' }, [
+            `${s.onTime} on time`, s.waiting && `${s.waiting} waiting for you`, `${s.late} late`, `${s.missed} missed of ${s.tasks}`,
+            `${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`,
+          ].filter(Boolean).join(' · ')),
+          h('span', { class: 'muted small block' }, [`Earned ${money(s.earned)}`, `used ${money(s.spent)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
     }));
 }
 

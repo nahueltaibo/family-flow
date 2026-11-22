@@ -1,6 +1,12 @@
 import { dateIn, zonedToUtc } from './time.js';
 
 export const KINDS = ['points', 'minutes', 'cents'];
+
+export function formatAmount(kind, n) {
+  if (kind === 'cents') return `${n < 0 ? '−' : ''}$${(Math.abs(n) / 100).toFixed(2)}`;
+  if (kind === 'minutes') return `${n} min`;
+  return `${n} points`;
+}
 const STREAK_LOOKBACK_DAYS = 400;
 
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -131,7 +137,8 @@ export function weekSummary(app, householdId, start) {
       return {
         memberId: m.id,
         tasks: tasks.length,
-        onTime: tasks.filter((t) => t.done_at && !t.done_late).length,
+        onTime: tasks.filter(earns).length,
+        waiting: tasks.filter((t) => t.review === 'pending').length,
         late: tasks.filter((t) => t.done_at && t.done_late).length,
         missed: tasks.filter((t) => !t.done_at && Date.parse(t.expires_at) <= now).length,
         allDoneDays: bonusDays,

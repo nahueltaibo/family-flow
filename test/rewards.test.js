@@ -148,7 +148,9 @@ test('payouts and corrections: parents only, never below zero for a payout', asy
   await kid.device.post(`/api/v1/tasks/${id}/complete`);
 
   const pay = (body) => admin.post('/api/v1/rewards/ledger', { memberId: kid.id, ...body });
-  assert.equal((await pay({ kind: 'minutes', type: 'payout', amount: 45 })).statusCode, 409);
+  const over = await pay({ kind: 'minutes', type: 'payout', amount: 45 });
+  assert.equal(over.statusCode, 409);
+  assert.equal(over.json().error, 'Robin only has 30 min.');
   assert.equal((await pay({ kind: 'minutes', type: 'payout', amount: -5 })).statusCode, 400);
   assert.equal((await pay({ kind: 'minutes', type: 'payout', amount: 20 })).json().balances.minutes, 10);
   assert.equal((await pay({ kind: 'cents', type: 'correction', amount: 250, note: 'Birthday' })).json().balances.cents, 250);
@@ -176,8 +178,8 @@ test('the week sums up tasks, rewards and spending per kid', async () => {
   assert.equal(week.start, '2026-11-23');
   assert.equal(week.end, '2026-11-29');
   const s = week.members.find((m) => m.memberId === kid.id);
-  assert.deepEqual({ tasks: s.tasks, onTime: s.onTime, late: s.late, missed: s.missed, allDoneDays: s.allDoneDays },
-    { tasks: 3, onTime: 1, late: 1, missed: 1, allDoneDays: 0 });
+  assert.deepEqual({ tasks: s.tasks, onTime: s.onTime, waiting: s.waiting, late: s.late, missed: s.missed, allDoneDays: s.allDoneDays },
+    { tasks: 3, onTime: 1, waiting: 0, late: 1, missed: 1, allDoneDays: 0 });
   assert.deepEqual(s.earned, { points: 0, minutes: 20, cents: 0 });
   assert.deepEqual(s.spent, { points: 0, minutes: 15, cents: 0 });
 
