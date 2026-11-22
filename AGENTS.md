@@ -10,7 +10,7 @@ A change isn't done until all three of these hold:
 2. **`npm test` and `npm run check` pass.**
 3. **A Sonnet subagent has tried it in a local UI,** and you've read its report. See below.
 
-Say in the PR what the tests cover and what the UI check found, and show it with screen captures. See [Screen captures in the PR](#screen-captures-in-the-pr).
+The PR says what the tests cover and links the test report. See [Test report](#test-report).
 
 ## Check it in a local UI
 
@@ -25,8 +25,7 @@ Then spawn a subagent with `model: sonnet` to use the app in a browser at `http:
 - **What changed,** and the flows to walk through as each role it touches (admin, parent, kid).
 - **What to try that should fail:** wrong PIN, a kid opening an admin action, an empty form.
 - **Light and dark,** and a phone-sized viewport, when the change touches layout.
-- **What to capture:** a screenshot of each flow it tested, saved to `docs/pr/<branch>/` with a name that says what it shows, like `kid-pin-pad.png`.
-- **What to report:** each flow as pass or fail, with its screenshot and any console error for a failure.
+- **What to report:** each flow as pass or fail, with a screenshot and any console error for a failure, published as the test report below.
 
 Fix what it finds and run it again. Afterwards stop the server and delete the data folder.
 
@@ -35,20 +34,15 @@ Fix what it finds and run it again. Afterwards stop the server and delete the da
 - **A second device** is a second cookie jar: a separate browser context, or `curl -c`.
 - **The first run shows setup.** To start from a family that already exists, seed the database before starting the server.
 
-## Screen captures in the PR
+## Test report
 
-Every PR that changes what someone sees or does shows the tested functionality in its description. A PR with no visible change says so instead.
+Every PR that changes what someone sees or does links a test report. A PR with no visible change says so instead.
 
-- **One capture per tested flow,** final state. Add the failure case when the change is about a refusal or an error message.
-- **Commit them** under `docs/pr/<branch>/`. `gh` can't upload an image to a PR, and the repo is private, so a committed file is the only link that renders.
-- **Link each by commit,** so it still shows after the branch is deleted:
-
-  ```markdown
-  ![Kid PIN pad](https://github.com/nahueltaibo/family-flow/blob/<commit sha>/docs/pr/<branch>/kid-pin-pad.png?raw=true)
-  ```
-
-- **Keep them small:** PNG, about 800 px wide, cropped to the part that changed. They stay in the repo's history.
-- **Made-up data only.** A capture with the family's real names or events never goes in.
+- **The report is a private Claude artifact,** one per branch, titled after it, like `e2-tasks test report`. Screenshots never go in the repo.
+- **It shows each tested flow:** what was done, pass or fail, and a screenshot of the final state. Add the failure case when the change is about a refusal or an error message.
+- **A rerun updates the same artifact,** so the link in the PR stays current.
+- **The PR description** carries the report's link and a short pass/fail list, so the PR still reads on its own if the report is gone.
+- **Made-up data only.** A screenshot with the family's real names or events never goes in.
 
 ## Conventions
 
