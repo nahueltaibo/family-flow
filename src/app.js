@@ -29,6 +29,25 @@ import weatherRoutes from './routes/weather.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
+/** Schema errors in plain words: "tokens must be at least 1000", not "body/tokens must be >= 1000". */
+export function plainValidation(errors) {
+  return errors.map((e) => {
+    const field = (e.instancePath || '').split('/').filter(Boolean).join(' ') || 'The request';
+    switch (e.keyword) {
+      case 'required': return `${e.params.missingProperty} is missing.`;
+      case 'additionalProperties': return `${e.params.additionalProperty} isn’t something this takes.`;
+      case 'minimum': return `${field} must be at least ${e.params.limit}.`;
+      case 'maximum': return `${field} must be at most ${e.params.limit}.`;
+      case 'minLength': return e.params.limit === 1 ? `${field} can’t be empty.` : `${field} must be at least ${e.params.limit} characters.`;
+      case 'maxLength': return `${field} must be at most ${e.params.limit} characters.`;
+      case 'pattern': case 'format': return `${field} isn’t in the right format.`;
+      case 'enum': return `${field} must be one of: ${e.params.allowedValues.join(', ')}.`;
+      case 'type': return `${field} must be a ${e.params.type}.`;
+      default: return `${field} ${e.message}.`;
+    }
+  })[0];
+}
+
 /** Builds the app without listening, so tests can drive it with inject(). */
 export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32) } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
@@ -46,8 +65,19 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   registerAuth(app);
   registerCatalog(app);
 
+  // An empty JSON body, like a DELETE that says it's JSON, is no body rather than an error.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (!body.trim()) return done(null, undefined);
+    try {
+      done(null, JSON.parse(body));
+    } catch {
+      done(Object.assign(new Error('That isn’t valid JSON.'), { statusCode: 400 }));
+    }
+  });
+
   app.setErrorHandler((err, request, reply) => {
-    if (err.validation) return reply.code(400).send({ error: err.message });
+    if (err.validation) return reply.code(400).send({ error: plainValidation(err.validation) });
+    if (err.statusCode >= 400 && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
     request.log.error(err);
     return reply.code(500).send({ error: 'Something went wrong.' });
   });

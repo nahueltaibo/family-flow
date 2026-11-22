@@ -96,6 +96,7 @@ test('at the monthly cap, email stops without calling Claude, and says so', asyn
   const { app, admin, calls, sent, deliver } = await family();
   const sam = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
   assert.equal((await sam.device.put('/api/v1/ai/limit', { tokens: 4000 })).statusCode, 403);
+  assert.equal((await admin.put('/api/v1/ai/limit', { tokens: 500 })).json().error, 'tokens must be at least 1000.');
   // One email uses 4,800 tokens (cache reads count), so the second one is over a 4,000 cap.
   assert.equal((await admin.put('/api/v1/ai/limit', { tokens: 4000 })).statusCode, 200);
 
@@ -127,6 +128,9 @@ test('a family’s own credential is sealed, used for its email, and never shown
   assert.deepEqual(calls.at(-1).credential, { kind: 'subscription', secret: FAKE_TOKEN });
   assert.deepEqual((await admin.get('/api/v1/ai/usage')).json().byCredential.map((r) => r.credential), ['household']);
 
+  // A body-less request labelled JSON is still checked for permission, not a server error.
+  const empty = await app.inject({ method: 'DELETE', url: '/api/v1/ai/credential', headers: { 'content-type': 'application/json' }, cookies: sam.device.jar });
+  assert.equal(empty.statusCode, 403);
   assert.equal((await admin.delete('/api/v1/ai/credential')).statusCode, 204);
   await deliver(email('<k2@example.org>'));
   assert.equal(calls.at(-1).credential, null);
