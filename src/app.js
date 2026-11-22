@@ -17,6 +17,7 @@ import healthRoutes from './routes/health.js';
 import listRoutes from './routes/lists.js';
 import mailRoutes from './routes/mail.js';
 import mcpRoutes from './routes/mcp.js';
+import notificationRoutes from './routes/notifications.js';
 import meRoutes from './routes/me.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
@@ -49,7 +50,7 @@ export function plainValidation(errors) {
 }
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32) } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32), push = null, vapidPublicKey = null } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
   // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
   const app = Fastify({ logger, trustProxy: true, ajv: { customOptions: { removeAdditional: false } } });
@@ -61,6 +62,9 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('mailAddress', mailAddress);
   app.decorate('mailer', mailer);
   app.decorate('secrets', secretBox(secretKey));
+  app.decorate('push', push);
+  app.decorate('vapidPublicKey', vapidPublicKey);
+  app.decorate('pendingPushes', null);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerAuth(app);
   registerCatalog(app);
@@ -100,6 +104,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(mailRoutes);
   app.register(meRoutes);
   app.register(aiRoutes);
+  app.register(notificationRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

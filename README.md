@@ -221,6 +221,16 @@ A shared screen, like the kitchen frame, is a device approved for the whole fami
 - **Night mode:** between the night hours an admin sets (20:30 to 06:30 by default), the screen goes dark, dims, and shows tomorrow. By day it's light, whatever the device prefers.
 - **Offline:** when the server can't be reached, a banner says so and how old the view is; ticks can't be saved until it's back.
 
+## Notifications
+
+The bell next to your name counts what's new for you. Opening it marks everything read.
+
+- **Parents hear about:** a task waiting for approval, a reward request, and tasks a kid missed (one notice per kid per pass). Admins also hear about devices asking for access.
+- **Kids hear about:** their task approved or sent back, and their reward request decided.
+- **The evening summary:** at a time an admin sets (19:30 by default), each parent gets one: how each kid did today, what's waiting for them, and tomorrow's day type, weather, events, tasks and shopping list. It goes to the bell, and by email to a confirmed address unless they turn that off.
+- **On the phone:** "Turn on notifications on this device" sends each notice as a push too. Browsers only allow this over HTTPS, so on plain Tailscale HTTP the button is replaced by a note. On iPhone it also needs the app added to the home screen.
+- **Keys:** push uses VAPID keys from `FF_VAPID_PUBLIC_KEY` and `FF_VAPID_PRIVATE_KEY`. Without them, the server makes `vapid.json` in the data folder once. Changing the keys drops every device's subscription.
+
 ## Paying for Claude
 
 The Claude panel's MCP connection runs Claude on each person's own computer, on their own plan, so the server pays nothing for it. The email agent runs Claude on the server, so its use is metered.

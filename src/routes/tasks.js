@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { notify } from '../notify.js';
 import { settleAfterTaskChange, settleDay } from '../rewards.js';
 import { householdOf, materialize, publicTask, REWARD_KINDS, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
@@ -128,6 +129,7 @@ export default async function taskRoutes(app) {
     db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = ?, review = ?, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?')
       .run(new Date(now).toISOString(), request.member.id, late, review, task.id);
     recordAudit(app, task.household_id, { member: request.member, action: 'task.completed', target: target(task), detail: late ? { late: true } : null });
+    if (review) notify(app, { householdId: task.household_id, to: 'parents', except: request.member.id, kind: 'approval', title: `${request.member.name} did “${task.title}”`, body: 'Waiting for your OK.' });
     settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return { task: publicTask(find(request), now) };
@@ -157,6 +159,7 @@ export default async function taskRoutes(app) {
     if (approve) db.prepare("UPDATE tasks SET review = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
     else db.prepare("UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
     recordAudit(app, task.household_id, { member: request.member, action: approve ? 'task.approved' : 'task.rejected', target: target(task) });
+    notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: approve ? `“${task.title}” is approved` : `“${task.title}” was sent back`, body: approve ? null : 'Do it again before it expires.' });
     settleAfterTaskChange(app, task, request.member.id);
     changed(task.household_id, task.id);
     return { task: publicTask(find(request), app.now()) };

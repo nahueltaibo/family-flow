@@ -4,6 +4,7 @@ import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
+import { bell, notificationsPanel } from './notifications.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
@@ -60,6 +61,7 @@ function connectStream() {
   stream.addEventListener('weather.changed', onChange);
   stream.addEventListener('lists.changed', onChange);
   stream.addEventListener('mail.changed', onChange);
+  stream.addEventListener('notifications.changed', onChange);
 }
 
 /** True while a text box has focus and something typed in it, which a redraw would wipe. */
@@ -296,9 +298,12 @@ function requestView(member) {
 
 async function homeView() {
   const me = state.member;
-  const header = h('section', { class: 'panel row' },
+  const rerender = () => { if (!screen.form) render().catch(() => {}); };
+  const notices = await bell({ rerender });
+  const header = h('section', { class: 'panel row home-header' },
     avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
+    notices.button,
     h('button', {
       class: 'btn',
       type: 'button',
@@ -314,13 +319,14 @@ async function homeView() {
     form: screen.form,
     openForm: (form) => { screen = { name: 'picker', form }; render(); },
     closeForm: () => { screen = { name: 'picker' }; },
-    rerender: () => { if (!screen.form) render().catch(() => {}); },
+    rerender,
     refresh,
   };
+  const noticeList = await notificationsPanel(ctx, notices.data);
   const mine = myTasksPanel(ctx);
   if (me.role === 'kid') {
     const [weather, rewards, lists, calendar, email] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx), emailPanel(ctx)]);
-    return [header, weather, mine, rewards, lists, calendar, email].filter(Boolean);
+    return [header, noticeList, weather, mine, rewards, lists, calendar, email].filter(Boolean);
   }
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
@@ -337,7 +343,7 @@ async function homeView() {
     claudePanel(ctx),
     emailPanel(ctx),
   ]);
-  const panels = [header];
+  const panels = [header, noticeList];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
   panels.push(weather);
   // A parent's own tasks only show when they have some.
@@ -548,6 +554,7 @@ function describe(entry) {
     case 'screen.rejected': return `${actor} turned down “${target}” as the family screen`;
     case 'household.night': return `${actor} set the screen’s night to ${entry.detail?.nightStart}–${entry.detail?.nightEnd}`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
+    case 'household.summary': return `${actor} set the evening summary to ${entry.detail?.time}`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }
