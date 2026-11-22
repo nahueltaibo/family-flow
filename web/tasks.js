@@ -43,7 +43,15 @@ function status(task, tz) {
   return `Late · no reward · closes ${clock(task.expiresAt, tz)}`;
 }
 
-const canUndoOwn = (task) => task.doneAt && now() - Date.parse(task.doneAt) <= UNDO_MS;
+const canUndoOwn = (task) => task.doneAt && task.review !== 'approved' && now() - Date.parse(task.doneAt) <= UNDO_MS;
+
+// Redraws the moment the undo window closes, so the button never outlives it.
+let undoTimer = null;
+function hideUndoOnTime(ctx, tasks) {
+  clearTimeout(undoTimer);
+  const ends = tasks.filter(canUndoOwn).map((t) => Date.parse(t.doneAt) + UNDO_MS - now());
+  if (ends.length) undoTimer = setTimeout(() => ctx.rerender(), Math.max(0, Math.min(...ends)) + 50);
+}
 
 /** Runs a task action, then redraws. A refusal shows under the panel. */
 function action(ctx, fn, errorLine) {
@@ -69,6 +77,7 @@ export function myTasksPanel(ctx) {
   const visible = mine.filter((t) => t.state === 'open' || t.state === 'done');
   const later = mine.filter((t) => t.state === 'upcoming');
   const missed = mine.filter((t) => t.state === 'missed');
+  hideUndoOnTime(ctx, mine);
 
   const card = (task) => {
     const done = task.state === 'done';

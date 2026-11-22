@@ -209,3 +209,5 @@ h2 + .item { border-top: 0; }
 .icon-choice[aria-checked="true"] { border-color: var(--accent); }
 .times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
+/* On a phone the buttons wrap under the text instead of squeezing it. */
+.item > .grow { flex: 1 1 220px; }

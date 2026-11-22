@@ -129,7 +129,8 @@ export default async function taskRoutes(app) {
     const task = find(request);
     if (!task) return reply404(reply);
     if (!task.done_at) return reply.code(409).send({ error: 'This one isn’t done.' });
-    const own = task.member_id === request.member.id && app.now() - Date.parse(task.done_at) <= UNDO_MS;
+    // Once a parent approved it, only a parent can take it back.
+    const own = task.member_id === request.member.id && task.review !== 'approved' && app.now() - Date.parse(task.done_at) <= UNDO_MS;
     if (!own && !isParent(request.member)) return reply.code(403).send({ error: 'Too late to undo. Ask a parent.' });
     db.prepare('UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?').run(task.id);
     recordAudit(app, task.household_id, { member: request.member, action: 'task.undone', target: target(task) });

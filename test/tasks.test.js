@@ -209,3 +209,13 @@ test('the scheduler builds today and tells pages when a task opens', async () =>
   tick(app, last);
   assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE date = '2026-11-24'").get().n, 1);
 });
+
+test('once a parent approves, the kid can no longer undo', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z');
+  const { admin, kid } = await family(clock);
+  const id = (await admin.post('/api/v1/tasks', oneOff(kid.id, { needsApproval: true }))).json().task.id;
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' });
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/undo`)).statusCode, 403);
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/undo`)).statusCode, 200);
+});

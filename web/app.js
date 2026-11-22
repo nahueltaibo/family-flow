@@ -230,6 +230,7 @@ async function homeView() {
     form: screen.form,
     openForm: (form) => { screen = { name: 'picker', form }; render(); },
     closeForm: () => { screen = { name: 'picker' }; },
+    rerender: () => { if (!screen.form) render().catch(() => {}); },
     refresh,
   };
   const mine = myTasksPanel(ctx);
@@ -358,6 +359,8 @@ function devicesPanel(devices) {
     }));
 }
 
+const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 function describe(entry) {
   const actor = entry.actor.name ?? 'Family Flow';
   const target = entry.target?.name ?? '';
@@ -372,7 +375,7 @@ function describe(entry) {
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
-    case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${entry.detail?.date}`;
+    case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
     case 'task.deleted': return `${actor} deleted “${target}”`;
     case 'task.completed': return `${actor} did “${target}”${entry.detail?.late ? ', late' : ''}`;
     case 'task.undone': return `${actor} undid “${target}”`;
@@ -381,8 +384,8 @@ function describe(entry) {
     case 'routine.created': return `${actor} added the routine “${target}”`;
     case 'routine.updated': return `${actor} changed the routine “${target}”`;
     case 'routine.deleted': return `${actor} deleted the routine “${target}”`;
-    case 'day.changed': return `${actor} set ${target} to ${(entry.detail?.types ?? []).join(', ') || 'nothing'} for ${entry.detail?.for}`;
-    case 'day.reset': return `${actor} put ${target} back to normal for ${entry.detail?.for}`;
+    case 'day.changed': return `${actor} set ${dayName(target)} to ${(entry.detail?.types ?? []).map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'nothing'} for ${entry.detail?.for}`;
+    case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }
 }
