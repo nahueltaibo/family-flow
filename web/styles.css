@@ -216,3 +216,7 @@ input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
 .progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
 .progress > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s; }
 .chip-accent { align-self: flex-start; margin: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.balances { display: flex; gap: 8px; flex-wrap: wrap; }
+.balance { padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font: 600 18px/26px Outfit, Inter, sans-serif; }
+.panel.inner { padding: 12px; gap: 4px; }
+details.history > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; }

@@ -174,7 +174,7 @@ test('bad input and other families are refused', async () => {
   assert.equal((await admin.get('/api/v1/days?from=2026-11-01&to=2027-03-01')).statusCode, 400);
 
   // A task in another household looks like it doesn't exist.
-  db.exec(`INSERT INTO households VALUES ('h2', 'Others', 'UTC', '2026-01-01');
+  db.exec(`INSERT INTO households (id, name, timezone, created_at) VALUES ('h2', 'Others', 'UTC', '2026-01-01');
     INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('m2', 'h2', 'Other', 'kid', '#000000', 'x', '2026-01-01');
     INSERT INTO tasks (id, household_id, member_id, date, title, show_at, due_at, expires_at, reward_kind, reward_amount, created_at)
       VALUES ('t2', 'h2', 'm2', '${MONDAY}', 'Theirs', '2026-11-23T00:00:00Z', '2026-11-23T23:00:00Z', '2026-11-23T23:30:00Z', 'points', 1, '2026-01-01');`);

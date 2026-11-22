@@ -56,14 +56,15 @@ function hideUndoOnTime(ctx, tasks) {
 /** Runs a task action, then redraws. A refusal shows under the panel. */
 function action(ctx, fn, errorLine) {
   return async (event) => {
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    button.disabled = true;
     try {
       await fn();
       await ctx.refresh();
     } catch (err) {
       errorLine.textContent = err.message;
       errorLine.hidden = false;
-      event.currentTarget.disabled = false;
+      button.disabled = false;
     }
   };
 }

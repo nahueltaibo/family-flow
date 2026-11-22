@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { settleDay } from '../rewards.js';
 import { DAY_TYPES, defaultDayTypes, rematerialize, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 
@@ -28,7 +29,10 @@ const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_4
 export default async function dayRoutes(app) {
   const { db } = app;
   const afterChange = (householdId, date) => {
-    if (date === todayFor(app, householdId)) rematerialize(app, householdId, date);
+    if (date === todayFor(app, householdId)) {
+      rematerialize(app, householdId, date);
+      settleDay(app, householdId, date);
+    }
     app.events.publish('tasks.changed', { householdId });
   };
 

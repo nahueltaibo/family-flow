@@ -16,6 +16,10 @@ export const ACTIONS = {
   'routines.manage': ['admin', 'parent'],
   'days.read': ['admin', 'parent', 'kid'],
   'days.manage': ['admin', 'parent'],
+  // Kids read only their own inside the route.
+  'rewards.read': ['admin', 'parent', 'kid'],
+  'rewards.request': ['admin', 'parent', 'kid'],
+  'rewards.manage': ['admin', 'parent'],
 };
 
 export function can(role, action) {

@@ -22,7 +22,7 @@ test('migrations run once and survive a reopen', () => {
 test('daily backup writes one snapshot per day and keeps the newest', () => {
   const dir = tempDir();
   const db = openDatabase(path.join(dir, 'ff.db'));
-  db.prepare("INSERT INTO households VALUES ('h1', 'Test', 'UTC', '2026-01-01')").run();
+  db.prepare("INSERT INTO households (id, name, timezone, created_at) VALUES ('h1', 'Test', 'UTC', '2026-01-01')").run();
   const backups = path.join(dir, 'backups');
 
   for (let day = 1; day <= 5; day++) {
