@@ -103,6 +103,9 @@ flowchart TD
 | `POST`, `PATCH`, `DELETE /api/v1/lists` | parent | Make, rename, delete lists |
 | `POST /api/v1/lists/:id/items`, `PATCH`, `DELETE /api/v1/items/:id` | signed in | Add, edit, tick, remove items |
 | `POST /api/v1/lists/:id/clear-done` | signed in | Clear ticked items |
+| `GET /api/v1/actions`, `GET /api/v1/agent/me` | signed in or Claude | The action catalog, and who Claude acts for |
+| `GET`, `POST`, `DELETE /api/v1/agent/tokens` | parent | Claude connections |
+| `POST /mcp` | Claude token | MCP over HTTP |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -158,6 +161,27 @@ A family starts with a shopping list and a to-do list. Parents can add more, lik
 - **"2 avocados"** becomes the quantity 2 and the item "avocados". Adding an item that's already open updates it instead of listing it twice.
 - **Ticking a shopping item counts as buying it.** Items bought before come back as one-tap "buy again" chips, with their last quantity, once they're off the list.
 - **Items stay in the order they were added.** There are no aisles, since the family shops at different stores.
+
+## Claude
+
+Claude can use Family Flow through MCP. A parent makes a token in the app's Claude panel, then adds it to Claude Code:
+
+```bash
+claude mcp add --transport http family-flow http://homelab-p1:8071/mcp --header "Authorization: Bearer ff_..."
+```
+
+```mermaid
+flowchart TD
+    C[Claude] -->|POST /mcp, bearer token| M[MCP endpoint]
+    M -->|same request, same token| A[The API and its permission checks]
+    A --> L[Activity log: by Claude]
+```
+
+- **One catalog.** [src/agent.js](src/agent.js) names each action Claude may use; its schema comes from the route itself. A new feature joins by adding a line there.
+- **Acting for a parent,** Claude can do what that parent can, except tick tasks, approve anything, or change rewards, people, devices or calendar links.
+- **On its own** (an admin's choice, for automations), Claude can only add events, list items and tasks with no reward.
+- **Permissions are checked before the request body,** so a refusal is always a plain 403.
+- **The endpoint is stateless JSON over HTTP.** It refuses requests from other sites' pages, and a token is shown only once.
 
 ## On phones and tablets
 

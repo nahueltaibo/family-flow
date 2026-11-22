@@ -126,7 +126,8 @@ export function registerAuth(app) {
     if (request.url.startsWith('/api/')) resolveIdentity(app, request);
   });
 
-  app.addHook('preHandler', async (request, reply) => {
+  // Before body validation, so a caller who may not do something learns that, not what the body lacks.
+  app.addHook('preValidation', async (request, reply) => {
     const access = request.routeOptions.config?.access;
     if (!access || access === 'public') return;
     if (request.member?.agent) {

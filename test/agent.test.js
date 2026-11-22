@@ -75,6 +75,8 @@ test('acting for a parent, Claude does what they can, minus ticks, approvals, re
   ]) {
     assert.equal((await claude[method](url, body)).statusCode, 403, `${method} ${url}`);
   }
+  // Refused before the body is even checked.
+  assert.equal((await claude.post('/api/v1/rewards/ledger', {})).statusCode, 403);
 
   // Its changes are its own lines in the log.
   const log = (await admin.get('/api/v1/audit')).json().entries;
