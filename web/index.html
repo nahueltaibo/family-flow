@@ -16,38 +16,9 @@
   <header class="brand">
     <span class="brand-mark" aria-hidden="true"></span>
     <h1>Family Flow</h1>
-    <span class="live" id="live" title="Live updates">offline</span>
+    <span class="live" id="live" hidden>live</span>
   </header>
-
-  <p class="muted" id="loading">Loading…</p>
-
-  <form class="panel" id="setup" hidden>
-    <h2>Set up your family</h2>
-    <p class="muted">You’ll be the admin. You can add everyone else next.</p>
-
-    <label for="family">Family name</label>
-    <input id="family" name="family" required maxlength="80" placeholder="The Taibos" autocomplete="off">
-
-    <label for="timezone">Time zone</label>
-    <input id="timezone" name="timezone" required maxlength="64">
-
-    <label for="name">Your name</label>
-    <input id="name" name="name" required maxlength="40" autocomplete="given-name">
-
-    <label for="pin">Your 4-digit PIN</label>
-    <input id="pin" name="pin" required inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off">
-
-    <label for="pin2">PIN again</label>
-    <input id="pin2" name="pin2" required inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off">
-
-    <p class="error" id="error" role="alert" hidden></p>
-    <button class="btn btn-primary" type="submit">Create our family</button>
-  </form>
-
-  <section class="panel" id="ready" hidden>
-    <h2 id="ready-title">You’re set up</h2>
-    <p class="muted">Signing in with your PIN arrives in the next update.</p>
-  </section>
+  <div id="view" class="view"><p class="muted">Loading…</p></div>
 </main>
 </body>
 </html>

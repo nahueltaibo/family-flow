@@ -1,0 +1,114 @@
+import { recordAudit } from '../audit.js';
+import { checkPin, createDevice } from '../auth.js';
+import { PIN_PATTERN } from '../pin.js';
+import { isClaimable } from './session.js';
+
+const MAX_PENDING = 10;
+
+const requestBody = {
+  type: 'object',
+  required: ['memberId'],
+  additionalProperties: false,
+  properties: {
+    memberId: { type: 'string', maxLength: 64 },
+    deviceName: { type: 'string', minLength: 1, maxLength: 40 },
+    pin: { type: 'string', pattern: PIN_PATTERN.source },
+  },
+};
+const decisionBody = {
+  type: 'object',
+  required: ['decision'],
+  additionalProperties: false,
+  properties: { decision: { enum: ['approve', 'reject'] } },
+};
+
+export default async function deviceRoutes(app) {
+  const { db } = app;
+  const changed = (householdId, id) => app.events.publish('device.changed', { householdId, id });
+
+  // A device asks to be used by one member. An admin approves it, or the first admin claims it with a PIN.
+  app.post('/api/v1/devices/request', { config: { access: 'public' }, schema: { body: requestBody } }, async (request, reply) => {
+    const { memberId, pin } = request.body;
+    const member = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
+    if (!member || (request.device && request.device.household_id !== member.household_id)) {
+      return reply.code(404).send({ error: 'No such member.' });
+    }
+    const householdId = member.household_id;
+    const target = { type: 'member', id: member.id, name: member.name };
+
+    const existing = request.device && db.prepare('SELECT status FROM device_members WHERE device_id = ? AND member_id = ?').get(request.device.id, member.id);
+    if (existing?.status === 'approved') return { status: 'approved' };
+
+    const claiming = member.role === 'admin' && pin && isClaimable(db, householdId);
+    if (claiming) {
+      const result = await checkPin(app, member, pin);
+      if (!result.ok) return reply.code(result.status).send(result.body);
+    } else if (!existing || existing.status !== 'pending') {
+      const pending = db.prepare(`SELECT COUNT(*) AS n FROM device_members dm JOIN devices d ON d.id = dm.device_id
+        WHERE d.household_id = ? AND dm.status = 'pending'`).get(householdId).n;
+      if (pending >= MAX_PENDING) return reply.code(429).send({ error: 'Too many requests are waiting. Ask an admin to clear them.' });
+    }
+
+    const device = request.device ?? createDevice(app, request, reply, householdId, request.body.deviceName?.trim() || 'New device');
+    const status = claiming ? 'approved' : 'pending';
+    const now = app.nowIso();
+    db.prepare(`INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (device_id, member_id) DO UPDATE SET status = excluded.status, requested_at = excluded.requested_at,
+        decided_at = excluded.decided_at, decided_by = excluded.decided_by`)
+      .run(device.id, member.id, status, now, claiming ? now : null, claiming ? member.id : null);
+    recordAudit(app, householdId, { device, action: claiming ? 'device.claimed' : 'device.requested', target });
+    changed(householdId, device.id);
+    return reply.code(claiming ? 200 : 202).send({ status });
+  });
+
+  app.get('/api/v1/devices', { config: { access: 'devices.manage' } }, async (request) => {
+    const devices = db.prepare('SELECT id, name, created_at, last_seen_at FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
+      .all(request.member.household_id);
+    const links = db.prepare(`SELECT dm.device_id, dm.member_id, dm.status, dm.requested_at FROM device_members dm
+      JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND d.revoked_at IS NULL`).all(request.member.household_id);
+    return {
+      devices: devices.map((d) => ({
+        id: d.id,
+        name: d.name,
+        createdAt: d.created_at,
+        lastSeenAt: d.last_seen_at,
+        current: d.id === request.device.id,
+        members: links.filter((l) => l.device_id === d.id).map((l) => ({ memberId: l.member_id, status: l.status, requestedAt: l.requested_at })),
+      })),
+    };
+  });
+
+  app.post('/api/v1/devices/:deviceId/members/:memberId', { config: { access: 'devices.manage' }, schema: { body: decisionBody } }, async (request, reply) => {
+    const { deviceId, memberId } = request.params;
+    const row = db.prepare(`SELECT dm.status, d.name AS device_name, m.name AS member_name FROM device_members dm
+      JOIN devices d ON d.id = dm.device_id JOIN members m ON m.id = dm.member_id
+      WHERE dm.device_id = ? AND dm.member_id = ? AND d.household_id = ? AND d.revoked_at IS NULL`).get(deviceId, memberId, request.member.household_id);
+    if (!row) return reply.code(404).send({ error: 'No such request.' });
+    const approve = request.body.decision === 'approve';
+    if (!approve && deviceId === request.device.id && memberId === request.member.id) {
+      return reply.code(409).send({ error: 'You’re using this device right now.' });
+    }
+    db.prepare('UPDATE device_members SET status = ?, decided_at = ?, decided_by = ? WHERE device_id = ? AND member_id = ?')
+      .run(approve ? 'approved' : 'rejected', app.nowIso(), request.member.id, deviceId, memberId);
+    if (!approve) db.prepare('DELETE FROM sessions WHERE device_id = ? AND member_id = ?').run(deviceId, memberId);
+    recordAudit(app, request.member.household_id, {
+      member: request.member,
+      action: approve ? 'device.approved' : 'device.rejected',
+      target: { type: 'device', id: deviceId, name: row.device_name },
+      detail: { for: row.member_name },
+    });
+    changed(request.member.household_id, deviceId);
+    return { status: approve ? 'approved' : 'rejected' };
+  });
+
+  app.delete('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' } }, async (request, reply) => {
+    const device = db.prepare('SELECT id, name FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL').get(request.params.deviceId, request.member.household_id);
+    if (!device) return reply.code(404).send({ error: 'No such device.' });
+    if (device.id === request.device.id) return reply.code(409).send({ error: 'You’re using this device right now.' });
+    db.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run(app.nowIso(), device.id);
+    db.prepare('DELETE FROM sessions WHERE device_id = ?').run(device.id);
+    recordAudit(app, request.member.household_id, { member: request.member, action: 'device.revoked', target: { type: 'device', id: device.id, name: device.name } });
+    changed(request.member.household_id, device.id);
+    return reply.code(204).send();
+  });
+}

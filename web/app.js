@@ -1,65 +1,369 @@
-const $ = (id) => document.getElementById(id);
+import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 
-async function api(path, options = {}) {
-  const res = await fetch(`/api/v1${path}`, {
-    ...options,
-    headers: { 'content-type': 'application/json', ...options.headers },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
-  return body;
+const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
+const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
+
+const view = document.getElementById('view');
+let state = null;
+// Which screen to show while signed out, and which form is open while signed in.
+let screen = { name: 'picker' };
+let stream = null;
+
+const show = (...nodes) => view.replaceChildren(...nodes);
+const errorLine = () => h('p', { class: 'error', role: 'alert', hidden: true });
+function fail(line, err) {
+  line.textContent = err.message;
+  line.hidden = false;
 }
 
-function show(view) {
-  $('loading').hidden = true;
-  $('setup').hidden = view !== 'setup';
-  $('ready').hidden = view !== 'ready';
+async function refresh() {
+  state = await api('/session');
+  connectStream();
+  await render();
+}
+
+function connectStream() {
+  const live = document.getElementById('live');
+  if (!state.device) {
+    stream?.close();
+    stream = null;
+    live.hidden = true;
+    return;
+  }
+  if (stream) return;
+  stream = new EventSource('/api/v1/stream');
+  stream.onopen = () => { live.hidden = false; };
+  stream.onerror = () => { live.hidden = true; };
+  // An open form keeps what was typed; the next save or cancel refreshes anyway.
+  const onChange = () => { if (!screen.form) refresh().catch(() => {}); };
+  stream.addEventListener('member.changed', onChange);
+  stream.addEventListener('device.changed', onChange);
 }
 
 async function render() {
-  const { needed } = await api('/setup');
-  if (!needed) return show('ready');
-  $('timezone').value ||= Intl.DateTimeFormat().resolvedOptions().timeZone;
-  show('setup');
+  if (state.setupNeeded) return show(setupView());
+  if (state.member) return show(...await homeView());
+  if (!state.household) return show(h('p', { class: 'muted' }, 'This device needs an invite link to join a family.'));
+  const member = state.members.find((m) => m.id === screen.memberId);
+  if (member && screen.name === 'pin' && member.access === 'approved') return show(pinView(member));
+  if (member && screen.name === 'request' && member.access !== 'approved') return show(requestView(member));
+  return show(pickerView());
 }
 
-$('setup').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const error = $('error');
-  error.hidden = true;
-  if ($('pin').value !== $('pin2').value) {
-    error.textContent = 'The two PINs don’t match.';
-    error.hidden = false;
-    return;
-  }
-  const button = form.querySelector('button');
-  button.disabled = true;
-  try {
-    const { household } = await api('/setup', {
-      method: 'POST',
-      body: JSON.stringify({
-        household: { name: $('family').value, timezone: $('timezone').value },
-        admin: { name: $('name').value, pin: $('pin').value },
-      }),
-    });
-    $('ready-title').textContent = `${household.name} is set up`;
-    show('ready');
-  } catch (err) {
-    error.textContent = err.message;
-    error.hidden = false;
-  } finally {
-    button.disabled = false;
-  }
-});
-
-// Another tab finishing setup moves this one along too.
-function listen() {
-  const stream = new EventSource('/api/v1/stream');
-  stream.onopen = () => { $('live').textContent = 'live'; $('live').dataset.on = 'true'; };
-  stream.onerror = () => { $('live').textContent = 'offline'; $('live').dataset.on = 'false'; };
-  stream.addEventListener('household.created', () => render());
+let fieldCount = 0;
+function field(label, input) {
+  // Explicit ids: wrapping alone doesn't name the input for every screen reader.
+  if (!input.matches('input, select')) return h('div', { class: 'field' }, h('span', {}, label), input);
+  input.id = `field-${++fieldCount}`;
+  return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input);
 }
 
-render().catch((err) => { $('loading').textContent = err.message; });
-listen();
+const pinInput = (props = {}) => h('input', { inputMode: 'numeric', pattern: '\\d{4}', maxLength: 4, autocomplete: 'off', ...props });
+
+// --- First run ---------------------------------------------------------------
+
+function setupView() {
+  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off' });
+  const timezone = h('input', { required: true, maxLength: 64, value: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const name = h('input', { required: true, maxLength: 40, autocomplete: 'given-name' });
+  const pin = pinInput({ required: true });
+  const pin2 = pinInput({ required: true });
+  const error = errorLine();
+  const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Create our family');
+  return h('form', {
+    class: 'panel',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      if (pin.value !== pin2.value) return fail(error, new Error('The two PINs don’t match.'));
+      button.disabled = true;
+      try {
+        await api('/setup', {
+          method: 'POST',
+          body: {
+            deviceName: guessDeviceName(),
+            household: { name: family.value, timezone: timezone.value },
+            admin: { name: name.value, pin: pin.value },
+          },
+        });
+        await refresh();
+      } catch (err) {
+        fail(error, err);
+        button.disabled = false;
+      }
+    },
+  },
+  h('h2', {}, 'Set up your family'),
+  h('p', { class: 'muted' }, 'You’ll be the admin. You can add everyone else next.'),
+  field('Family name', family), field('Time zone', timezone), field('Your name', name),
+  field('Your 4-digit PIN', pin), field('PIN again', pin2), error, button);
+}
+
+// --- Signed out --------------------------------------------------------------
+
+const ACCESS_HINT = { approved: 'Enter PIN', pending: 'Waiting for an admin', rejected: 'Ask again', none: 'Ask for access' };
+
+function pickerView() {
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Who are you?'),
+    h('p', { class: 'muted' }, state.household.name),
+    h('div', { class: 'people' }, state.members.map((m) => h('button', {
+      class: 'person',
+      type: 'button',
+      disabled: m.access === 'pending',
+      onclick: () => {
+        screen = { name: m.access === 'approved' ? 'pin' : 'request', memberId: m.id };
+        render();
+      },
+    }, avatar(m, 'avatar-lg'), h('span', { class: 'person-name' }, m.name), h('span', { class: 'muted small' }, ACCESS_HINT[m.access])))));
+}
+
+function backButton() {
+  return h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => { screen = { name: 'picker' }; render(); } }, 'Back');
+}
+
+async function signIn(member, pin) {
+  await api('/session', { method: 'POST', body: { memberId: member.id, pin } });
+  screen = { name: 'picker' };
+  await refresh();
+}
+
+function pinView(member) {
+  let digits = '';
+  let busy = false;
+  const dots = h('div', { class: 'dots', 'aria-label': 'PIN' });
+  const error = errorLine();
+  const paint = () => dots.replaceChildren(...[0, 1, 2, 3].map((i) => h('span', { class: i < digits.length ? 'dot on' : 'dot' })));
+  const press = async (key) => {
+    if (busy) return;
+    if (key === 'back') digits = digits.slice(0, -1);
+    else if (digits.length < 4) digits += key;
+    paint();
+    if (digits.length < 4) return;
+    busy = true;
+    error.hidden = true;
+    try {
+      await signIn(member, digits);
+    } catch (err) {
+      fail(error, err.data?.attemptsLeft ? new Error(`Wrong PIN. ${err.data.attemptsLeft} tries left.`) : err);
+      digits = '';
+      paint();
+      busy = false;
+    }
+  };
+  const key = (label, value = label) => h('button', { class: 'key', type: 'button', 'aria-label': value === 'back' ? 'Delete' : label, onclick: () => press(value) }, label);
+  paint();
+  const pad = h('section', {
+    class: 'panel center',
+    tabIndex: -1,
+    onkeydown: (event) => {
+      if (/^\d$/.test(event.key)) press(event.key);
+      else if (event.key === 'Backspace') press('back');
+    },
+  },
+  avatar(member, 'avatar-lg'),
+  h('h2', {}, `Hi, ${member.name}`),
+  dots, error,
+  h('div', { class: 'keypad' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => key(d)), h('span', {}), key('0'), key('⌫', 'back')),
+  backButton());
+  queueMicrotask(() => pad.focus());
+  return pad;
+}
+
+function requestView(member) {
+  const claim = state.claimable && member.role === 'admin';
+  const deviceName = h('input', { required: true, maxLength: 40, value: guessDeviceName() });
+  const pin = pinInput({ required: true });
+  const error = errorLine();
+  const button = h('button', { class: 'btn btn-primary', type: 'submit' }, claim ? 'Use this device' : 'Ask for access');
+  return h('form', {
+    class: 'panel',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      button.disabled = true;
+      try {
+        const body = { memberId: member.id };
+        if (!state.device) body.deviceName = deviceName.value;
+        if (claim) body.pin = pin.value;
+        const { status } = await api('/devices/request', { method: 'POST', body });
+        if (status === 'approved' && claim) return await signIn(member, pin.value);
+        screen = { name: 'picker' };
+        await refresh();
+      } catch (err) {
+        fail(error, err);
+        button.disabled = false;
+      }
+    },
+  },
+  h('div', { class: 'row' }, avatar(member), h('h2', {}, `Use this device as ${member.name}?`)),
+  h('p', { class: 'muted' }, claim
+    ? 'No admin device is set up yet, so your PIN is enough.'
+    : 'An admin approves each new device once. After that you sign in here with your PIN.'),
+  !state.device && field('Name for this device', deviceName),
+  claim && field('Your 4-digit PIN', pin),
+  error, button, backButton());
+}
+
+// --- Signed in ---------------------------------------------------------------
+
+async function homeView() {
+  const me = state.member;
+  const header = h('section', { class: 'panel row' },
+    avatar(me, 'avatar-lg'),
+    h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
+    h('button', {
+      class: 'btn',
+      type: 'button',
+      onclick: async () => {
+        await api('/session', { method: 'DELETE' });
+        screen = { name: 'picker' };
+        await refresh();
+      },
+    }, 'Sign out'));
+  const tasks = h('section', { class: 'panel' }, h('h2', {}, 'Your tasks'), h('p', { class: 'muted' }, 'Tasks arrive in the next update.'));
+  if (me.role === 'kid') return [header, tasks];
+
+  const [devices, audit] = await Promise.all([
+    me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
+    api('/audit').then((r) => r.entries),
+  ]);
+  const panels = [header, tasks];
+  if (me.role === 'admin') panels.push(requestsPanel(devices), familyPanel(), devicesPanel(devices));
+  panels.push(activityPanel(audit));
+  return panels.filter(Boolean);
+}
+
+const memberName = (id) => state.members.find((m) => m.id === id)?.name ?? 'Someone';
+
+/** Runs an action from a button, then redraws. Errors show under the button's row. */
+function act(fn) {
+  return async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await fn();
+      screen = { name: 'picker' };
+      await refresh();
+    } catch (err) {
+      button.disabled = false;
+      alert(err.message);
+    }
+  };
+}
+
+function requestsPanel(devices) {
+  const waiting = devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ device: d, link: l })));
+  if (!waiting.length) return null;
+  const decide = (w, decision) => act(() => api(`/devices/${w.device.id}/members/${w.link.memberId}`, { method: 'POST', body: { decision } }));
+  return h('section', { class: 'panel accent' },
+    h('h2', {}, 'Waiting for you'),
+    waiting.map((w) => h('div', { class: 'item' },
+      h('div', { class: 'grow' }, h('b', {}, `${memberName(w.link.memberId)} on “${w.device.name}”`), h('span', { class: 'muted small block' }, `Asked ${timeAgo(w.link.requestedAt)}`)),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(w, 'approve') }, 'Approve'),
+      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))));
+}
+
+function familyPanel() {
+  const open = (form) => () => { screen = { name: 'picker', form }; render(); };
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Family'),
+    state.members.map((m) => (screen.form === m.id ? memberForm(m) : h('div', { class: 'item' },
+      avatar(m), h('div', { class: 'grow' }, h('b', {}, m.name), h('span', { class: 'muted small block' }, ROLE_LABEL[m.role])),
+      h('button', { class: 'btn', type: 'button', onclick: open(m.id) }, 'Edit')))),
+    screen.form === 'new' ? memberForm(null) : h('button', { class: 'btn', type: 'button', onclick: open('new') }, 'Add someone'));
+}
+
+function memberForm(member) {
+  const name = h('input', { required: true, maxLength: 40, value: member?.name ?? '' });
+  const role = h('select', {}, Object.entries(ROLE_LABEL).map(([value, label]) => h('option', { value, selected: (member?.role ?? 'kid') === value }, label)));
+  const taken = new Set(state.members.map((m) => m.color));
+  const palette = Object.keys(COLORS);
+  let color = member?.color ?? palette.find((c) => !taken.has(c)) ?? palette[0];
+  const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Colour' });
+  const paint = () => swatches.replaceChildren(...palette.map((c) => h('button', {
+    class: 'swatch', type: 'button', role: 'radio', 'aria-checked': String(c === color), 'aria-label': COLORS[c], style: `background:${c}`,
+    onclick: () => { color = c; paint(); },
+  })));
+  paint();
+  const pin = pinInput({ required: !member, placeholder: member ? 'Leave blank to keep' : '' });
+  const error = errorLine();
+  const close = () => { screen = { name: 'picker' }; return refresh(); };
+  return h('form', {
+    class: 'subform',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const body = { name: name.value, role: role.value, color };
+      if (pin.value) body.pin = pin.value;
+      try {
+        await api(member ? `/members/${member.id}` : '/members', { method: member ? 'PATCH' : 'POST', body });
+        await close();
+      } catch (err) {
+        fail(error, err);
+      }
+    },
+  },
+  field('Name', name), field('Role', role), field('Colour', swatches), field(member ? 'New PIN' : '4-digit PIN', pin), error,
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, member ? 'Save' : 'Add'),
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
+    member && member.id !== state.member.id && h('button', {
+      class: 'btn btn-danger',
+      type: 'button',
+      onclick: async () => {
+        if (!confirm(`Remove ${member.name}? Their sign-ins on every device go too.`)) return;
+        try {
+          await api(`/members/${member.id}`, { method: 'DELETE' });
+          await close();
+        } catch (err) {
+          fail(error, err);
+        }
+      },
+    }, 'Remove')));
+}
+
+function devicesPanel(devices) {
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Devices'),
+    devices.map((d) => {
+      const people = d.members.filter((l) => l.status === 'approved').map((l) => memberName(l.memberId)).join(', ') || 'nobody yet';
+      return h('div', { class: 'item' },
+        h('div', { class: 'grow' }, h('b', {}, d.name), h('span', { class: 'muted small block' }, `${people} · seen ${timeAgo(d.lastSeenAt)}`)),
+        d.current
+          ? h('span', { class: 'chip' }, 'This device')
+          : h('button', {
+            class: 'btn btn-danger',
+            type: 'button',
+            onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
+          }, 'Revoke'));
+    }));
+}
+
+function describe(entry) {
+  const actor = entry.actor.name ?? 'Family Flow';
+  const target = entry.target?.name ?? '';
+  switch (entry.action) {
+    case 'household.created': return `${target} created the family`;
+    case 'member.created': return `${actor} added ${target}`;
+    case 'member.updated': return `${actor} changed ${target}’s ${Object.keys(entry.detail ?? {}).join(', ') || 'details'}`;
+    case 'member.removed': return `${actor} removed ${target}`;
+    case 'member.locked': return `${target} was locked for a minute after 5 wrong PINs on “${actor}”`;
+    case 'device.requested': return `“${actor}” asked for access for ${target}`;
+    case 'device.claimed': return `${target} set up “${actor}” as the first admin device`;
+    case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
+    case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
+    case 'device.revoked': return `${actor} revoked “${target}”`;
+    default: return `${actor}: ${entry.action}`;
+  }
+}
+
+function activityPanel(entries) {
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Activity'),
+    entries.slice(0, 20).map((e) => h('div', { class: 'item' },
+      h('span', { class: 'grow' }, describe(e)),
+      h('span', { class: 'muted small nowrap' }, timeAgo(e.at)))));
+}
+
+refresh().catch((err) => show(h('p', { class: 'error' }, err.message)));

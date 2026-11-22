@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { recordAudit } from '../audit.js';
+import { createDevice, startSession } from '../auth.js';
 import { transaction } from '../db/index.js';
 import { hashPin, PIN_PATTERN } from '../pin.js';
 
@@ -9,6 +11,7 @@ const setupBody = {
   required: ['household', 'admin'],
   additionalProperties: false,
   properties: {
+    deviceName: { type: 'string', minLength: 1, maxLength: 40 },
     household: {
       type: 'object',
       required: ['name', 'timezone'],
@@ -44,11 +47,14 @@ function setupNeeded(db) {
   return db.prepare('SELECT COUNT(*) AS n FROM households').get().n === 0;
 }
 
-/** First-run setup: creates the first household and its admin. Hosting more households comes with invites. */
+/**
+ * First-run setup: creates the first household and its admin, and signs the admin in
+ * on this device. Hosting more households comes with invites.
+ */
 export default async function setupRoutes(app) {
-  app.get('/api/v1/setup', async () => ({ needed: setupNeeded(app.db) }));
+  app.get('/api/v1/setup', { config: { access: 'public' } }, async () => ({ needed: setupNeeded(app.db) }));
 
-  app.post('/api/v1/setup', { schema: { body: setupBody } }, async (request, reply) => {
+  app.post('/api/v1/setup', { config: { access: 'public' }, schema: { body: setupBody } }, async (request, reply) => {
     const { household, admin } = request.body;
     const name = household.name.trim();
     const adminName = admin.name.trim();
@@ -56,7 +62,7 @@ export default async function setupRoutes(app) {
     if (!isTimeZone(household.timezone)) return reply.code(400).send({ error: 'Unknown time zone.' });
 
     const pinHash = await hashPin(admin.pin);
-    const now = new Date().toISOString();
+    const now = app.nowIso();
     const householdId = randomUUID();
     const adminId = randomUUID();
 
@@ -71,7 +77,11 @@ export default async function setupRoutes(app) {
     });
     if (!created) return reply.code(409).send({ error: 'Family Flow is already set up.' });
 
-    app.events.publish('household.created', { householdId, id: householdId });
+    const device = createDevice(app, request, reply, householdId, request.body.deviceName?.trim() || 'First device');
+    app.db.prepare("INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, 'approved', ?, ?, ?)")
+      .run(device.id, adminId, now, now, adminId);
+    startSession(app, request, reply, device.id, adminId);
+    recordAudit(app, householdId, { device, action: 'household.created', target: { type: 'member', id: adminId, name: adminName } });
     return reply.code(201).send({
       household: { id: householdId, name, timezone: household.timezone },
       admin: { id: adminId, name: adminName, role: 'admin' },

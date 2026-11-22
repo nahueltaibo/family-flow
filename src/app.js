@@ -1,18 +1,27 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { fileURLToPath } from 'node:url';
+import { registerAuth } from './auth.js';
 import { createEventBus } from './events.js';
+import auditRoutes from './routes/audit.js';
+import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
+import memberRoutes from './routes/members.js';
+import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import streamRoutes from './routes/stream.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false } = {}) {
-  const app = Fastify({ logger });
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now } = {}) {
+  // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
+  const app = Fastify({ logger, trustProxy: true });
   app.decorate('db', db);
   app.decorate('events', events);
+  app.decorate('now', now);
+  app.decorate('nowIso', () => new Date(now()).toISOString());
+  registerAuth(app);
 
   app.setErrorHandler((err, request, reply) => {
     if (err.validation) return reply.code(400).send({ error: err.message });
@@ -22,6 +31,10 @@ export function buildApp({ db, events = createEventBus(), logger = false } = {})
 
   app.register(healthRoutes);
   app.register(setupRoutes);
+  app.register(sessionRoutes);
+  app.register(memberRoutes);
+  app.register(deviceRoutes);
+  app.register(auditRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, { root: WEB_DIR });
 
