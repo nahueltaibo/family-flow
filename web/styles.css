@@ -261,3 +261,6 @@ textarea { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(
 .buy-again { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip-btn { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 500 14px/1 Inter, sans-serif; cursor: pointer; }
+.tick { width: var(--tap); height: var(--tap); flex: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.tick input[type=checkbox] { width: 26px; height: 26px; }
+.chip-btn, .seg button { min-height: var(--tap); }

@@ -61,9 +61,12 @@ test('ticking a shopping item counts as buying it; buy again and the aisle are r
   await admin.patch(`/api/v1/items/${coffee.id}`, { done: true });
   await admin.patch(`/api/v1/items/${yogurt.id}`, { done: true });
 
+  // Both are ticked but still in the cart, so neither is offered again yet.
   let view = await listOf(admin, shopping.id);
-  assert.deepEqual(view.buyAgain.map((b) => b.name).sort(), ['coffee', 'yogurt']);
+  assert.deepEqual(view.buyAgain, []);
   assert.equal((await admin.post(`/api/v1/lists/${shopping.id}/clear-done`)).json().removed, 2);
+  view = await listOf(admin, shopping.id);
+  assert.deepEqual(view.buyAgain.map((b) => b.name).sort(), ['coffee', 'yogurt']);
 
   // Coffee comes back from "buy again" with its quantity and its aisle.
   await add(admin, shopping.id, '2 bags coffee');

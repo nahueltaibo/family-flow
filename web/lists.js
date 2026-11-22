@@ -3,6 +3,7 @@ import { api, h } from './dom.js';
 // Which list is open survives redraws, like a live update.
 let openListId = null;
 let manageOpen = false;
+const cartOpen = new Set();
 
 const errorLine = () => h('p', { class: 'error', role: 'alert', hidden: true });
 const showError = (line, err) => { line.textContent = err.message; line.hidden = false; };
@@ -39,8 +40,8 @@ export async function listsPanel(ctx) {
     }, l.open ? `${l.name} · ${l.open}` : l.name)));
 
   const input = h('input', {
-    required: true, maxLength: 120, autocomplete: 'off', enterKeyHint: 'done',
-    placeholder: list.kind === 'shopping' ? 'Add an item, like “2 avocados”' : 'Add something to do',
+    required: true, maxLength: 120, autocomplete: 'off', enterKeyHint: 'done', 'data-focus-key': `add-${list.id}`,
+    placeholder: list.kind === 'shopping' ? 'Add, like “2 avocados”' : 'Add something to do',
     'aria-label': `Add to ${list.name}`,
   });
   const add = h('form', {
@@ -53,9 +54,8 @@ export async function listsPanel(ctx) {
       try {
         await api(`/lists/${list.id}/items`, { method: 'POST', body: { text } });
         input.value = '';
+        // The redraw keeps focus here, so the next item can be typed straight away.
         await ctx.refresh();
-        // Keep typing the next item without tapping the box again.
-        document.querySelector('.add-item input')?.focus();
       } catch (err) {
         showError(error, err);
       }
@@ -69,10 +69,10 @@ export async function listsPanel(ctx) {
     if (ctx.form === `item:${item.id}`) return itemForm(ctx, item, list, categories);
     const meta = [item.quantity, item.note, item.addedBy && item.addedBy !== ctx.state.member.name && `added by ${item.addedBy}`].filter(Boolean).join(' · ');
     return h('div', { class: `list-item${item.done ? ' done' : ''}` },
-      h('input', {
+      h('label', { class: 'tick' }, h('input', {
         type: 'checkbox', checked: item.done, 'aria-label': `${item.done ? 'Not done' : 'Done'}: ${item.name}`,
         onchange: run(() => api(`/items/${item.id}`, { method: 'PATCH', body: { done: !item.done } })),
-      }),
+      })),
       h('button', { class: 'item-name', type: 'button', onclick: () => ctx.openForm(`item:${item.id}`), 'aria-label': `Edit ${item.name}` },
         h('span', {}, item.name), meta && h('span', { class: 'muted small block' }, meta)));
   };
@@ -98,7 +98,10 @@ export async function listsPanel(ctx) {
         class: 'chip-btn', type: 'button',
         onclick: run(() => api(`/lists/${list.id}/items`, { method: 'POST', body: { text: b.quantity ? `${b.quantity} ${b.name}` : b.name, category: b.category ?? undefined } })),
       }, `+ ${b.name}`)))),
-    done.length > 0 && h('details', { class: 'history' },
+    done.length > 0 && h('details', {
+      class: 'history', open: cartOpen.has(list.id),
+      ontoggle: (e) => (e.currentTarget.open ? cartOpen.add(list.id) : cartOpen.delete(list.id)),
+    },
       h('summary', {}, list.kind === 'shopping' ? `In the cart (${done.length})` : `Done (${done.length})`),
       done.map(row),
       h('button', { class: 'btn', type: 'button', onclick: run(() => api(`/lists/${list.id}/clear-done`, { method: 'POST' })) }, `Clear ${done.length}`)),

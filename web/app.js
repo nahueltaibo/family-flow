@@ -13,7 +13,11 @@ let state = null;
 let screen = { name: 'picker' };
 let stream = null;
 
-const show = (...nodes) => view.replaceChildren(...nodes);
+function show(...nodes) {
+  const key = document.activeElement?.dataset?.focusKey;
+  view.replaceChildren(...nodes);
+  if (key) view.querySelector(`[data-focus-key="${CSS.escape(key)}"]`)?.focus();
+}
 const errorLine = () => h('p', { class: 'error', role: 'alert', hidden: true });
 function fail(line, err) {
   line.textContent = err.message;

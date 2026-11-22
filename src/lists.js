@@ -46,9 +46,9 @@ export function remember(app, householdId, item, { bought = false } = {}) {
     .run(householdId, nameKey(item.name), item.name, item.category, item.quantity ?? null, bought ? 1 : 0, bought ? app.nowIso() : null);
 }
 
-/** Things bought before and not on the list now, most often bought first. */
+/** Things bought before and not on the list now, ticked or not, most often bought first. */
 export function buyAgain(db, listId, householdId, limit = 12) {
-  const onList = new Set(db.prepare('SELECT name FROM list_items WHERE list_id = ? AND done_at IS NULL').all(listId).map((r) => nameKey(r.name)));
+  const onList = new Set(db.prepare('SELECT name FROM list_items WHERE list_id = ?').all(listId).map((r) => nameKey(r.name)));
   return db.prepare('SELECT * FROM item_memory WHERE household_id = ? AND times_bought > 0 ORDER BY times_bought DESC, last_bought_at DESC LIMIT 60')
     .all(householdId)
     .filter((m) => !onList.has(m.name_key))
