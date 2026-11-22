@@ -25,13 +25,34 @@ export const ACTIONS = {
   'feeds.manage': ['admin', 'parent'],
   'weather.read': ['admin', 'parent', 'kid'],
   'household.manage': ['admin'],
+  'actions.read': ['admin', 'parent', 'kid'],
+  'agent.tokens': ['admin', 'parent'],
   'lists.read': ['admin', 'parent', 'kid'],
   'lists.edit': ['admin', 'parent', 'kid'],
   'lists.manage': ['admin', 'parent'],
 };
 
+// Acting for a member, Claude gets that member's permissions, limited to these.
+// Never ticking tasks, approving, rewards, people, devices or calendar links.
+export const AI_FOR_MEMBER = new Set([
+  'actions.read', 'members.read', 'tasks.read', 'tasks.manage', 'routines.manage', 'days.read', 'days.manage',
+  'events.read', 'events.manage', 'lists.read', 'lists.edit', 'lists.manage', 'weather.read', 'rewards.read',
+]);
+// On its own, as for mail with no verified sender: events, one-off tasks and list items.
+export const AI_ON_ITS_OWN = new Set([
+  'actions.read', 'members.read', 'tasks.read', 'tasks.manage', 'days.read', 'events.read', 'events.manage',
+  'lists.read', 'lists.edit', 'weather.read',
+]);
+
 export function can(role, action) {
   return ACTIONS[action]?.includes(role) ?? false;
+}
+
+/** `member` is the caller as auth resolved it; an agent token adds `member.agent`. */
+export function allowed(member, action) {
+  if (!member.agent) return can(member.role, action);
+  if (!member.agent.memberId) return AI_ON_ITS_OWN.has(action);
+  return AI_FOR_MEMBER.has(action) && can(member.role, action);
 }
 
 export function isKnownAccess(access) {

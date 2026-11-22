@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { can, isKnownAccess } from './permissions.js';
+import { resolveAgent } from './agent.js';
+import { allowed, isKnownAccess } from './permissions.js';
 import { verifyPin } from './pin.js';
 
 export const DEVICE_COOKIE = 'ff_device';
@@ -79,6 +80,11 @@ export async function checkPin(app, member, pin) {
 }
 
 function resolveIdentity(app, request) {
+  const agent = resolveAgent(app, request);
+  if (agent) {
+    request.member = agent;
+    return;
+  }
   const cookies = parseCookies(request.headers.cookie);
   const deviceToken = cookies[DEVICE_COOKIE];
   if (!deviceToken) return;
@@ -120,12 +126,18 @@ export function registerAuth(app) {
     if (request.url.startsWith('/api/')) resolveIdentity(app, request);
   });
 
-  app.addHook('preHandler', async (request, reply) => {
+  // Before body validation, so a caller who may not do something learns that, not what the body lacks.
+  app.addHook('preValidation', async (request, reply) => {
     const access = request.routeOptions.config?.access;
     if (!access || access === 'public') return;
+    if (request.member?.agent) {
+      if (access === 'device' || !allowed(request.member, access)) return reply.code(403).send({ error: 'Claude isn’t allowed to do that.' });
+      return;
+    }
+    if (request.headers.authorization) return reply.code(401).send({ error: 'That token isn’t valid any more.' });
     if (!request.device) return reply.code(401).send({ error: 'This device isn’t known yet.' });
     if (access === 'device') return;
     if (!request.member) return reply.code(401).send({ error: 'Sign in first.' });
-    if (!can(request.member.role, access)) return reply.code(403).send({ error: 'You’re not allowed to do that.' });
+    if (!allowed(request.member, access)) return reply.code(403).send({ error: 'You’re not allowed to do that.' });
   });
 }
