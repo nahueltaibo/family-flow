@@ -13,7 +13,6 @@ CREATE TABLE list_items (
   household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   quantity TEXT,
-  category TEXT,
   note TEXT,
   done_at TEXT,
   done_by TEXT,
@@ -22,13 +21,12 @@ CREATE TABLE list_items (
 );
 CREATE INDEX list_items_list ON list_items(list_id, created_at);
 
--- What the family buys, keyed by the lower-cased name: its aisle and when it
--- was last bought. It feeds "buy again" and guesses an aisle for new items.
+-- What the family buys, keyed by the lower-cased name, and how often.
+-- It feeds "buy again".
 CREATE TABLE item_memory (
   household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   name_key TEXT NOT NULL,
   name TEXT NOT NULL,
-  category TEXT,
   quantity TEXT,
   times_bought INTEGER NOT NULL DEFAULT 0,
   last_bought_at TEXT,

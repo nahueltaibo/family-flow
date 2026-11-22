@@ -31,7 +31,7 @@ test('a family starts with a shopping list and a to-do list', async () => {
   assert.equal((await admin.get('/api/v1/lists')).json().lists.length, 2);
 });
 
-test('anyone adds and ticks; shopping items land in an aisle and merge', async () => {
+test('anyone adds and ticks; adding the same item again merges', async () => {
   const { admin, kid, shopping, todo } = await family();
   assert.equal((await add(kid.device, shopping.id, '2 avocados')).statusCode, 201);
   await add(admin, shopping.id, 'Milk 2%');
@@ -41,23 +41,19 @@ test('anyone adds and ticks; shopping items land in an aisle and merge', async (
   assert.equal(again.json().merged, true);
 
   const { items } = await listOf(kid.device, shopping.id);
-  assert.deepEqual(items.map((i) => [i.name, i.quantity, i.category]).sort(), [
-    ['Milk 2%', null, 'Dairy & eggs'], ['avocados', '4', 'Produce'], ['popcorn', null, 'Snacks'],
-  ]);
+  // In the order they were added.
+  assert.deepEqual(items.map((i) => [i.name, i.quantity]), [['avocados', '4'], ['Milk 2%', null], ['popcorn', null]]);
   assert.equal(items.find((i) => i.name === 'avocados').addedBy, 'Robin');
 
   const todoItem = (await add(kid.device, todo.id, 'Return library books')).json().item;
-  assert.equal(todoItem.category, null);
   assert.equal((await kid.device.patch(`/api/v1/items/${todoItem.id}`, { done: true })).json().item.done, true);
   assert.equal((await kid.device.patch(`/api/v1/items/${todoItem.id}`, { done: false })).json().item.done, false);
 });
 
-test('ticking a shopping item counts as buying it; buy again and the aisle are remembered', async () => {
+test('ticking a shopping item counts as buying it, which feeds buy again', async () => {
   const { admin, shopping } = await family();
   const coffee = (await add(admin, shopping.id, '2 bags coffee')).json().item;
   const yogurt = (await add(admin, shopping.id, 'yogurt')).json().item;
-  // A parent moves coffee to Drinks; that sticks for next time.
-  await admin.patch(`/api/v1/items/${coffee.id}`, { category: 'Drinks' });
   await admin.patch(`/api/v1/items/${coffee.id}`, { done: true });
   await admin.patch(`/api/v1/items/${yogurt.id}`, { done: true });
 
@@ -68,10 +64,10 @@ test('ticking a shopping item counts as buying it; buy again and the aisle are r
   view = await listOf(admin, shopping.id);
   assert.deepEqual(view.buyAgain.map((b) => b.name).sort(), ['coffee', 'yogurt']);
 
-  // Coffee comes back from "buy again" with its quantity and its aisle.
+  // Coffee comes back from "buy again" with its quantity.
   await add(admin, shopping.id, '2 bags coffee');
   view = await listOf(admin, shopping.id);
-  assert.deepEqual(view.items.map((i) => [i.name, i.quantity, i.category]), [['coffee', '2 bags', 'Drinks']]);
+  assert.deepEqual(view.items.map((i) => [i.name, i.quantity]), [['coffee', '2 bags']]);
   assert.deepEqual(view.buyAgain.map((b) => b.name), ['yogurt']);
 });
 
@@ -92,7 +88,6 @@ test('only parents make, rename and delete lists; one list always stays', async 
 test('bad input is refused, and another family’s list looks missing', async () => {
   const { db, admin, shopping } = await family();
   assert.equal((await add(admin, shopping.id, '   ')).statusCode, 400);
-  assert.equal((await add(admin, shopping.id, 'milk', { category: 'Garden' })).statusCode, 400);
   const item = (await add(admin, shopping.id, 'milk')).json().item;
   assert.equal((await admin.patch(`/api/v1/items/${item.id}`, { name: ' ' })).statusCode, 400);
 

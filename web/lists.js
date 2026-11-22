@@ -15,7 +15,7 @@ function field(label, input) {
 }
 
 export async function listsPanel(ctx) {
-  const { lists, categories } = await api('/lists');
+  const { lists } = await api('/lists');
   if (!lists.some((l) => l.id === openListId)) openListId = lists[0].id;
   const { list, items, buyAgain } = await api(`/lists/${openListId}`);
   const parent = ['admin', 'parent'].includes(ctx.state.member.role);
@@ -66,7 +66,7 @@ export async function listsPanel(ctx) {
   const done = items.filter((i) => i.done);
 
   const row = (item) => {
-    if (ctx.form === `item:${item.id}`) return itemForm(ctx, item, list, categories);
+    if (ctx.form === `item:${item.id}`) return itemForm(ctx, item);
     const meta = [item.quantity, item.note, item.addedBy && item.addedBy !== ctx.state.member.name && `added by ${item.addedBy}`].filter(Boolean).join(' · ');
     return h('div', { class: `list-item${item.done ? ' done' : ''}` },
       h('label', { class: 'tick' }, h('input', {
@@ -77,13 +77,7 @@ export async function listsPanel(ctx) {
         h('span', {}, item.name), meta && h('span', { class: 'muted small block' }, meta)));
   };
 
-  let body;
-  if (list.kind === 'shopping') {
-    const groups = categories.map((c) => [c, open.filter((i) => (i.category ?? 'Other') === c)]).filter(([, g]) => g.length);
-    body = groups.map(([c, g]) => h('div', { class: 'aisle' }, h('span', { class: 'aisle-name' }, c), g.map(row)));
-  } else {
-    body = open.map(row);
-  }
+  const body = open.map(row);
 
   return h('section', { class: 'panel' },
     h('h2', {}, 'Lists'),
@@ -96,7 +90,7 @@ export async function listsPanel(ctx) {
       h('span', { class: 'muted small' }, 'Buy again'),
       h('div', { class: 'chips' }, buyAgain.map((b) => h('button', {
         class: 'chip-btn', type: 'button',
-        onclick: run(() => api(`/lists/${list.id}/items`, { method: 'POST', body: { text: b.quantity ? `${b.quantity} ${b.name}` : b.name, category: b.category ?? undefined } })),
+        onclick: run(() => api(`/lists/${list.id}/items`, { method: 'POST', body: { text: b.quantity ? `${b.quantity} ${b.name}` : b.name } })),
       }, `+ ${b.name}`)))),
     done.length > 0 && h('details', {
       class: 'history', open: cartOpen.has(list.id),
@@ -108,11 +102,10 @@ export async function listsPanel(ctx) {
     parent && manageSection(ctx, lists, list));
 }
 
-function itemForm(ctx, item, list, categories) {
+function itemForm(ctx, item) {
   const error = errorLine();
   const name = h('input', { required: true, maxLength: 100, value: item.name });
   const quantity = h('input', { maxLength: 30, value: item.quantity ?? '', placeholder: '2, 1 kg, a box' });
-  const category = list.kind === 'shopping' && h('select', {}, categories.map((c) => h('option', { value: c, selected: c === (item.category ?? 'Other') }, c)));
   const note = h('input', { maxLength: 200, value: item.note ?? '', placeholder: 'The brand, a size…' });
   const close = () => { ctx.closeForm(); return ctx.refresh(); };
   return h('form', {
@@ -121,7 +114,6 @@ function itemForm(ctx, item, list, categories) {
       e.preventDefault();
       error.hidden = true;
       const body = { name: name.value, quantity: quantity.value || null, note: note.value || null };
-      if (category) body.category = category.value;
       try {
         await api(`/items/${item.id}`, { method: 'PATCH', body });
         await close();
@@ -130,7 +122,7 @@ function itemForm(ctx, item, list, categories) {
       }
     },
   },
-  field('Item', name), field('How many', quantity), category && field('Aisle', category), field('Note', note), error,
+  field('Item', name), field('How many', quantity), field('Note', note), error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save'),
     h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),

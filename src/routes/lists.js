@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
-import { buyAgain, CATEGORIES, DEFAULT_LISTS, guessCategory, parseItem, remember } from '../lists.js';
+import { buyAgain, DEFAULT_LISTS, parseItem, rememberBought } from '../lists.js';
 
 const KINDS = ['shopping', 'todo', 'packing', 'other'];
 const listBody = {
@@ -10,14 +10,13 @@ const listBody = {
 const listPatch = { type: 'object', required: ['name'], additionalProperties: false, properties: { name: { type: 'string', minLength: 1, maxLength: 40 } } };
 const itemBody = {
   type: 'object', required: ['text'], additionalProperties: false,
-  properties: { text: { type: 'string', minLength: 1, maxLength: 120 }, category: { enum: CATEGORIES } },
+  properties: { text: { type: 'string', minLength: 1, maxLength: 120 } },
 };
 const itemPatch = {
   type: 'object', minProperties: 1, additionalProperties: false,
   properties: {
     name: { type: 'string', minLength: 1, maxLength: 100 },
     quantity: { type: ['string', 'null'], maxLength: 30 },
-    category: { enum: CATEGORIES },
     note: { type: ['string', 'null'], maxLength: 200 },
     done: { type: 'boolean' },
   },
@@ -30,7 +29,7 @@ export default async function listRoutes(app) {
   const findItem = (request) => db.prepare('SELECT * FROM list_items WHERE id = ? AND household_id = ?').get(request.params.id, request.member.household_id);
   const nameOf = (id) => db.prepare('SELECT name FROM members WHERE id = ?').get(id)?.name ?? null;
   const publicItem = (i) => ({
-    id: i.id, listId: i.list_id, name: i.name, quantity: i.quantity, category: i.category, note: i.note,
+    id: i.id, listId: i.list_id, name: i.name, quantity: i.quantity, note: i.note,
     done: Boolean(i.done_at), doneAt: i.done_at, addedBy: nameOf(i.added_by), createdAt: i.created_at,
   });
   const counts = (listId) => db.prepare('SELECT COUNT(*) FILTER (WHERE done_at IS NULL) AS open, COUNT(*) FILTER (WHERE done_at IS NOT NULL) AS done FROM list_items WHERE list_id = ?').get(listId);
@@ -49,7 +48,6 @@ export default async function listRoutes(app) {
 
   app.get('/api/v1/lists', { config: { access: 'lists.read' } }, async (request) => ({
     lists: listsOf(request.member.household_id).map(publicList),
-    categories: CATEGORIES,
   }));
 
   app.get('/api/v1/lists/:id', { config: { access: 'lists.read' } }, async (request, reply) => {
@@ -107,10 +105,9 @@ export default async function listRoutes(app) {
       changed(list.household_id, list.id);
       return { item: publicItem(db.prepare('SELECT * FROM list_items WHERE id = ?').get(existing.id)), merged: true };
     }
-    const category = list.kind === 'shopping' ? request.body.category ?? guessCategory(db, list.household_id, name) : null;
     const id = randomUUID();
-    db.prepare('INSERT INTO list_items (id, list_id, household_id, name, quantity, category, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, list.id, list.household_id, name, quantity, category, request.member.id, app.nowIso());
+    db.prepare('INSERT INTO list_items (id, list_id, household_id, name, quantity, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, list.id, list.household_id, name, quantity, request.member.id, app.nowIso());
     changed(list.household_id, list.id);
     return reply.code(201).send({ item: publicItem(db.prepare('SELECT * FROM list_items WHERE id = ?').get(id)) });
   });
@@ -123,7 +120,6 @@ export default async function listRoutes(app) {
     const next = {
       name: b.name === undefined ? item.name : b.name.trim(),
       quantity: b.quantity === undefined ? item.quantity : b.quantity?.trim() || null,
-      category: b.category ?? item.category,
       note: b.note === undefined ? item.note : b.note?.trim() || null,
     };
     if (!next.name) return reply.code(400).send({ error: 'The name can’t be blank.' });
@@ -136,13 +132,10 @@ export default async function listRoutes(app) {
       doneAt = null;
       doneBy = null;
     }
-    db.prepare('UPDATE list_items SET name = ?, quantity = ?, category = ?, note = ?, done_at = ?, done_by = ? WHERE id = ?')
-      .run(next.name, next.quantity, next.category, next.note, doneAt, doneBy, item.id);
-    if (list.kind === 'shopping') {
-      // Picking an aisle teaches it; ticking an item counts as buying it.
-      if (b.category) remember(app, item.household_id, { ...next });
-      if (b.done === true && !item.done_at) remember(app, item.household_id, { ...next }, { bought: true });
-    }
+    db.prepare('UPDATE list_items SET name = ?, quantity = ?, note = ?, done_at = ?, done_by = ? WHERE id = ?')
+      .run(next.name, next.quantity, next.note, doneAt, doneBy, item.id);
+    // Ticking a shopping item counts as buying it.
+    if (list.kind === 'shopping' && b.done === true && !item.done_at) rememberBought(app, item.household_id, next);
     changed(item.household_id, item.list_id);
     return { item: publicItem(db.prepare('SELECT * FROM list_items WHERE id = ?').get(item.id)) };
   });
