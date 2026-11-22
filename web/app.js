@@ -1,5 +1,6 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { calendarPanel, weatherCard } from './calendar.js';
+import { listsPanel } from './lists.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
@@ -12,7 +13,11 @@ let state = null;
 let screen = { name: 'picker' };
 let stream = null;
 
-const show = (...nodes) => view.replaceChildren(...nodes);
+function show(...nodes) {
+  const key = document.activeElement?.dataset?.focusKey;
+  view.replaceChildren(...nodes);
+  if (key) view.querySelector(`[data-focus-key="${CSS.escape(key)}"]`)?.focus();
+}
 const errorLine = () => h('p', { class: 'error', role: 'alert', hidden: true });
 function fail(line, err) {
   line.textContent = err.message;
@@ -43,13 +48,20 @@ function connectStream() {
   window.addEventListener('offline', offline);
   window.addEventListener('online', () => { live.hidden = stream?.readyState !== EventSource.OPEN; });
   // An open form keeps what was typed; the next save or cancel refreshes anyway.
-  const onChange = () => { if (!screen.form) refresh().catch(() => {}); };
+  const onChange = () => { if (!screen.form && !typing()) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
   stream.addEventListener('device.changed', onChange);
   stream.addEventListener('tasks.changed', onChange);
   stream.addEventListener('rewards.changed', onChange);
   stream.addEventListener('events.changed', onChange);
   stream.addEventListener('weather.changed', onChange);
+  stream.addEventListener('lists.changed', onChange);
+}
+
+/** True while a text box has focus and something typed in it, which a redraw would wipe. */
+function typing() {
+  const el = document.activeElement;
+  return Boolean(el?.matches('input:not([type=checkbox]), textarea') && el.value);
 }
 
 async function render() {
@@ -245,12 +257,12 @@ async function homeView() {
   };
   const mine = myTasksPanel(ctx);
   if (me.role === 'kid') {
-    const [weather, rewards, calendar] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), calendarPanel(ctx)]);
-    return [header, weather, mine, rewards, calendar].filter(Boolean);
+    const [weather, rewards, lists, calendar] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx)]);
+    return [header, weather, mine, rewards, lists, calendar].filter(Boolean);
   }
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days, rewards, week, weather, calendar] = await Promise.all([
+  const [devices, audit, routines, days, rewards, week, weather, calendar, lists] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
     api('/routines').then((r) => r.routines),
@@ -259,13 +271,14 @@ async function homeView() {
     weekPanel(ctx, ctx.tasks.today),
     weatherCard(ctx),
     calendarPanel(ctx),
+    listsPanel(ctx),
   ]);
   const panels = [header];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
   panels.push(weather);
   // A parent's own tasks only show when they have some.
   if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
-  panels.push(todayPanel(ctx), calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
+  panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
   if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
@@ -429,6 +442,10 @@ function describe(entry) {
     case 'feed.added': return `${actor} added the calendar link “${target}”`;
     case 'feed.removed': return `${actor} removed the calendar link “${target}”`;
     case 'household.location': return `${actor} set the town to ${entry.detail?.name}`;
+    case 'list.created': return `${actor} made the list “${target}”`;
+    case 'list.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
+    case 'list.deleted': return `${actor} deleted the list “${target}”`;
+    case 'list.cleared': return `${actor} cleared ${entry.detail?.count} done from “${target}”`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;
   }
@@ -454,5 +471,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 // Countdowns and the undo window move with the clock, so a signed-in page redraws
 // every 15 s, unless a form is open.
 setInterval(() => {
-  if (state?.member && !screen.form && document.visibilityState === 'visible') render().catch(() => {});
+  if (state?.member && !screen.form && !typing() && document.visibilityState === 'visible') render().catch(() => {});
 }, 15_000);
