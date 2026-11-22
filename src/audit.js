@@ -1,6 +1,6 @@
 /** Appends one row to the audit log. `actor` is a member row, a device row, or omitted for the system. */
 export function recordAudit(app, householdId, { member, device, action, target, detail }) {
-  const actor = member?.agent
+  const actor = member?.agent && !member.agent.asSelf
     ? ['ai', member.agent.tokenId, member.agent.label]
     : member
     ? ['member', member.id, member.name]

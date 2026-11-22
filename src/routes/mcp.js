@@ -11,7 +11,7 @@ Use list_family to turn names into member ids. Ask before deleting anything, and
 You can't tick tasks, approve, or change rewards, people or devices; a person does those.`;
 
 /** All of an action's inputs as one JSON Schema object: path params, query and body together. */
-function inputSchema(action) {
+export function inputSchema(action) {
   const properties = {};
   const required = [];
   for (const p of action.params) {
@@ -26,8 +26,8 @@ function inputSchema(action) {
   return { type: 'object', properties, required: [...new Set(required)], additionalProperties: false };
 }
 
-/** Runs a tool by calling the API as the same caller, so every check applies unchanged. */
-async function callTool(app, request, action, args = {}) {
+/** Runs an action by calling the API as the same caller, so every check applies unchanged. */
+export async function callAction(app, authorization, action, args = {}) {
   let path = action.path;
   for (const p of action.params) {
     if (typeof args[p] !== 'string') throw new Error(`${p} is required`);
@@ -44,11 +44,10 @@ async function callTool(app, request, action, args = {}) {
   const res = await app.inject({
     method: action.method,
     url: query.size ? `${path}?${query}` : path,
-    headers: { authorization: request.headers.authorization },
+    headers: { authorization },
     payload,
   });
-  const text = res.body || (res.statusCode === 204 ? '{"ok":true}' : '{}');
-  return { content: [{ type: 'text', text }], isError: res.statusCode >= 400 };
+  return { status: res.statusCode, text: res.body || (res.statusCode === 204 ? '{"ok":true}' : '{}') };
 }
 
 async function handle(app, request, message) {
@@ -83,7 +82,8 @@ async function handle(app, request, message) {
       const action = actionsFor(app, request.member).find((a) => a.name === params.name);
       if (!action) return fail(-32602, `Unknown tool: ${params.name}`);
       try {
-        return ok(await callTool(app, request, action, params.arguments));
+        const res = await callAction(app, request.headers.authorization, action, params.arguments);
+        return ok({ content: [{ type: 'text', text: res.text }], isError: res.status >= 400 });
       } catch (err) {
         return ok({ content: [{ type: 'text', text: err.message }], isError: true });
       }

@@ -106,6 +106,10 @@ flowchart TD
 | `GET /api/v1/actions`, `GET /api/v1/agent/me` | signed in or Claude | The action catalog, and who Claude acts for |
 | `GET`, `POST`, `DELETE /api/v1/agent/tokens` | parent | Claude connections |
 | `POST /mcp` | Claude token | MCP over HTTP |
+| `GET`, `POST`, `DELETE /api/v1/me/email`, `POST /api/v1/me/email/verify` | signed in | Your own email for Claude, confirmed by a code |
+| `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
+| `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
+| `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -182,6 +186,37 @@ flowchart TD
 - **On its own** (an admin's choice, for automations), Claude can only add events, list items and tasks with no reward.
 - **Permissions are checked before the request body,** so a refusal is always a plain 403.
 - **The endpoint is stateless JSON over HTTP.** It refuses requests from other sites' pages, and a token is shown only once.
+
+## Email
+
+Family members email or forward things to the family's address, like a school note or "add milk". Claude does them in Family Flow as that person, and replies with what it did.
+
+```mermaid
+flowchart TD
+    A[Mail arrives] --> B{Gmail's DMARC check passes, and the From<br/>address is a member's confirmed email?}
+    B -->|no| X[Ignored, no reply]
+    B -->|yes| C{First word<br/>is undo?}
+    C -->|yes| U[Take back what<br/>the thread did]
+    C -->|no| D[claude -p proposes actions as JSON,<br/>reading only the attachments]
+    D --> E[Each action runs through the API<br/>as that member]
+    E --> F[Reply: what was done,<br/>and how to undo]
+```
+
+- **Each person confirms their own address** under "Your email". A 6-digit code goes there, and they type it in while signed in, which proves they own both the mailbox and the account. Nobody can set someone else's address. Codes last 30 minutes, and 5 wrong ones cancel the request.
+- **Only confirmed addresses are read,** and only when Gmail's own DMARC result says that address sent the mail. Anything else is ignored without a reply.
+- **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines, list items and day types.
+- **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
+- **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
+- **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
+
+## Paying for Claude
+
+The Claude panel's MCP connection runs Claude on each person's own computer, on their own plan, so the server pays nothing for it. The email agent runs Claude on the server, so its use is metered.
+
+- **Every call is recorded:** family, person, model, tokens, and Claude's own cost estimate at list prices. Parents see this month's use in the Claude panel, by person, with whose credential paid.
+- **A monthly cap:** an admin can cap tokens per month. At the cap, email stops without calling Claude and tells the sender.
+- **A family's own credential:** an admin can paste the family's Claude subscription token (`claude setup-token`) or an Anthropic API key. That family's email then runs on it instead of the server's. It's sealed with AES-256-GCM and never shown again, only its last 4 characters.
+- **The server's key:** set `FF_SECRET_KEY` (32 random bytes, base64) to seal credentials. Without it, the server makes `secret.key` in the data folder, which protects a copied database but not a copied data folder.
 
 ## On phones and tablets
 

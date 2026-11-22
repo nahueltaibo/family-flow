@@ -1,4 +1,5 @@
 import { api, h, timeAgo } from './dom.js';
+import { usageSection } from './usage.js';
 
 let fieldCount = 0;
 function field(label, input) {
@@ -25,7 +26,7 @@ function copyButton(text) {
 }
 
 export async function claudePanel(ctx) {
-  const { tokens } = await api('/agent/tokens');
+  const [{ tokens }, mail, { messages }, usage] = await Promise.all([api('/agent/tokens'), api('/mail/settings'), api('/mail'), usageSection(ctx)]);
   const admin = ctx.state.member.role === 'admin';
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const command = (token) => `claude mcp add --transport http family-flow ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
@@ -66,32 +67,37 @@ export async function claudePanel(ctx) {
     freshBox,
     list,
     ctx.form === 'claude' ? connectForm(ctx, admin) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('claude') }, 'Connect Claude'),
-    error);
+    error,
+    mailSection(ctx, mail, messages),
+    usage);
 }
 
-function connectForm(ctx, admin) {
+const STATUS = { done: 'Done', nothing: 'Nothing to do', undone: 'Undo', failed: 'Couldn’t read it' };
+
+function mailSection(ctx, mail, messages) {
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const name = h('input', { required: true, maxLength: 40, placeholder: `${ctx.state.member.name}’s laptop` });
-  const onItsOwn = admin && h('input', { type: 'checkbox' });
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (e) => {
-      e.preventDefault();
-      error.hidden = true;
-      try {
-        fresh = await api('/agent/tokens', { method: 'POST', body: { name: name.value, onItsOwn: Boolean(onItsOwn?.checked) } });
-        ctx.closeForm();
-        await ctx.refresh();
-      } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-      }
-    },
-  },
-  field('Name this connection', name),
-  onItsOwn && h('label', { class: 'check' }, onItsOwn, 'Claude on its own (for automations): only events, one-off tasks with no reward, and list items'),
-  error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Make a token'),
-    h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
+  const undo = (m) => async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      await api(`/mail/${m.id}/undo`, { method: 'POST' });
+      await ctx.refresh();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+  };
+  return h('div', { class: 'mail' },
+    h('h3', {}, 'Email'),
+    mail.enabled
+      ? h('p', { class: 'small' }, 'Email or forward things to ', h('b', {}, mail.address), ' from your own address, like a school note or “add milk”. Claude does it as you and replies with what it did. Reply “undo” to take it back.')
+      : h('p', { class: 'muted small' }, 'Email isn’t set up on the server yet.'),
+    h('p', { class: 'muted small' }, 'Each person adds and confirms their own address under “Your email”. Mail from any other address is ignored.'),
+    messages.map((m) => h('div', { class: 'item' },
+      h('div', { class: 'grow' },
+        h('b', {}, m.subject || '(no subject)'),
+        h('span', { class: 'muted small block' }, `${m.fromMember ?? m.from} · ${STATUS[m.status] ?? m.status} · ${timeAgo(m.at)}`),
+        m.steps.map((s) => h('span', { class: `small block${s.undone ? ' struck' : ''}` }, s.summary)),
+        m.summary && h('span', { class: 'muted small block' }, m.summary)),
+      m.canUndo && h('button', { class: 'btn', type: 'button', onclick: undo(m) }, 'Undo'))),
+    error);
 }

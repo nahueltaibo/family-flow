@@ -2,6 +2,7 @@ import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { calendarPanel, weatherCard } from './calendar.js';
 import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
+import { emailPanel } from './me.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
@@ -57,6 +58,7 @@ function connectStream() {
   stream.addEventListener('events.changed', onChange);
   stream.addEventListener('weather.changed', onChange);
   stream.addEventListener('lists.changed', onChange);
+  stream.addEventListener('mail.changed', onChange);
 }
 
 /** True while a text box has focus and something typed in it, which a redraw would wipe. */
@@ -258,12 +260,12 @@ async function homeView() {
   };
   const mine = myTasksPanel(ctx);
   if (me.role === 'kid') {
-    const [weather, rewards, lists, calendar] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx)]);
-    return [header, weather, mine, rewards, lists, calendar].filter(Boolean);
+    const [weather, rewards, lists, calendar, email] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx), emailPanel(ctx)]);
+    return [header, weather, mine, rewards, lists, calendar, email].filter(Boolean);
   }
 
   const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude] = await Promise.all([
+  const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude, email] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
     api('/audit').then((r) => r.entries),
     api('/routines').then((r) => r.routines),
@@ -274,6 +276,7 @@ async function homeView() {
     calendarPanel(ctx),
     listsPanel(ctx),
     claudePanel(ctx),
+    emailPanel(ctx),
   ]);
   const panels = [header];
   if (me.role === 'admin') panels.push(requestsPanel(devices));
@@ -282,7 +285,7 @@ async function homeView() {
   if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
   panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
   if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
-  panels.push(claude);
+  panels.push(claude, email);
   panels.push(activityPanel(audit));
   return panels.filter(Boolean);
 }
@@ -450,6 +453,11 @@ function describe(entry) {
     case 'list.deleted': return `${actor} deleted the list “${target}”`;
     case 'list.cleared': return `${actor} cleared ${entry.detail?.count} done from “${target}”`;
     case 'agent.connected': return `${actor} connected Claude as “${target}”${entry.detail?.onItsOwn ? ', on its own' : ''}`;
+    case 'ai.limit': return entry.detail?.tokens ? `${actor} set Claude’s monthly limit to ${entry.detail.tokens.toLocaleString()} tokens` : `${actor} removed Claude’s monthly limit`;
+    case 'ai.credential.set': return `${actor} set the family’s own Claude ${entry.detail?.kind === 'api_key' ? 'API key' : 'subscription'}`;
+    case 'ai.credential.removed': return `${actor} removed the family’s own Claude credential`;
+    case 'email.verified': return `${actor} confirmed their email for Claude`;
+    case 'email.removed': return `${actor} removed their email for Claude`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
     case 'day.reset': return `${actor} put ${dayName(target)} back to normal for ${entry.detail?.for}`;
     default: return `${actor}: ${entry.action}`;

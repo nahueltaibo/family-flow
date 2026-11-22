@@ -3,13 +3,26 @@ import { startOutsideRefresher } from './calendar.js';
 import { backupDaily } from './backup.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
+import { startMailAgent } from './mail/agent.js';
+import { askClaude } from './mail/claude.js';
+import { gmailInbox, gmailMailer, gmailSender, gmailTransport } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
+import { loadSecretKey } from './secrets.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
 const config = loadConfig();
 const db = openDatabase(config.dbFile);
-const app = buildApp({ db, logger: true });
+const transport = config.mail ? gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }) : null;
+// Mail goes out from the Gmail account itself: it can't send as the forwarding address without extra setup.
+const devMailer = async ({ to, subject, text }) => app.log.warn({ to, subject, text }, 'dev mail, not sent');
+const app = buildApp({
+  db,
+  logger: true,
+  secretKey: loadSecretKey(process.env, config.dataDir),
+  mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
+  mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,
+});
 
 // Hourly check, one snapshot per day: a restart never skips a day.
 const runBackup = () => {
@@ -24,12 +37,21 @@ runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
 const stopScheduler = startScheduler(app);
 const stopRefresher = startOutsideRefresher(app);
+const stopMail = config.mail
+  ? startMailAgent(app, {
+    inbox: gmailInbox({ user: config.mail.user, password: config.mail.password, host: config.mail.imapHost }),
+    send: gmailSender(transport, config.mail.user),
+    askClaude: (args) => askClaude({ ...config.claude, ...args }),
+  }, config.mail.everyMs)
+  : () => {};
+if (!config.mail) app.log.info('mail agent off: set FF_MAIL_USER and FF_MAIL_PASSWORD to turn it on');
 
 const shutdown = async (signal) => {
   app.log.info({ signal }, 'shutting down');
   clearInterval(backupTimer);
   stopScheduler();
   stopRefresher();
+  stopMail();
   await app.close();
   db.close();
   process.exit(0);
