@@ -1,4 +1,6 @@
 import { dateIn } from './time.js';
+import { notify } from './notify.js';
+import { sendSummaries } from './summary.js';
 import { materialize } from './tasks.js';
 
 /**
@@ -15,6 +17,17 @@ export function tick(app, since) {
       (show_at > ? AND show_at <= ?) OR (due_at > ? AND due_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
       .get(h.id, fromIso, toIso, fromIso, toIso, fromIso, toIso).n;
     if (created || crossed) app.events.publish('tasks.changed', { householdId: h.id });
+    const missed = app.db.prepare(`SELECT t.title, m.id AS member_id, m.name FROM tasks t JOIN members m ON m.id = t.member_id
+      WHERE t.household_id = ? AND t.done_at IS NULL AND t.expires_at > ? AND t.expires_at <= ? ORDER BY m.name, t.expires_at`).all(h.id, fromIso, toIso);
+    for (const name of new Set(missed.map((t) => t.name))) {
+      const theirs = missed.filter((t) => t.name === name);
+      notify(app, {
+        householdId: h.id, to: 'parents', except: theirs[0].member_id, kind: 'missed',
+        title: theirs.length === 1 ? `${name} missed “${theirs[0].title}”` : `${name} missed ${theirs.length} tasks`,
+        body: theirs.length === 1 ? null : theirs.map((t) => t.title).join(', '),
+      });
+    }
+    sendSummaries(app, h.id);
   }
   return now;
 }

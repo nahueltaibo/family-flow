@@ -1,6 +1,6 @@
 // Keeps the app's shell so it opens without a network. Never caches /api:
 // family data and ticks always come from the server, or fail visibly.
-const CACHE = 'family-flow-shell-v1';
+const CACHE = 'family-flow-shell-v2';
 const SHELL = ['/', '/app.js', '/dom.js', '/tasks.js', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -28,4 +28,20 @@ self.addEventListener('fetch', (event) => {
       return res;
     })
     .catch(() => caches.match(key).then((hit) => hit ?? Response.error())));
+});
+
+self.addEventListener('push', (event) => {
+  const data = event.data?.json() ?? {};
+  event.waitUntil(self.registration.showNotification(data.title ?? 'Family Flow', {
+    body: data.body ?? undefined, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+  }));
+});
+
+// Opens the app, reusing a tab that's already open.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((tabs) => {
+    const tab = tabs.find((c) => new URL(c.url).origin === self.location.origin);
+    return tab ? tab.focus() : self.clients.openWindow('/');
+  }));
 });

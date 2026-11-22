@@ -308,3 +308,9 @@ body.on-screen .brand { display: none; }
   .screen { grid-template-columns: minmax(0, 1fr); }
   .screen-time { font-size: 48px; }
 }
+
+.bell { position: relative; }
+.bell-count { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px Inter, sans-serif; text-align: center; }
+.notice.unread { font-weight: 600; }
+.notice-body { white-space: pre-line; font-weight: 400; }
+.notice-settings { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }

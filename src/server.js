@@ -7,6 +7,7 @@ import { startMailAgent } from './mail/agent.js';
 import { askClaude } from './mail/claude.js';
 import { gmailInbox, gmailMailer, gmailSender, gmailTransport } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
+import { loadVapidKeys, webPushSender } from './notify.js';
 import { loadSecretKey } from './secrets.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -16,9 +17,12 @@ const db = openDatabase(config.dbFile);
 const transport = config.mail ? gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }) : null;
 // Mail goes out from the Gmail account itself: it can't send as the forwarding address without extra setup.
 const devMailer = async ({ to, subject, text }) => app.log.warn({ to, subject, text }, 'dev mail, not sent');
+const vapid = loadVapidKeys(process.env, config.dataDir);
 const app = buildApp({
   db,
   logger: true,
+  push: webPushSender(vapid, `mailto:${config.mail?.address ?? 'family-flow@localhost'}`),
+  vapidPublicKey: vapid.publicKey,
   secretKey: loadSecretKey(process.env, config.dataDir),
   mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
   mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,

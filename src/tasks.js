@@ -26,28 +26,34 @@ export function dayTypesFor(db, householdId, date, memberId) {
   return chosen ? JSON.parse(chosen.types) : defaultDayTypes(date);
 }
 
+/** Each routine and member a day runs, by day types and weekdays. */
+export function plannedRoutines(db, householdId, date) {
+  const weekday = weekdayOf(date);
+  const out = [];
+  for (const r of db.prepare('SELECT * FROM routines WHERE household_id = ? ORDER BY show_at').all(householdId)) {
+    const weekdays = r.weekdays ? JSON.parse(r.weekdays) : null;
+    if (weekdays && !weekdays.includes(weekday)) continue;
+    const wanted = JSON.parse(r.day_types);
+    for (const { member_id: memberId } of db.prepare('SELECT member_id FROM routine_members WHERE routine_id = ?').all(r.id)) {
+      const types = dayTypesFor(db, householdId, date, memberId);
+      if (wanted.some((t) => types.includes(t))) out.push({ routine: r, memberId });
+    }
+  }
+  return out;
+}
+
 /** Creates the day's tasks from routines. Safe to run any number of times. */
 export function materialize(app, householdId, date) {
   const { db } = app;
   const { timezone } = householdOf(db, householdId);
-  const weekday = weekdayOf(date);
-  const routines = db.prepare('SELECT * FROM routines WHERE household_id = ?').all(householdId);
   const insert = db.prepare(`INSERT OR IGNORE INTO tasks
     (id, household_id, member_id, routine_id, date, title, icon, show_at, due_at, expires_at, reward_kind, reward_amount, needs_approval, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   let created = 0;
-  for (const r of routines) {
-    const weekdays = r.weekdays ? JSON.parse(r.weekdays) : null;
-    if (weekdays && !weekdays.includes(weekday)) continue;
-    const wanted = JSON.parse(r.day_types);
-    const members = db.prepare('SELECT member_id FROM routine_members WHERE routine_id = ?').all(r.id);
-    for (const { member_id: memberId } of members) {
-      const types = dayTypesFor(db, householdId, date, memberId);
-      if (!wanted.some((t) => types.includes(t))) continue;
-      const at = (time) => new Date(zonedToUtc(date, time, timezone)).toISOString();
-      created += Number(insert.run(randomUUID(), householdId, memberId, r.id, date, r.title, r.icon,
-        at(r.show_at), at(r.due_at), at(r.expires_at), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
-    }
+  for (const { routine: r, memberId } of plannedRoutines(db, householdId, date)) {
+    const at = (time) => new Date(zonedToUtc(date, time, timezone)).toISOString();
+    created += Number(insert.run(randomUUID(), householdId, memberId, r.id, date, r.title, r.icon,
+      at(r.show_at), at(r.due_at), at(r.expires_at), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
   }
   return created;
 }

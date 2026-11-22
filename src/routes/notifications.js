@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto';
+import { assertPublicHost } from '../calendar.js';
+import { recordAudit } from '../audit.js';
+
+const subscriptionBody = {
+  type: 'object', required: ['endpoint', 'keys'], additionalProperties: false,
+  properties: {
+    endpoint: { type: 'string', minLength: 10, maxLength: 1000 },
+    keys: {
+      type: 'object', required: ['p256dh', 'auth'], additionalProperties: false,
+      properties: { p256dh: { type: 'string', maxLength: 200 }, auth: { type: 'string', maxLength: 100 } },
+    },
+    expirationTime: { type: ['number', 'null'] },
+  },
+};
+const endpointQuery = { type: 'object', required: ['endpoint'], additionalProperties: false, properties: { endpoint: { type: 'string', maxLength: 1000 } } };
+const prefsBody = { type: 'object', required: ['summaryEmail'], additionalProperties: false, properties: { summaryEmail: { type: 'boolean' } } };
+const timeBody = { type: 'object', required: ['time'], additionalProperties: false, properties: { time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' } } };
+
+export default async function notificationRoutes(app) {
+  const { db } = app;
+
+  app.get('/api/v1/notifications', { config: { access: 'session.own' } }, async (request) => {
+    const rows = db.prepare('SELECT * FROM notifications WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50').all(request.member.id);
+    return {
+      unread: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND read_at IS NULL').get(request.member.id).n,
+      notifications: rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, at: n.created_at, read: Boolean(n.read_at) })),
+      summaryEmail: Boolean(db.prepare('SELECT summary_email FROM members WHERE id = ?').get(request.member.id).summary_email),
+      summaryTime: db.prepare('SELECT summary_time FROM households WHERE id = ?').get(request.member.household_id).summary_time,
+    };
+  });
+
+  app.post('/api/v1/notifications/read', { config: { access: 'session.own' } }, async (request) => {
+    db.prepare('UPDATE notifications SET read_at = ? WHERE member_id = ? AND read_at IS NULL').run(app.nowIso(), request.member.id);
+    return { unread: 0 };
+  });
+
+  app.put('/api/v1/notifications/preferences', { config: { access: 'session.own' }, schema: { body: prefsBody } }, async (request) => {
+    db.prepare('UPDATE members SET summary_email = ? WHERE id = ?').run(request.body.summaryEmail ? 1 : 0, request.member.id);
+    return { summaryEmail: request.body.summaryEmail };
+  });
+
+  // The public key a browser needs to subscribe; null when push is off on this server.
+  app.get('/api/v1/push/key', { config: { access: 'session.own' } }, async () => ({ publicKey: app.vapidPublicKey ?? null }));
+
+  app.post('/api/v1/push/subscriptions', { config: { access: 'session.own' }, schema: { body: subscriptionBody } }, async (request, reply) => {
+    if (!app.push) return reply.code(503).send({ error: 'Phone notifications aren’t set up on this server.' });
+    let url;
+    try {
+      url = new URL(request.body.endpoint);
+      if (url.protocol !== 'https:') throw new Error('not https');
+      // The endpoint is where the server will send requests, so it must be a public push service.
+      await assertPublicHost(url, app.net.lookup);
+    } catch {
+      return reply.code(400).send({ error: 'That isn’t a push service address.' });
+    }
+    db.prepare(`INSERT INTO push_subscriptions (id, member_id, device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (endpoint) DO UPDATE SET member_id = excluded.member_id, device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth`)
+      .run(randomUUID(), request.member.id, request.device?.id ?? null, url.href, request.body.keys.p256dh, request.body.keys.auth, app.nowIso());
+    return reply.code(201).send({ ok: true });
+  });
+
+  app.delete('/api/v1/push/subscriptions', { config: { access: 'session.own' }, schema: { querystring: endpointQuery } }, async (request, reply) => {
+    db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND member_id = ?').run(request.query.endpoint, request.member.id);
+    return reply.code(204).send();
+  });
+
+  app.put('/api/v1/household/summary', { config: { access: 'household.manage' }, schema: { body: timeBody } }, async (request) => {
+    db.prepare('UPDATE households SET summary_time = ? WHERE id = ?').run(request.body.time, request.member.household_id);
+    recordAudit(app, request.member.household_id, { member: request.member, action: 'household.summary', target: null, detail: { time: request.body.time } });
+    return { time: request.body.time };
+  });
+}

@@ -1,4 +1,5 @@
 import { recordAudit } from '../audit.js';
+import { notify } from '../notify.js';
 import { checkPin, createDevice } from '../auth.js';
 import { PIN_PATTERN } from '../pin.js';
 import { isClaimable } from './session.js';
@@ -63,6 +64,7 @@ export default async function deviceRoutes(app) {
         decided_at = excluded.decided_at, decided_by = excluded.decided_by`)
       .run(device.id, member.id, status, now, claiming ? now : null, claiming ? member.id : null);
     recordAudit(app, householdId, { device, action: claiming ? 'device.claimed' : 'device.requested', target });
+    if (!claiming) notify(app, { householdId, to: 'admins', kind: 'device', title: `“${device.name}” asks for access for ${member.name}`, body: 'Approve or reject it in Family Flow.' });
     changed(householdId, device.id);
     return reply.code(claiming ? 200 : 202).send({ status });
   });
@@ -82,6 +84,7 @@ export default async function deviceRoutes(app) {
     const device = request.device ?? createDevice(app, request, reply, household.id, request.body.deviceName.trim());
     db.prepare("UPDATE devices SET shared_status = 'pending', shared_requested_at = ? WHERE id = ?").run(app.nowIso(), device.id);
     recordAudit(app, household.id, { device, action: 'screen.requested', target: { type: 'device', id: device.id, name: device.name } });
+    notify(app, { householdId: household.id, to: 'admins', kind: 'device', title: `“${device.name}” wants to be the family screen`, body: 'Approve or reject it in Family Flow.' });
     changed(household.id, device.id);
     return reply.code(202).send({ status: 'pending' });
   });

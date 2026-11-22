@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { notify } from '../notify.js';
 import { availablePoints, formatAmount, KINDS, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
@@ -132,6 +133,7 @@ export default async function rewardRoutes(app) {
     db.prepare("INSERT INTO redemptions (id, household_id, member_id, catalog_id, title, icon, cost, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
       .run(id, me.household_id, me.id, item.id, item.title, item.icon, item.cost, app.nowIso());
     recordAudit(app, me.household_id, { member: me, action: 'reward.requested', target: { type: 'redemption', id, name: item.title }, detail: { cost: item.cost } });
+    notify(app, { householdId: me.household_id, to: 'parents', except: me.id, kind: 'reward', title: `${me.name} asks for “${item.title}”`, body: `★ ${item.cost}` });
     changed(me.household_id, me.id);
     return reply.code(201).send({ request: publicRequest(db.prepare('SELECT * FROM redemptions WHERE id = ?').get(id)) });
   });
@@ -162,6 +164,7 @@ export default async function rewardRoutes(app) {
     recordAudit(app, r.household_id, {
       member: request.member, action: approve ? 'reward.approved' : 'reward.rejected', target: { type: 'redemption', id: r.id, name: r.title }, detail: { for: kid.name, cost: r.cost },
     });
+    notify(app, { householdId: r.household_id, to: [r.member_id], kind: 'reward', title: approve ? `“${r.title}” is approved` : `Not now for “${r.title}”`, body: approve ? `★ ${r.cost} spent` : 'Your points are back.' });
     changed(r.household_id, r.member_id);
     return { request: publicRequest(db.prepare('SELECT * FROM redemptions WHERE id = ?').get(r.id)) };
   });
