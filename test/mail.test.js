@@ -236,8 +236,8 @@ test('each person confirms their own address with a code; nobody sets someone el
   const { app, clock, outbox, admin, adminId, kid } = await family();
   const sam = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
 
-  // The admin can't set an address for anyone; the field isn't there any more.
-  await admin.patch(`/api/v1/members/${sam.id}`, { email: 'sam@example.org' });
+  // The admin can't set an address for anyone: the field is refused.
+  assert.equal((await admin.patch(`/api/v1/members/${sam.id}`, { email: 'sam@example.org' })).statusCode, 400);
   assert.equal((await sam.device.get('/api/v1/me/email')).json().email, null);
 
   // A code goes to the address; it only counts when typed in by the same person.

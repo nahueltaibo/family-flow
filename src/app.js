@@ -29,7 +29,8 @@ const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 /** Builds the app without listening, so tests can drive it with inject(). */
 export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null } = {}) {
   // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
-  const app = Fastify({ logger, trustProxy: true });
+  // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
+  const app = Fastify({ logger, trustProxy: true, ajv: { customOptions: { removeAdditional: false } } });
   app.decorate('db', db);
   app.decorate('events', events);
   app.decorate('now', now);
