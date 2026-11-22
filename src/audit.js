@@ -2,6 +2,8 @@
 export function recordAudit(app, householdId, { member, device, action, target, detail }) {
   const actor = member?.agent && !member.agent.asSelf
     ? ['ai', member.agent.tokenId, member.agent.label]
+    : member?.screen
+    ? ['device', member.id.slice(7), member.name]
     : member
     ? ['member', member.id, member.name]
     : device ? ['device', device.id, device.name] : ['system', null, null];

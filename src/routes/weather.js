@@ -11,6 +11,10 @@ const locationBody = {
     longitude: { type: 'number', minimum: -180, maximum: 180 },
   },
 };
+const nightBody = {
+  type: 'object', required: ['nightStart', 'nightEnd'], additionalProperties: false,
+  properties: { nightStart: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, nightEnd: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' } },
+};
 const searchQuery = { type: 'object', required: ['q'], additionalProperties: false, properties: { q: { type: 'string', minLength: 2, maxLength: 80 } } };
 
 export default async function weatherRoutes(app) {
@@ -30,6 +34,14 @@ export default async function weatherRoutes(app) {
     } catch (err) {
       return reply.code(502).send({ error: `Couldn’t search places right now (${err.message}).` });
     }
+  });
+
+  app.put('/api/v1/household/night', { config: { access: 'household.manage' }, schema: { body: nightBody } }, async (request) => {
+    const { nightStart, nightEnd } = request.body;
+    db.prepare('UPDATE households SET night_start = ?, night_end = ? WHERE id = ?').run(nightStart, nightEnd, request.member.household_id);
+    recordAudit(app, request.member.household_id, { member: request.member, action: 'household.night', target: null, detail: { nightStart, nightEnd } });
+    app.events.publish('device.changed', { householdId: request.member.household_id });
+    return { nightStart, nightEnd };
   });
 
   app.put('/api/v1/household/location', { config: { access: 'household.manage' }, schema: { body: locationBody } }, async (request) => {

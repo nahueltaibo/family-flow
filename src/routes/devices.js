@@ -15,6 +15,12 @@ const requestBody = {
     pin: { type: 'string', pattern: PIN_PATTERN.source },
   },
 };
+const sharedBody = {
+  type: 'object',
+  required: ['deviceName'],
+  additionalProperties: false,
+  properties: { deviceName: { type: 'string', minLength: 1, maxLength: 40 } },
+};
 const decisionBody = {
   type: 'object',
   required: ['decision'],
@@ -61,8 +67,42 @@ export default async function deviceRoutes(app) {
     return reply.code(claiming ? 200 : 202).send({ status });
   });
 
+  // A device asks to be the family's shared screen. Only one family per server for now.
+  app.post('/api/v1/devices/request-shared', { config: { access: 'public' }, schema: { body: sharedBody } }, async (request, reply) => {
+    const household = request.device
+      ? db.prepare('SELECT id FROM households WHERE id = ?').get(request.device.household_id)
+      : db.prepare('SELECT id FROM households ORDER BY created_at LIMIT 1').get();
+    if (!household) return reply.code(404).send({ error: 'Set up Family Flow first.' });
+    if (request.device?.shared_status === 'approved') return { status: 'approved' };
+    const pending = db.prepare(`SELECT (SELECT COUNT(*) FROM device_members dm JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND dm.status = 'pending')
+      + (SELECT COUNT(*) FROM devices WHERE household_id = ? AND shared_status = 'pending' AND revoked_at IS NULL) AS n`).get(household.id, household.id).n;
+    if (request.device?.shared_status !== 'pending' && pending >= MAX_PENDING) {
+      return reply.code(429).send({ error: 'Too many requests are waiting. Ask an admin to clear them.' });
+    }
+    const device = request.device ?? createDevice(app, request, reply, household.id, request.body.deviceName.trim());
+    db.prepare("UPDATE devices SET shared_status = 'pending', shared_requested_at = ? WHERE id = ?").run(app.nowIso(), device.id);
+    recordAudit(app, household.id, { device, action: 'screen.requested', target: { type: 'device', id: device.id, name: device.name } });
+    changed(household.id, device.id);
+    return reply.code(202).send({ status: 'pending' });
+  });
+
+  app.post('/api/v1/devices/:deviceId/shared', { config: { access: 'devices.manage' }, schema: { body: decisionBody } }, async (request, reply) => {
+    const device = db.prepare("SELECT * FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL AND shared_status IS NOT NULL")
+      .get(request.params.deviceId, request.member.household_id);
+    if (!device) return reply.code(404).send({ error: 'No such request.' });
+    const approve = request.body.decision === 'approve';
+    db.prepare('UPDATE devices SET shared_status = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', device.id);
+    // Anyone signed in on it goes, so a rejected screen holds no one's session.
+    if (!approve) db.prepare('DELETE FROM sessions WHERE device_id = ?').run(device.id);
+    recordAudit(app, device.household_id, {
+      member: request.member, action: approve ? 'screen.approved' : 'screen.rejected', target: { type: 'device', id: device.id, name: device.name },
+    });
+    changed(device.household_id, device.id);
+    return { status: approve ? 'approved' : 'rejected' };
+  });
+
   app.get('/api/v1/devices', { config: { access: 'devices.manage' } }, async (request) => {
-    const devices = db.prepare('SELECT id, name, created_at, last_seen_at FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
+    const devices = db.prepare('SELECT id, name, created_at, last_seen_at, shared_status, shared_requested_at FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
       .all(request.member.household_id);
     const links = db.prepare(`SELECT dm.device_id, dm.member_id, dm.status, dm.requested_at FROM device_members dm
       JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND d.revoked_at IS NULL`).all(request.member.household_id);
@@ -73,6 +113,8 @@ export default async function deviceRoutes(app) {
         createdAt: d.created_at,
         lastSeenAt: d.last_seen_at,
         current: d.id === request.device.id,
+        shared: d.shared_status,
+        sharedRequestedAt: d.shared_requested_at,
         members: links.filter((l) => l.device_id === d.id).map((l) => ({ memberId: l.member_id, status: l.status, requestedAt: l.requested_at })),
       })),
     };

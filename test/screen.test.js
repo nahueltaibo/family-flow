@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addMemberWithDevice, client, fakeClock, setUpFamily, testApp } from './helpers.js';
+
+const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
+
+/** A family with a kid, and a kitchen screen the admin approved. */
+async function family() {
+  const clock = fakeClock('2026-11-23T14:00:00Z');
+  const { app } = testApp({ now: clock.now });
+  const { admin } = await setUpFamily(app);
+  const kid = await addMemberWithDevice(app, admin, robin);
+  const screen = client(app);
+  assert.equal((await screen.post('/api/v1/devices/request-shared', { deviceName: 'Kitchen' })).statusCode, 202);
+  const { devices } = (await admin.get('/api/v1/devices')).json();
+  const kitchen = devices.find((d) => d.name === 'Kitchen');
+  assert.equal(kitchen.shared, 'pending');
+  assert.equal((await admin.post(`/api/v1/devices/${kitchen.id}/shared`, { decision: 'approve' })).statusCode, 200);
+  return { app, clock, admin, kid, screen, kitchenId: kitchen.id };
+}
+
+const task = (memberId) => ({
+  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '08:00', dueAt: '10:00', expiresAt: '11:00', reward: { kind: 'points', amount: 5 },
+});
+
+test('a shared screen needs an admin, then shows the family with no PIN', async () => {
+  const { app, admin, screen } = await family();
+  const session = (await screen.get('/api/v1/session')).json();
+  assert.equal(session.device.shared, true);
+  assert.equal(session.member, null);
+  assert.equal(session.screen.idleSeconds, 20);
+  assert.deepEqual([session.screen.nightStart, session.screen.nightEnd], ['20:30', '06:30']);
+
+  for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/lists', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24']) {
+    assert.equal((await screen.get(url)).statusCode, 200, url);
+  }
+  // Anyone at the screen can add to a list, and the log names the screen.
+  const { lists } = (await screen.get('/api/v1/lists')).json();
+  assert.equal((await screen.post(`/api/v1/lists/${lists[0].id}/items`, { text: 'milk' })).statusCode, 201);
+  await admin.post('/api/v1/lists', { name: 'Trip' });
+  const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'screen.approved');
+  assert.equal(logged.target.name, 'Kitchen');
+
+  // Nothing personal or managing without a PIN.
+  const kidId = (await screen.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin').id;
+  for (const [method, url, body] of [
+    ['post', '/api/v1/tasks', task(kidId)],
+    ['get', `/api/v1/rewards/members/${kidId}`],
+    ['get', '/api/v1/devices'],
+    ['get', '/api/v1/audit'],
+    ['post', '/api/v1/lists', { name: 'X' }],
+    ['get', '/api/v1/me/email'],
+  ]) {
+    assert.equal((await screen[method](url, body)).statusCode, 403, `${method} ${url}`);
+  }
+  assert.ok(app);
+});
+
+test('a waiting or turned-down screen sees nothing', async () => {
+  const { app } = testApp();
+  const { admin } = await setUpFamily(app);
+  const screen = client(app);
+  await screen.post('/api/v1/devices/request-shared', { deviceName: 'Hall' });
+  assert.equal((await screen.get('/api/v1/session')).json().device.sharedStatus, 'pending');
+  assert.equal((await screen.get('/api/v1/tasks')).statusCode, 401);
+  const { devices } = (await admin.get('/api/v1/devices')).json();
+  await admin.post(`/api/v1/devices/${devices.find((d) => d.name === 'Hall').id}/shared`, { decision: 'reject' });
+  assert.equal((await screen.get('/api/v1/tasks')).statusCode, 401);
+});
+
+test('on the screen a PIN opens your own view, which closes after 20 s without a touch', async () => {
+  const { clock, admin, kid, screen } = await family();
+  const id = (await admin.post('/api/v1/tasks', task(kid.id))).json().task.id;
+
+  // Robin never had this device approved: on a shared screen the PIN is enough.
+  assert.equal((await screen.post('/api/v1/session', { memberId: kid.id, pin: '0000' })).statusCode, 401);
+  const res = (await screen.post('/api/v1/session', { memberId: kid.id, pin: '2468' })).json();
+  assert.equal(res.idleSeconds, 20);
+  assert.equal((await screen.get('/api/v1/session')).json().member.name, 'Robin');
+
+  // Each request keeps it open for another 20 s.
+  clock.ms += 15_000;
+  assert.equal((await screen.post(`/api/v1/tasks/${id}/complete`)).statusCode, 200);
+  clock.ms += 15_000;
+  assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).json().balances.points, 15);
+
+  // Left alone, it closes, and the screen is back to the family view.
+  clock.ms += 21_000;
+  const after = (await screen.get('/api/v1/session')).json();
+  assert.equal(after.member, null);
+  assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).statusCode, 403);
+
+  // Done closes it at once.
+  await screen.post('/api/v1/session', { memberId: kid.id, pin: '2468' });
+  assert.equal((await screen.delete('/api/v1/session')).statusCode, 204);
+  assert.equal((await screen.get('/api/v1/session')).json().member, null);
+
+  // On Robin's own tablet, the session is the usual long one.
+  assert.equal((await kid.device.get('/api/v1/session')).json().screen, null);
+});
+
+test('the admin sets the screen’s night hours; revoking the screen signs everyone out', async () => {
+  const { admin, kid, screen, kitchenId } = await family();
+  assert.equal((await kid.device.put('/api/v1/household/night', { nightStart: '21:00', nightEnd: '06:00' })).statusCode, 403);
+  assert.equal((await admin.put('/api/v1/household/night', { nightStart: '25:00', nightEnd: '06:00' })).statusCode, 400);
+  assert.equal((await admin.put('/api/v1/household/night', { nightStart: '21:00', nightEnd: '06:00' })).statusCode, 200);
+  assert.deepEqual((({ nightStart, nightEnd }) => [nightStart, nightEnd])((await screen.get('/api/v1/session')).json().screen), ['21:00', '06:00']);
+
+  await screen.post('/api/v1/session', { memberId: kid.id, pin: '2468' });
+  assert.equal((await admin.delete(`/api/v1/devices/${kitchenId}`)).statusCode, 204);
+  assert.equal((await screen.get('/api/v1/tasks')).statusCode, 401);
+  assert.equal((await screen.get('/api/v1/session')).json().device, null);
+});

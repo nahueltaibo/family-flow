@@ -1,5 +1,5 @@
 import { recordAudit } from '../audit.js';
-import { checkPin, endSession, publicMember, startSession } from '../auth.js';
+import { checkPin, endSession, isSharedScreen, publicMember, SCREEN_IDLE_S, startSession } from '../auth.js';
 import { PIN_PATTERN } from '../pin.js';
 
 const signInBody = {
@@ -20,6 +20,11 @@ export function isClaimable(db, householdId) {
     JOIN devices d ON d.id = dm.device_id
     WHERE m.household_id = ? AND m.role = 'admin' AND dm.status = 'approved' AND d.revoked_at IS NULL`).get(householdId).n === 0;
 }
+
+const nightOf = (db, householdId) => {
+  const h = db.prepare('SELECT night_start, night_end, timezone FROM households WHERE id = ?').get(householdId);
+  return { nightStart: h.night_start, nightEnd: h.night_end, timezone: h.timezone };
+};
 
 export default async function sessionRoutes(app) {
   const { db } = app;
@@ -45,8 +50,10 @@ export default async function sessionRoutes(app) {
     return {
       setupNeeded: false,
       household,
-      device: device ? { id: device.id, name: device.name } : null,
-      member: member ? publicMember(member) : null,
+      device: device ? { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status } : null,
+      member: member && !member.screen ? publicMember(member) : null,
+      screen: isSharedScreen(device) ? { idleSeconds: SCREEN_IDLE_S, ...nightOf(db, household.id) } : null,
+      ...(member?.role === 'admin' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
       members,
       claimable: isClaimable(db, household.id),
     };
@@ -57,16 +64,17 @@ export default async function sessionRoutes(app) {
     const { device } = request;
     const member = db.prepare('SELECT * FROM members WHERE id = ? AND household_id = ?').get(memberId, device.household_id);
     const link = member && db.prepare('SELECT status FROM device_members WHERE device_id = ? AND member_id = ?').get(device.id, member.id);
+    const shared = isSharedScreen(device);
     // The PIN is checked only on approved devices, so a stranger's device can't guess or lock anyone out.
-    if (link?.status !== 'approved') return reply.code(403).send({ error: 'This device isn’t approved for you yet.' });
+    if (!member || (!shared && link?.status !== 'approved')) return reply.code(403).send({ error: 'This device isn’t approved for you yet.' });
 
     const result = await checkPin(app, member, pin);
     if (!result.ok) {
       if (result.locked) recordAudit(app, device.household_id, { device, action: 'member.locked', target: { type: 'member', id: member.id, name: member.name } });
       return reply.code(result.status).send(result.body);
     }
-    startSession(app, request, reply, device.id, member.id);
-    return { member: publicMember(member) };
+    startSession(app, request, reply, device.id, member.id, { idleSeconds: shared ? SCREEN_IDLE_S : null });
+    return { member: publicMember(member), idleSeconds: shared ? SCREEN_IDLE_S : null };
   });
 
   app.delete('/api/v1/session', { config: { access: 'session.own' } }, async (request, reply) => {

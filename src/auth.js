@@ -9,6 +9,9 @@ const DEVICE_MAX_AGE_S = 2 * 365 * 24 * 3600;
 const SESSION_MAX_AGE_S = 30 * 24 * 3600;
 const TOUCH_EVERY_MS = 60_000;
 
+/** On a shared screen, a member's session ends after this long without a touch. */
+export const SCREEN_IDLE_S = 20;
+
 export const MAX_PIN_ATTEMPTS = 5;
 export const LOCK_MS = 60_000;
 
@@ -42,13 +45,19 @@ export function createDevice(app, request, reply, householdId, name) {
   return device;
 }
 
-export function startSession(app, request, reply, deviceId, memberId) {
+export function startSession(app, request, reply, deviceId, memberId, { idleSeconds = null } = {}) {
   const token = newToken();
-  const expires = new Date(app.now() + SESSION_MAX_AGE_S * 1000).toISOString();
-  app.db.prepare('INSERT INTO sessions (id, token_hash, device_id, member_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(randomUUID(), hashToken(token), deviceId, memberId, app.nowIso(), expires);
+  const life = idleSeconds ?? SESSION_MAX_AGE_S;
+  const expires = new Date(app.now() + life * 1000).toISOString();
+  app.db.prepare('INSERT INTO sessions (id, token_hash, device_id, member_id, created_at, expires_at, idle_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), hashToken(token), deviceId, memberId, app.nowIso(), expires, idleSeconds);
   setCookie(request, reply, SESSION_COOKIE, token, SESSION_MAX_AGE_S);
 }
+
+export const isSharedScreen = (device) => device?.shared_status === 'approved';
+
+/** Anyone at an approved shared screen, with no PIN: they see the family and can add to lists. */
+const screenIdentity = (device) => ({ id: `screen:${device.id}`, household_id: device.household_id, name: device.name, role: 'screen', screen: true });
 
 export function endSession(app, request, reply) {
   if (request.sessionId) app.db.prepare('DELETE FROM sessions WHERE id = ?').run(request.sessionId);
@@ -95,18 +104,28 @@ function resolveIdentity(app, request) {
     app.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(app.nowIso(), device.id);
   }
 
+  const shared = isSharedScreen(device);
   const sessionToken = cookies[SESSION_COOKIE];
-  if (!sessionToken) return;
   // The approval is re-checked on every call, so rejecting a device signs it out at once.
-  const row = app.db.prepare(`
-    SELECT s.id AS session_id, m.*
+  // On a shared screen the family approval covers everyone, and the PIN is the check.
+  const row = sessionToken && app.db.prepare(`
+    SELECT s.id AS session_id, s.idle_seconds, m.*
     FROM sessions s
-    JOIN members m ON m.id = s.member_id
-    JOIN device_members dm ON dm.device_id = s.device_id AND dm.member_id = s.member_id AND dm.status = 'approved'
-    WHERE s.token_hash = ? AND s.device_id = ? AND s.expires_at > ?`).get(hashToken(sessionToken), device.id, app.nowIso());
-  if (!row) return;
+    JOIN members m ON m.id = s.member_id AND m.household_id = ?
+    LEFT JOIN device_members dm ON dm.device_id = s.device_id AND dm.member_id = s.member_id AND dm.status = 'approved'
+    WHERE s.token_hash = ? AND s.device_id = ? AND s.expires_at > ? AND (dm.member_id IS NOT NULL OR ?)`)
+    .get(device.household_id, hashToken(sessionToken), device.id, app.nowIso(), shared ? 1 : 0);
+  if (!row) {
+    if (shared) request.member = screenIdentity(device);
+    return;
+  }
+  // Each request on a shared screen pushes the idle end out again.
+  if (row.idle_seconds) {
+    app.db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(new Date(app.now() + row.idle_seconds * 1000).toISOString(), row.session_id);
+  }
   request.sessionId = row.session_id;
-  request.member = row;
+  const { session_id: _s, idle_seconds: _i, ...member } = row;
+  request.member = member;
 }
 
 /** Resolves who is calling, and enforces each route's access level. */

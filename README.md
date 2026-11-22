@@ -110,6 +110,9 @@ flowchart TD
 | `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
 | `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
 | `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
+| `POST /api/v1/devices/request-shared` | open | Ask to be the family screen |
+| `POST /api/v1/devices/:id/shared` | admin | Approve or turn down a family screen |
+| `PUT /api/v1/household/night` | admin | The screen's night hours |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -208,6 +211,15 @@ flowchart TD
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
 - **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
+
+## The shared screen
+
+A shared screen, like the kitchen frame, is a device approved for the whole family rather than for one person. Any device can ask from the "Who are you?" screen; an admin approves it once.
+
+- **The family view needs no PIN:** the time, the weather and what to wear, today's and tomorrow's events, each person's progress, and the shopping list, where anyone can add.
+- **Your own view needs your PIN.** It shows your tasks to tick and your rewards. It closes after 20 seconds without a touch, or with Done. The server ends the session too, so nobody inherits it.
+- **Night mode:** between the night hours an admin sets (20:30 to 06:30 by default), the screen goes dark, dims, and shows tomorrow. By day it's light, whatever the device prefers.
+- **Offline:** when the server can't be reached, a banner says so and how old the view is; ticks can't be saved until it's back.
 
 ## Paying for Claude
 
