@@ -94,6 +94,11 @@ flowchart TD
 | `POST /api/v1/rewards/requests/:id/decision` | parent | Approve or say not now |
 | `POST /api/v1/rewards/ledger` | parent | Payout or correction |
 | `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
+| `GET /api/v1/events?from=&to=` | signed in | Every event and calendar-link event in up to 62 days |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/events` | read: signed in, change: parent | Family events; `DELETE ?date=` removes one day of a repeat |
+| `GET`, `POST`, `DELETE /api/v1/feeds`, `POST /api/v1/feeds/:id/refresh` | parent | Calendar links |
+| `GET /api/v1/weather` | signed in | Forecast, what to wear, alert |
+| `GET /api/v1/places?q=`, `PUT /api/v1/household/location` | admin | Find and set the town |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 Two things to know:
@@ -131,6 +136,15 @@ A task's reward is points, screen-time minutes or money. It goes into a ledger: 
 - **Spending:** kids ask for things from a parent-made catalog. The points are held until a parent approves or says not now.
 - **Payouts:** a parent marks screen time used or money paid, or corrects a balance with a note. Family Flow only records money; paying is up to you.
 - **This week:** per kid, on time, waiting, late and missed tasks, all-done days, and what was earned and used.
+
+## Calendar
+
+Family Flow holds the family's own events. Other calendars show up beside them, read-only.
+
+- **Events** belong to some members, or to everyone. They can be timed, all day or several days long.
+- **Repeats** are daily, weekly on chosen days, monthly or yearly, until a date. They keep their clock time across daylight saving, and one day of a repeat can be removed on its own.
+- **Calendar links** are ICS addresses, like a school calendar or a Google Calendar's "secret address in iCal format". They refresh every 15 minutes. A link must point to the public internet: the server refuses private, loopback and Tailscale addresses, also after a redirect, so a link can't reach machines at home.
+- **Weather** comes from [Open-Meteo](https://open-meteo.com), for the town an admin picks. It shows each day's forecast, what to wear today, and one alert when it matters. Only the town's coordinates leave the house.
 
 ## On phones and tablets
 
