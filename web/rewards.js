@@ -242,18 +242,19 @@ function takeStarsForm(ctx, kids, rules) {
     const { title, cost } = picked();
     const amount = Math.min(cost, kid.points);
     otherBox.hidden = choice !== 'other';
+    error.hidden = true;
     noteLabel.textContent = `Note for ${kid.member.name} (optional)`;
     preview.textContent = kid.points <= 0 ? `${kid.member.name} has no stars to take.`
       : `${kid.member.name} sees: “${me.name} took ${amount} ${amount === 1 ? 'star' : 'stars'}: ${midSentence(title || '…')}.” Stars never go below 0.`;
     submit.textContent = amount > 0 ? `Take ${amount} ${amount === 1 ? 'star' : 'stars'}` : 'Nothing to take';
     submit.disabled = kid.points <= 0;
   }
+  const error = errorLine();
   otherTitle.addEventListener('input', paint);
   otherCost.addEventListener('input', paint);
   paintFrom();
   paint();
 
-  const error = errorLine();
   return h('form', {
     class: 'subform take-form',
     onsubmit: async (event) => {

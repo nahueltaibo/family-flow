@@ -327,7 +327,7 @@ function taskForm(ctx, routine, { once = false } = {}) {
   const firstKid = members.find((m) => m.role === 'kid');
   const title = h('input', { required: true, maxLength: 60, value: routine?.title ?? '', placeholder: 'Make your bed' });
   const stars = h('input', { type: 'number', min: 0, step: 1, required: true, value: routine?.reward.amount ?? 5 });
-  const icon = iconPicker(routine?.icon ?? '🛏️');
+  const icon = iconPicker(routine?.icon ?? '⭐');
 
   const kindText = (name, hint) => () => h('span', {}, h('b', { class: 'block' }, name), h('span', { class: 'muted small' }, hint));
   const kind = toggles([['required', kindText('Required', 'Given to each chosen person')], ['optional', kindText('Optional', 'Goes on the job board')]],
