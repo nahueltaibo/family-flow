@@ -31,7 +31,15 @@ test('an admin adds a member and approves their new device', async ({ page, devi
   await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
   await expect(pairForm.getByRole('alert')).toHaveText('No device is showing that code. Check it, or ask for a new one.');
+  // Nobody ticked is refused too.
+  await pairForm.getByRole('checkbox', { name: 'Juno' }).uncheck();
   await pairForm.getByLabel('Code on the new device').fill(`${code.slice(0, 3)} ${code.slice(3)}`);
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  await expect(pairForm.getByRole('alert')).toHaveText('Pick who uses it, or make it the family screen.');
+  // While it waits, the tablet's own calls see no one.
+  expect((await tablet.request.get('/api/v1/members')).status()).toBe(401);
+  expect(await (await tablet.request.get('/api/v1/session')).json()).toMatchObject({ household: null, members: [] });
+  await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
   await expect(devicesPanel.locator('.device', { hasText: 'Juno tablet' })).toContainText('Can use it');
 
