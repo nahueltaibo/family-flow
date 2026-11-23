@@ -65,3 +65,4 @@ Every PR that changes what someone sees or does links a test report for the area
 - **Record who changed what** with `recordAudit`. Never log a PIN.
 - **The front end stays build-free:** plain ES modules, and `h()` from `web/dom.js` so names can't inject markup.
 - **Merging to main deploys to homelab-p1.** Work on a branch and open a PR.
+- **Worktrees live in `worktrees/`** at the repo root, which git ignores: `git worktree add worktrees/<branch> -b <branch> origin/main`. Remove the worktree and its branch once the PR merges.
