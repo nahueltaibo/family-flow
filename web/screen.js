@@ -1,8 +1,7 @@
 import { api, avatar, h } from './dom.js';
+import { comingUp, typeLabel, weekStrip } from './ahead.js';
 import { loadTasks, summarize } from './tasks.js';
 
-const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
-const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 function clockIn(tz, opts) {
   return new Date().toLocaleString(undefined, { timeZone: tz, ...opts });
@@ -33,87 +32,250 @@ export function applyScreenTheme(screen, theme = 'system') {
   root.classList.toggle('screen-night', night);
 }
 
+// What the screen remembers of the last right PIN, so it knows when to ask again.
+// The server keeps the real grant; this only spares a round trip.
+let lastPin = null;
+const PIN_GRACE_MS = 9_000;
+const LONG_PRESS_MS = 600;
+const isParent = (m) => m.role === 'admin' || m.role === 'parent';
+
 /**
- * The family view on a shared screen: no PIN, glanceable from across the room.
- * Tapping a person opens their PIN pad; `openPin(member)` takes it from there.
+ * A PIN pad over the family view. `submit(pin)` resolves to nothing when
+ * the PIN worked, or to an error to show; the pad stays until then or Cancel.
+ */
+function askPin(member, title, submit) {
+  return new Promise((resolve) => {
+    let digits = '';
+    let busy = false;
+    const dots = h('div', { class: 'dots', 'aria-label': 'PIN' });
+    // Never hidden, only emptied: the pad keeps its size under a finger.
+    const error = h('p', { class: 'error', role: 'alert' });
+    const paint = () => dots.replaceChildren(...[0, 1, 2, 3].map((i) => h('span', { class: i < digits.length ? 'dot on' : 'dot' })));
+    const close = (ok) => {
+      sheet.remove();
+      resolve(ok);
+    };
+    const press = async (key) => {
+      if (busy) return;
+      if (key === 'back') digits = digits.slice(0, -1);
+      else if (digits.length < 4) digits += key;
+      paint();
+      if (digits.length < 4) return;
+      busy = true;
+      const problem = await submit(digits);
+      if (!problem) return close(true);
+      error.textContent = problem;
+      digits = '';
+      paint();
+      busy = false;
+    };
+    const key = (label, value = label) => h('button', { class: 'key', type: 'button', 'aria-label': value === 'back' ? 'Delete' : label, onclick: () => press(value) }, label);
+    const sheet = h('div', {
+      class: 'sheet-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabIndex: -1,
+      onkeydown: (e) => {
+        if (/^\d$/.test(e.key)) press(e.key);
+        else if (e.key === 'Backspace') press('back');
+        else if (e.key === 'Escape') close(false);
+      },
+    }, h('section', { class: 'panel center pin-sheet' },
+      avatar(member, 'avatar-lg'),
+      h('h2', {}, title),
+      dots, error,
+      h('div', { class: 'keypad' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => key(d)), h('span', {}), key('0'), key('⌫', 'back')),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Cancel')));
+    paint();
+    document.body.append(sheet);
+    sheet.focus();
+  });
+}
+
+/** Does `action` on a task as `member`, asking their PIN unless they typed it a moment ago. */
+async function actAs(ctx, task, member, action, title) {
+  const send = (pin) => api(`/screen/tasks/${task.id}`, { method: 'POST', body: { memberId: member.id, action, ...(pin ? { pin } : {}) } });
+  let done = false;
+  if (lastPin && lastPin.memberId === member.id && lastPin.until > Date.now()) {
+    try {
+      await send();
+      done = true;
+    } catch (err) {
+      if (!err.data?.pinNeeded) return ctx.flash(err.message);
+    }
+  }
+  if (!done) {
+    let problem = null;
+    const ok = await askPin(member, title, async (pin) => {
+      try {
+        await send(pin);
+        return null;
+      } catch (err) {
+        if (err.status === 401) return err.data?.attemptsLeft ? `Wrong PIN. ${err.data.attemptsLeft} ${err.data.attemptsLeft === 1 ? 'try' : 'tries'} left.` : 'Wrong PIN.';
+        if (err.status === 429) return err.message;
+        // The PIN was right but the tick wasn't allowed; close the pad and say why.
+        problem = err.message;
+        return null;
+      }
+    });
+    if (!ok) return;
+    if (problem) {
+      lastPin = { memberId: member.id, until: Date.now() + PIN_GRACE_MS };
+      return ctx.flash(problem);
+    }
+  }
+  lastPin = { memberId: member.id, until: Date.now() + PIN_GRACE_MS };
+  await ctx.refresh();
+}
+
+/** Parent options for one task: pick what, then who, then their PIN. */
+function parentMenu(ctx, task, kid) {
+  const parents = ctx.state.members.filter(isParent);
+  const actions = [
+    task.review === 'pending' && ['approve', 'Approve'],
+    task.review === 'pending' && ['reject', 'Send back'],
+    task.state === 'open' && ['complete', `Mark done for ${kid.name}`],
+  ].filter(Boolean);
+  const close = () => sheet.remove();
+  const choose = (action, label) => {
+    const go = (parent) => {
+      close();
+      actAs(ctx, task, parent, action, `${parent.name}, your PIN to ${label.toLowerCase()}`);
+    };
+    if (parents.length === 1) return go(parents[0]);
+    body.replaceChildren(h('p', {}, 'Who’s this?'), h('div', { class: 'row wrap' }, parents.map((p) => h('button', { class: 'btn who', type: 'button', onclick: () => go(p) }, avatar(p), p.name))));
+  };
+  const body = h('div', { class: 'stack' },
+    actions.length ? actions.map(([action, label]) => h('button', { class: 'btn', type: 'button', onclick: () => choose(action, label) }, label))
+      : h('p', { class: 'muted' }, 'Nothing to do here from the screen. Change tasks on your own device.'));
+  const sheet = h('div', {
+    class: 'sheet-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Parent options', tabIndex: -1,
+    onclick: (e) => { if (e.target === sheet) close(); },
+    onkeydown: (e) => { if (e.key === 'Escape') close(); },
+  }, h('section', { class: 'panel parent-sheet' },
+    h('h2', {}, `${task.icon ?? ''} ${task.title}`.trim()),
+    h('p', { class: 'muted small' }, `${kid.name} · parents only`),
+    body,
+    h('button', { class: 'btn btn-ghost', type: 'button', onclick: close }, 'Cancel')));
+  document.body.append(sheet);
+  sheet.focus();
+}
+
+/** A tap ticks; holding it opens the parent options instead. */
+function pressable(onTap, onHold, props, ...children) {
+  let timer = null;
+  let held = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  return h('button', {
+    ...props,
+    type: 'button',
+    onpointerdown: () => { held = false; timer = setTimeout(() => { held = true; onHold(); }, LONG_PRESS_MS); },
+    onpointerup: cancel, onpointerleave: cancel, onpointercancel: cancel,
+    oncontextmenu: (e) => { e.preventDefault(); cancel(); if (!held) { held = true; onHold(); } },
+    onclick: () => { if (held) { held = false; return; } onTap(); },
+  }, ...children);
+}
+
+// Which people's finished tasks are unfolded.
+const openDone = new Set();
+
+/**
+ * The family view on a shared screen, glanceable from across the room.
+ * Anyone ticks their own task with their PIN, a parent holds a task for
+ * more, and a tap on a face opens that person's own view.
  */
 export async function familyView(ctx, openPin) {
   const tz = ctx.state.household.timezone;
   const tasks = await loadTasks();
   const today = tasks.today;
   const night = isNight(ctx.state.screen);
-  const [{ occurrences }, weather, { lists }] = await Promise.all([
-    api(`/events?from=${today}&to=${addDays(today, 1)}`),
-    api('/weather'),
+  // The ahead.js pieces read these; nobody is signed in here.
+  const view = { ...ctx, tasks, state: { ...ctx.state, member: { id: null } } };
+  const [{ lists }, { days }, coming, week] = await Promise.all([
     api('/lists'),
+    api(`/days?from=${today}&to=${today}`).catch(() => ({ days: [] })),
+    comingUp(view, { limit: 4 }),
+    weekStrip(view),
   ]);
   const shopping = lists.find((l) => l.kind === 'shopping') ?? lists[0];
   const list = shopping ? await api(`/lists/${shopping.id}`) : null;
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
-  const eventsOn = (date) => occurrences.filter((o) => o.startDate <= date && o.endDate >= date);
-  const who = (o) => (o.source === 'feed' ? o.feedName : o.memberIds.length ? o.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ') : 'Everyone');
-  const eventRow = (o) => h('div', { class: 'screen-event' },
-    h('span', { class: 'screen-event-time' }, o.allDay ? 'All day' : time(o.start)),
-    h('div', {}, h('b', {}, o.title), h('span', { class: 'muted small block' }, [who(o), o.location].filter(Boolean).join(' · '))));
+  const type = days[0] && typeLabel(days[0]);
 
-  const wx = weather.days?.[today];
+  const flash = h('p', { class: 'error kitchen-flash', role: 'alert', hidden: true });
+  view.flash = (message) => { flash.textContent = message; flash.hidden = false; };
+
+  const head = h('header', { class: 'kitchen-head' },
+    h('div', { class: 'kitchen-clock' },
+      h('span', { class: 'screen-time', 'data-tz': tz }, clockIn(tz, { hour: 'numeric', minute: '2-digit' })),
+      h('span', { class: 'screen-date' }, clockIn(tz, { weekday: 'long', month: 'long', day: 'numeric' }),
+        type && h('span', { class: `ahead-type${type.off ? ' off' : ''}` }, type.text))),
+    h('div', { class: 'grow kitchen-soon' }, coming),
+    h('span', { class: 'live-dot', role: 'status' }, 'Live'));
+
+  const taskRow = (t, m) => {
+    const label = h('span', { class: 'grow' }, `${t.icon ?? ''} ${t.title}`.trim());
+    const meta = t.state === 'done' ? (t.review === 'pending' ? 'waiting for OK' : '✓')
+      : t.state === 'upcoming' ? `from ${time(t.showAt)}` : t.state === 'missed' ? 'missed' : `by ${time(t.dueAt)}`;
+    return pressable(
+      () => {
+        if (t.state === 'open') actAs(view, t, m, 'complete', `${m.name}, your PIN to tick it`);
+        else if (t.state === 'done') view.flash(`“${t.title}” is done. Hold it for parent options.`);
+      },
+      () => parentMenu(view, t, m),
+      { class: `kitchen-task ${t.state}${t.review === 'pending' ? ' pending' : ''}`, 'aria-label': `${t.title}, ${meta}. Hold for parent options.` },
+      label, h('span', { class: 'small kitchen-when' }, meta), t.state === 'open' && h('span', { class: 'tick', 'aria-hidden': 'true' }));
+  };
+
+  // Kids first: they're the ones ticking.
+  const people = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
+    .map((m) => ({ m, theirs: tasks.tasks.filter((t) => t.memberId === m.id) }))
+    .filter(({ m, theirs }) => theirs.length || m.role === 'kid')
+    .map(({ m, theirs }) => {
+      const s = summarize(theirs);
+      const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
+      const rest = theirs.filter((t) => !done.includes(t));
+      const open = openDone.has(m.id);
+      return h('section', { class: 'kitchen-person', style: `--who:${m.color}` },
+        h('button', { class: 'kitchen-who', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open your own page with your PIN` },
+          avatar(m, 'avatar-lg'),
+          h('span', { class: 'grow' }, h('b', { class: 'block' }, m.name), h('span', { class: 'muted small' }, s.total ? `${s.done} of ${s.total} done` : 'No tasks today')),
+          h('span', { 'aria-hidden': 'true' }, '›')),
+        s.total > 0 && h('span', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((s.done / s.total) * 100)}%;background:${m.color}` })),
+        done.length > 0 && h('button', {
+          class: 'fold good', type: 'button', 'aria-expanded': String(open),
+          onclick: () => { if (open) openDone.delete(m.id); else openDone.add(m.id); ctx.rerender(); },
+        }, `✓ ${done.length} done · ${open ? 'hide' : 'show'}`),
+        [...(open ? done : []), ...rest].map((t) => taskRow(t, m)),
+        !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'));
+    });
+
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const item = h('input', { maxLength: 120, autocomplete: 'off', placeholder: 'Add to the list', 'aria-label': `Add to ${shopping?.name ?? 'the list'}`, 'data-focus-key': 'screen-add' });
+  const shop = list && h('section', { class: 'screen-card kitchen-shop' },
+    h('b', {}, `🛒 ${shopping.name} · ${list.items.filter((i) => !i.done).length}`),
+    h('ul', { class: 'screen-list' }, list.items.filter((i) => !i.done).slice(0, 10).map((i) => h('li', {}, [i.quantity, i.name].filter(Boolean).join(' ')))),
+    // Anyone at the screen can add to the list, no PIN needed.
+    h('form', {
+      class: 'row add-item',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (!item.value.trim()) return;
+        try {
+          await api(`/lists/${shopping.id}/items`, { method: 'POST', body: { text: item.value } });
+          item.value = '';
+          await ctx.refresh();
+        } catch (err) {
+          error.textContent = err.message;
+          error.hidden = false;
+        }
+      },
+    }, item, h('button', { class: 'btn btn-primary', type: 'submit' }, '+ Add')),
+    error);
 
-  const detail = h('aside', { class: 'screen-detail' },
-    h('div', { class: 'screen-clock' },
-      h('span', { class: 'screen-time', 'data-tz': tz }, clockIn(tz, { hour: 'numeric', minute: '2-digit' })),
-      h('span', { class: 'screen-date' }, clockIn(tz, { weekday: 'long', month: 'long', day: 'numeric' }))),
-    wx && h('div', { class: 'screen-card' },
-      h('div', { class: 'row' }, h('span', { class: 'weather-icon', 'aria-hidden': 'true' }, WEATHER_ICON[wx.kind]), h('b', { class: 'big' }, `${wx.hi}° / ${wx.lo}°`)),
-      h('span', { class: 'muted small' }, wx.text),
-      weather.wear && h('div', {}, h('b', {}, weather.wear.title), h('span', { class: 'muted small block' }, weather.wear.detail))),
-    weather.alert && h('p', { class: 'alert' }, h('b', {}, weather.alert.title), ` · ${weather.alert.detail}`),
-    list && h('div', { class: 'screen-card grow-card' },
-      h('b', {}, `${shopping.name} · ${list.items.filter((i) => !i.done).length}`),
-      h('ul', { class: 'screen-list' }, list.items.filter((i) => !i.done).slice(0, 8).map((i) => h('li', {}, [i.quantity, i.name].filter(Boolean).join(' ')))),
-      // Anyone at the screen can add to the list, no PIN needed.
-      h('form', {
-        class: 'row add-item',
-        onsubmit: async (e) => {
-          e.preventDefault();
-          if (!item.value.trim()) return;
-          try {
-            await api(`/lists/${shopping.id}/items`, { method: 'POST', body: { text: item.value } });
-            item.value = '';
-            await ctx.refresh();
-          } catch (err) {
-            error.textContent = err.message;
-            error.hidden = false;
-          }
-        },
-      }, item, h('button', { class: 'btn btn-primary', type: 'submit', 'aria-label': 'Add' }, '+')),
-      error));
-
-  const people = ctx.state.members.map((m) => {
-    const theirs = tasks.tasks.filter((t) => t.memberId === m.id);
-    const s = summarize(theirs);
-    const next = theirs.find((t) => t.state === 'open');
-    return h('button', { class: 'screen-person', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open with your PIN` },
-      avatar(m, 'avatar-lg'),
-      h('b', {}, m.name),
-      s.total ? h('span', { class: 'small' }, `${s.done} of ${s.total} done`) : h('span', { class: 'muted small' }, 'No tasks today'),
-      s.total > 0 && h('span', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((s.done / s.total) * 100)}%;background:${m.color}` })),
-      next && h('span', { class: 'muted small screen-next' }, `${next.icon ?? ''} ${next.title}`.trim()));
-  });
-
-  const main = h('main', { class: 'screen-main' },
-    night && h('p', { class: 'screen-night-note' }, 'Good night. Here’s tomorrow.'),
-    h('section', {},
-      h('h2', {}, night ? 'Tomorrow' : 'Today'),
-      (night ? eventsOn(addDays(today, 1)) : eventsOn(today)).map(eventRow),
-      !(night ? eventsOn(addDays(today, 1)) : eventsOn(today)).length && h('p', { class: 'muted' }, 'Nothing planned.')),
-    !night && eventsOn(addDays(today, 1)).length > 0 && h('section', {},
-      h('h3', {}, 'Tomorrow'),
-      eventsOn(addDays(today, 1)).slice(0, 4).map(eventRow)),
-    h('section', { class: 'screen-people', 'aria-label': 'Family' }, people));
-
-  return h('div', { class: 'screen' }, detail, main);
+  return h('div', { class: 'kitchen' },
+    head,
+    night && h('p', { class: 'screen-night-note' }, 'Good night. Here’s what’s coming.'),
+    flash,
+    h('div', { class: 'kitchen-top' }, h('div', { class: 'kitchen-people' }, people), shop),
+    week);
 }
 
 /**
