@@ -43,3 +43,11 @@ test('no weight heavier than the fonts we load', () => {
   assert.doesNotMatch(css, /font-weight:\s*(700|800|900|bold)/);
   assert.doesNotMatch(css, /font:\s*(700|800|900|bold)\s/);
 });
+
+test('a kid’s menu items clear the kid tap size, and the current one is more than colour', () => {
+  assert.match(block('.kid-item {'), /min-height: 60px/);
+  assert.match(block('.kid-rail .kid-item {'), /min-height: 72px/);
+  assert.ok(block('.kid-tabs .kid-item[aria-current="page"] .kid-emoji {').includes('background: var(--accent-soft)'));
+  assert.ok(block('.kid-rail .kid-item[aria-current="page"] {').includes('background: var(--accent-soft)'));
+  assert.ok(block('.kid-shell {').includes('grid-template-columns: var(--kid-rail)'));
+});

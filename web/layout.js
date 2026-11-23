@@ -67,7 +67,7 @@ export function icon(name) {
   return svg;
 }
 
-/** The sections a parent moves between on a laptop or wider. Kids keep one page. */
+/** The sections a parent moves between on a laptop or wider. Kids have KID_SECTIONS. */
 export function sectionsFor(role) {
   return [
     ['today', 'Today'],
@@ -80,6 +80,43 @@ export function sectionsFor(role) {
     ['claude', 'Claude and email'],
     ['activity', 'Activity'],
   ].filter(Boolean).map(([key, label]) => ({ key, label }));
+}
+
+/** What a kid can open, in menu order. Notifications sit on the header's bell under 1024 px. */
+export const KID_SECTIONS = [
+  { key: 'today', label: 'Today', emoji: '🏠' },
+  { key: 'jobs', label: 'Job board', emoji: '🧰' },
+  { key: 'rewards', label: 'Rewards', emoji: '⭐' },
+  { key: 'calendar', label: 'Calendar', emoji: '📅' },
+  { key: 'lists', label: 'Lists', emoji: '🛒' },
+  { key: 'notifications', label: 'Notifications', emoji: '🔔' },
+];
+
+function kidItem(s, current, onPick, badges) {
+  const count = badges[s.key];
+  return h('button', {
+    class: 'kid-item', type: 'button', 'aria-current': s.key === current ? 'page' : false,
+    'aria-label': count ? `${s.label}, ${count}` : s.label, onclick: () => onPick(s.key),
+  }, h('span', { class: 'kid-emoji', 'aria-hidden': 'true' }, s.emoji), h('span', { class: 'kid-label' }, s.label),
+  count ? h('span', { class: 'kid-badge', 'aria-hidden': 'true' }, String(count)) : null);
+}
+
+/** A kid's menu under 1024 px: five tabs at the bottom. */
+export function kidTabBar({ current, onPick, badges = {} }) {
+  return h('nav', { class: 'kid-tabs', 'aria-label': 'Sections' },
+    KID_SECTIONS.filter((s) => s.key !== 'notifications').map((s) => kidItem(s, current, onPick, badges)));
+}
+
+/** A kid's menu from 1024 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
+export function kidRail({ me, current, onPick, onDone, badges = {} }) {
+  const [top, bottom] = [KID_SECTIONS.slice(0, 5), KID_SECTIONS.slice(5)];
+  return h('nav', { class: 'kid-rail', 'aria-label': 'Sections' },
+    h('div', { class: 'kid-me' }, me),
+    top.map((s) => kidItem(s, current, onPick, badges)),
+    h('div', { class: 'kid-rail-end' },
+      bottom.map((s) => kidItem(s, current, onPick, badges)),
+      h('button', { class: 'kid-item', type: 'button', 'aria-label': 'Done, sign out', onclick: onDone },
+        h('span', { class: 'kid-emoji', 'aria-hidden': 'true' }, '👋'), h('span', { class: 'kid-label' }, 'Done'))));
 }
 
 export function sideNav({ role, current, household, onPick, badges = {}, collapsed = false, onToggle }) {

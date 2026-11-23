@@ -60,10 +60,10 @@ export function jobCard(job, tz, onTake) {
 }
 
 /** A kid's whole board: open jobs, what they hold, and what others took. */
-export async function jobBoardPage(ctx) {
+export async function jobBoardPage(ctx, loaded) {
   const me = ctx.state.member;
   const tz = ctx.state.household.timezone;
-  const board = await loadBoard(me.id);
+  const board = loaded ?? await loadBoard(me.id);
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const name = (id) => ctx.state.members.find((m) => m.id === id);
 
@@ -112,10 +112,10 @@ export async function jobBoardPage(ctx) {
 }
 
 /** The way in from a kid's Today: what's open, or the job they hold. */
-export async function jobsEntry(ctx) {
+export async function jobsEntry(ctx, loaded) {
   const me = ctx.state.member;
   // Always shown, so a kid knows where jobs appear even on a day with none.
-  const board = await loadBoard(me.id).catch(() => ({ jobs: [] }));
+  const board = loaded ?? await loadBoard(me.id).catch(() => ({ jobs: [] }));
   const mine = board.jobs.find((j) => j.status === 'mine');
   const open = board.jobs.filter((j) => j.status === 'open').length;
   const line = mine ? `You’re on “${mine.title}” for ${starsText(mine.reward.amount)}`
