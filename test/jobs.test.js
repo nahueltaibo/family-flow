@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addMemberWithDevice, client, fakeClock, setUpFamily, testApp } from './helpers.js';
+import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const milo = { name: 'Milo', role: 'kid', color: '#7fd1ae', pin: '2468' };
 const ivy = { name: 'Ivy', role: 'kid', color: '#d7a6f5', pin: '1357' };
@@ -169,10 +169,7 @@ test('a job is only for the kids picked, on its days or its one date', async () 
 test('the family screen takes a job with the kid’s PIN', async () => {
   const { app, admin, milo: m } = await family();
   const car = await addJob(admin);
-  const screen = client(app);
-  await screen.post('/api/v1/devices/request-shared', { deviceName: 'Kitchen' });
-  const kitchen = (await admin.get('/api/v1/devices')).json().devices.find((x) => x.name === 'Kitchen');
-  await admin.post(`/api/v1/devices/${kitchen.id}/shared`, { decision: 'approve' });
+  const { device: screen } = await joinDevice(app, admin, 'Kitchen', { shared: true });
 
   assert.equal((await board(screen, m.id)).jobs[0].status, 'open');
   assert.equal((await screen.post(`/api/v1/screen/jobs/${car.id}`, { memberId: m.id })).statusCode, 401);

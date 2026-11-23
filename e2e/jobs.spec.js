@@ -86,11 +86,7 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
   const bea = await ensureMember(admin, { name: 'Bea', pin: '5173' });
   await addJob(admin, [bea], 'Water the plants', { stars: 10 });
 
-  const screen = await devices.blank();
-  await call(screen.request, 'POST', '/devices/request-shared', { deviceName: 'Hall screen' });
-  const { device } = await call(screen.request, 'GET', '/session');
-  await call(page.request, 'POST', `/devices/${device.id}/shared`, { decision: 'approve' });
-  await screen.goto('/');
+  const screen = await devices.screen('Hall screen');
 
   const card = screen.locator('.kitchen-person', { hasText: 'Bea' });
   await card.getByRole('button', { name: /Job board/ }).click();
@@ -121,11 +117,7 @@ test('a kid’s own view on the family screen shows their job board', async ({ p
   const otto = await ensureMember(admin, { name: 'Otto', pin: '4917' });
   await addJob(admin, [otto], 'Feed the cat', { stars: 15 });
 
-  const screen = await devices.blank();
-  await call(screen.request, 'POST', '/devices/request-shared', { deviceName: 'Porch screen' });
-  const { device } = await call(screen.request, 'GET', '/session');
-  await call(page.request, 'POST', `/devices/${device.id}/shared`, { decision: 'approve' });
-  await screen.goto('/');
+  const screen = await devices.screen('Porch screen');
 
   await screen.getByRole('button', { name: 'Otto: open your own page with your PIN' }).click();
   await enterPin(screen, '4917');

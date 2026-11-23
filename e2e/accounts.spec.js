@@ -12,19 +12,38 @@ test('an admin adds a member and approves their new device', async ({ page, devi
   const family = page.locator('section', { has: page.getByRole('heading', { name: 'Family', exact: true }) });
   await expect(family.locator('.item', { hasText: 'Juno' })).toContainText('Kid');
 
-  // A second device is its own browser, with no cookies.
+  // A second device is its own browser, with no cookies. It sees no names, only a code to show.
   const tablet = await devices.blank();
   await tablet.goto('/');
-  await tablet.getByRole('button', { name: /Juno/ }).click();
+  await expect(tablet.getByRole('heading', { name: 'Welcome to Family Flow' })).toBeVisible();
+  await expect(tablet.getByText('Juno')).toHaveCount(0);
   await tablet.getByLabel('Name for this device').fill('Juno tablet');
-  await tablet.getByRole('button', { name: 'Ask for access' }).click();
-  await expect(tablet.getByRole('button', { name: /Juno/ })).toContainText('Waiting for an admin');
+  await tablet.getByRole('button', { name: 'Ask to join' }).click();
+  await expect(tablet.getByRole('heading', { name: 'Show this code to an admin' })).toBeVisible();
+  const code = (await tablet.locator('.join-code').textContent()).replace(/\s/g, '');
+  expect(code).toMatch(/^\d{6}$/);
 
-  const waiting = page.locator('section', { has: page.getByRole('heading', { name: 'Waiting for you' }) });
-  await waiting.locator('.item', { hasText: 'Juno on “Juno tablet”' }).getByRole('button', { name: 'Approve' }).click();
-  await expect(waiting).toHaveCount(0);
+  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
+  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
+  const pairForm = devicesPanel.locator('form.subform');
+  // A wrong code is refused, and nothing is approved.
+  await pairForm.getByLabel('Code on the new device').fill(code === '000000' ? '111 111' : '000 000');
+  await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  await expect(pairForm.getByRole('alert')).toHaveText('No device is showing that code. Check it, or ask for a new one.');
+  // Nobody ticked is refused too.
+  await pairForm.getByRole('checkbox', { name: 'Juno' }).uncheck();
+  await pairForm.getByLabel('Code on the new device').fill(`${code.slice(0, 3)} ${code.slice(3)}`);
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  await expect(pairForm.getByRole('alert')).toHaveText('Pick who uses it, or make it the family screen.');
+  // While it waits, the tablet's own calls see no one.
+  expect((await tablet.request.get('/api/v1/members')).status()).toBe(401);
+  expect(await (await tablet.request.get('/api/v1/session')).json()).toMatchObject({ household: null, members: [] });
+  await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  await expect(devicesPanel.locator('.device', { hasText: 'Juno tablet' })).toContainText('Can use it');
 
-  // The tablet hears about the approval live.
+  // The tablet notices the approval by itself and shows Juno.
   await expect(tablet.getByRole('button', { name: /Juno/ })).toContainText('Enter PIN');
   await tablet.getByRole('button', { name: /Juno/ }).click();
   await enterPin(tablet, '3141');

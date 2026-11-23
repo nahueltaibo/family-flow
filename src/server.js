@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { startOutsideRefresher } from './calendar.js';
 import { backupDaily } from './backup.js';
+import { rateLimiter } from './ratelimit.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
 import { startMailAgent } from './mail/agent.js';
@@ -21,6 +22,8 @@ const vapid = loadVapidKeys(process.env, config.dataDir);
 const app = buildApp({
   db,
   logger: true,
+  trustProxy: config.trustedProxies,
+  limiter: rateLimiter({ factor: config.rateLimitFactor }),
   push: webPushSender(vapid, `mailto:${config.mail?.address ?? 'family-flow@localhost'}`),
   vapidPublicKey: vapid.publicKey,
   secretKey: loadSecretKey(process.env, config.dataDir),
@@ -37,6 +40,7 @@ const runBackup = () => {
     app.log.error(err, 'database backup failed');
   }
 };
+if (!config.trustedProxies) app.log.info('no trusted proxies: X-Forwarded-* headers are ignored');
 runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
 const stopScheduler = startScheduler(app);

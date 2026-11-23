@@ -55,7 +55,7 @@ function setupNeeded(db) {
 export default async function setupRoutes(app) {
   app.get('/api/v1/setup', { config: { access: 'public' } }, async () => ({ needed: setupNeeded(app.db) }));
 
-  app.post('/api/v1/setup', { config: { access: 'public' }, schema: { body: setupBody } }, async (request, reply) => {
+  app.post('/api/v1/setup', { config: { access: 'public', rateLimit: 'setup' }, schema: { body: setupBody } }, async (request, reply) => {
     const { household, admin } = request.body;
     const name = household.name.trim();
     const adminName = admin.name.trim();

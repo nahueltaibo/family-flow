@@ -1,4 +1,5 @@
-const HEARTBEAT_MS = 25_000;
+// Well under Cloudflare's 100 s timeout, so the tunnel never drops an idle stream.
+export const HEARTBEAT_MS = 25_000;
 
 /** Server-sent events: one stream per open page, limited to the device's own household. */
 export default async function streamRoutes(app) {

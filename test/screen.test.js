@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addMemberWithDevice, client, fakeClock, setUpFamily, testApp } from './helpers.js';
+import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
 
@@ -10,13 +10,8 @@ async function family() {
   const { app } = testApp({ now: clock.now });
   const { admin } = await setUpFamily(app);
   const kid = await addMemberWithDevice(app, admin, robin);
-  const screen = client(app);
-  assert.equal((await screen.post('/api/v1/devices/request-shared', { deviceName: 'Kitchen' })).statusCode, 202);
-  const { devices } = (await admin.get('/api/v1/devices')).json();
-  const kitchen = devices.find((d) => d.name === 'Kitchen');
-  assert.equal(kitchen.shared, 'pending');
-  assert.equal((await admin.post(`/api/v1/devices/${kitchen.id}/shared`, { decision: 'approve' })).statusCode, 200);
-  return { app, clock, admin, kid, screen, kitchenId: kitchen.id };
+  const { device: screen, deviceId } = await joinDevice(app, admin, 'Kitchen', { shared: true });
+  return { app, clock, admin, kid, screen, kitchenId: deviceId };
 }
 
 const task = (memberId) => ({
@@ -38,8 +33,8 @@ test('a shared screen needs an admin, then shows the family with no PIN', async 
   const { lists } = (await screen.get('/api/v1/lists')).json();
   assert.equal((await screen.post(`/api/v1/lists/${lists[0].id}/items`, { text: 'milk' })).statusCode, 201);
   await admin.post('/api/v1/lists', { name: 'Trip' });
-  const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'screen.approved');
-  assert.equal(logged.target.name, 'Kitchen');
+  const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'device.paired');
+  assert.deepEqual([logged.target.name, logged.detail.for], ['Kitchen', 'the family screen']);
 
   // Nothing personal or managing without a PIN.
   const kidId = (await screen.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin').id;
@@ -58,9 +53,10 @@ test('a shared screen needs an admin, then shows the family with no PIN', async 
 
 test('a waiting or turned-down screen sees nothing', async () => {
   const { app } = testApp();
-  const { admin } = await setUpFamily(app);
-  const screen = client(app);
-  await screen.post('/api/v1/devices/request-shared', { deviceName: 'Hall' });
+  const { admin, adminId } = await setUpFamily(app);
+  // Approved for the admin first; it then asks to be the screen instead.
+  const { device: screen } = await joinDevice(app, admin, 'Hall', { memberIds: [adminId] });
+  assert.equal((await screen.post('/api/v1/devices/request-shared', { deviceName: 'Hall' })).statusCode, 202);
   assert.equal((await screen.get('/api/v1/session')).json().device.sharedStatus, 'pending');
   assert.equal((await screen.get('/api/v1/tasks')).statusCode, 401);
   const { devices } = (await admin.get('/api/v1/devices')).json();

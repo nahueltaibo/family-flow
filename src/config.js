@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parseTrustedProxies } from './net.js';
 
 export function loadConfig(env = process.env) {
   const backupHour = Number(env.FF_BACKUP_HOUR || 2);
@@ -14,6 +15,8 @@ export function loadConfig(env = process.env) {
     backupDir: path.join(dataDir, 'backups'),
     backupKeep: Number(env.FF_BACKUP_KEEP ?? 7),
     backupHour,
+    trustedProxies: parseTrustedProxies(env.FF_TRUSTED_PROXIES),
+    rateLimitFactor: Number(env.FF_RATE_LIMIT_FACTOR ?? 1),
     // The mail agent stays off until a mailbox and its password are set.
     mail: env.FF_MAIL_USER && env.FF_MAIL_PASSWORD ? {
       address: env.FF_MAIL_ADDRESS || env.FF_MAIL_USER,

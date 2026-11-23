@@ -85,6 +85,7 @@ let focus = null;
 async function render() {
   focus?.stop();
   focus = null;
+  clearTimeout(joinTimer);
   applyScreenTheme(state.screen, state.device?.theme);
   document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
   if (!state.member || state.screen) document.body.classList.remove('shell');
@@ -92,7 +93,7 @@ async function render() {
   if (state.setupNeeded) return show(setupView());
   if (state.screen && state.member) return show(...await focusView());
   if (state.member) return show(...await homeView());
-  if (!state.household) return show(h('p', { class: 'muted' }, 'This device needs an invite link to join a family.'));
+  if (!state.household) return show(joinView());
   const member = state.members.find((m) => m.id === screen.memberId);
   if (state.screen) {
     if (member && screen.name === 'pin') return show(pinView(member));
@@ -201,6 +202,47 @@ function sharedOffer() {
     h('p', { class: 'muted small' }, 'For a screen everyone shares, like a kitchen frame. Anyone there sees the family’s day; each person opens their own view with their PIN. An admin approves it once.'),
     field('Name for this screen', name), error,
     h('button', { class: 'btn btn-primary', type: 'submit' }, 'Ask an admin')));
+}
+
+// A waiting device has no stream, so it checks every few seconds whether an admin typed its code in.
+const JOIN_POLL_MS = 3000;
+let joinTimer = null;
+
+/** A device no admin has approved: it asks to join, then shows a code for an admin to type in. */
+function joinView() {
+  const { join } = state;
+  const expired = join && Date.parse(join.expiresAt) <= Date.now();
+  if (join && !expired) {
+    joinTimer = setTimeout(() => refresh().catch(() => { joinTimer = setTimeout(() => render(), JOIN_POLL_MS); }), JOIN_POLL_MS);
+    return h('section', { class: 'panel center join' },
+      h('h2', {}, 'Show this code to an admin'),
+      h('p', { class: 'join-code', 'aria-label': `Code ${join.code.split('').join(' ')}` }, `${join.code.slice(0, 3)} ${join.code.slice(3)}`),
+      h('p', { class: 'muted' }, `On their own device, an admin opens Devices, picks Add a device and types it in. Then you sign in here with your PIN.`),
+      h('p', { class: 'muted small' }, `“${join.name}” · the code works until ${new Date(join.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`));
+  }
+  const deviceName = h('input', { required: true, maxLength: 40, value: guessDeviceName() });
+  const error = errorLine();
+  const button = h('button', { class: 'btn btn-primary', type: 'submit' }, expired ? 'Get a new code' : 'Ask to join');
+  return h('form', {
+    class: 'panel',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      button.disabled = true;
+      try {
+        await api('/devices/join', { method: 'POST', body: { deviceName: deviceName.value } });
+        await refresh();
+      } catch (err) {
+        fail(error, err);
+        button.disabled = false;
+      }
+    },
+  },
+  h('h2', {}, 'Welcome to Family Flow'),
+  h('p', { class: 'muted' }, expired
+    ? 'That code ran out. Ask for a new one.'
+    : 'This device isn’t set up yet. Ask to join, and an admin approves it with the code it shows.'),
+  field('Name for this device', deviceName), error, button);
 }
 
 function pickerView() {
@@ -683,8 +725,47 @@ function devicesPanel(devices) {
   };
   return h('section', { class: 'panel' },
     h('h2', {}, 'Devices'),
+    screen.form === 'pair' ? pairForm() : h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openForm('pair') }, 'Add a device'),
     devices.map(card),
     devices.some((d) => d.shared === 'approved') && nightForm());
+}
+
+/** Approves a new device by the code it shows, for chosen people or as the family screen. */
+function pairForm() {
+  const code = h('input', { required: true, inputMode: 'numeric', autocomplete: 'off', pattern: '\\d{3} ?\\d{3}', maxLength: 7, placeholder: '123 456' });
+  const shared = h('input', { type: 'checkbox' });
+  const people = state.members.map((m) => ({ m, box: h('input', { type: 'checkbox' }) }));
+  const sync = () => people.forEach(({ box }) => { box.disabled = shared.checked; });
+  shared.addEventListener('change', sync);
+  const error = errorLine();
+  const close = () => { screen = { name: 'picker' }; return refresh(); };
+  const check = (box, ...label) => h('label', { class: 'check' }, box, ...label);
+  return h('form', {
+    class: 'subform',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const body = { code: code.value.replace(/\s/g, '') };
+      if (shared.checked) body.shared = true;
+      else body.memberIds = people.filter(({ box }) => box.checked).map(({ m }) => m.id);
+      try {
+        await api('/devices/pair', { method: 'POST', body });
+        await close();
+      } catch (err) {
+        fail(error, err);
+      }
+    },
+  },
+  h('b', {}, 'Add a device'),
+  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. Type the code it shows here.'),
+  field('Code on the new device', code),
+  h('fieldset', { class: 'field' }, h('legend', {}, 'Who uses it'), h('div', { class: 'checks' },
+    people.map(({ m, box }) => check(box, avatar(m), m.name)),
+    check(shared, 'The family screen: anyone there sees the family’s day'))),
+  error,
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Approve'),
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
 }
 
 function renameForm(device) {
@@ -751,6 +832,7 @@ function describe(entry) {
     case 'member.locked': return `${target} was locked for a minute after 5 wrong PINs on “${actor}”`;
     case 'device.requested': return `“${actor}” asked for access for ${target}`;
     case 'device.claimed': return `${target} set up “${actor}” as the first admin device`;
+    case 'device.paired': return `${actor} approved “${target}” with its code, for ${entry.detail?.for}`;
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
