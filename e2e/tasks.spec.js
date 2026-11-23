@@ -36,6 +36,7 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await done.click();
   const card = await doneCard(kid, 'Feed the fish');
   await expect(card).toContainText('Done on time');
+  await expect(card.locator('.state-icon.state-done')).toBeVisible();
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(kid.getByRole('button', { name: 'Done: Feed the fish' })).toBeVisible();
 });
@@ -44,7 +45,9 @@ test('a task that needs approval waits for a parent, who approves it', async ({ 
   await addTask(admin, milo, 'Tidy the desk', { needsApproval: true });
   const kid = await devices.as(milo);
   await kid.getByRole('button', { name: 'Done: Tidy the desk' }).click();
-  await expect(await doneCard(kid, 'Tidy the desk')).toContainText('Done · waiting for a parent');
+  const waiting = await doneCard(kid, 'Tidy the desk');
+  await expect(waiting).toContainText('Done · waiting for a parent');
+  await expect(waiting.locator('.state-icon.state-waiting')).toHaveCSS('color', 'rgb(168, 98, 10)');
 
   await page.goto('/');
   await expect(page.getByText('1 task is waiting for your OK')).toBeVisible();

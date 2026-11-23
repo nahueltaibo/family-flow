@@ -28,5 +28,6 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await enterPin(pad, '8642');
   await expect(pad).toBeHidden();
   await expect(rosaOnScreen).toContainText('1 of 1 done');
-  await expect(rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
+  await rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' }).click();
+  await expect(rosaOnScreen.getByRole('button', { name: /^Water the plants, done\./ }).locator('.state-icon.state-done')).toBeVisible();
 });

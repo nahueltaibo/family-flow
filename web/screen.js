@@ -1,6 +1,6 @@
 import { api, avatar, h } from './dom.js';
 import { comingUp, typeLabel, weekStrip } from './ahead.js';
-import { loadTasks, summarize } from './tasks.js';
+import { loadTasks, stateLine, stateOf, summarize } from './tasks.js';
 
 
 function clockIn(tz, opts) {
@@ -212,7 +212,7 @@ export async function familyView(ctx, openPin) {
 
   const taskRow = (t, m) => {
     const label = h('span', { class: 'grow' }, `${t.icon ?? ''} ${t.title}`.trim());
-    const meta = t.state === 'done' ? (t.review === 'pending' ? 'waiting for OK' : '✓')
+    const meta = t.state === 'done' ? (t.review === 'pending' ? 'waiting for OK' : 'done')
       : t.state === 'upcoming' ? `from ${time(t.showAt)}` : t.state === 'missed' ? 'missed' : `by ${time(t.dueAt)}`;
     return pressable(
       () => {
@@ -221,7 +221,7 @@ export async function familyView(ctx, openPin) {
       },
       () => parentMenu(view, t, m),
       { class: `kitchen-task ${t.state}${t.review === 'pending' ? ' pending' : ''}`, 'aria-label': `${t.title}, ${meta}. Hold for parent options.` },
-      label, h('span', { class: 'small kitchen-when' }, meta), t.state === 'open' && h('span', { class: 'tick', 'aria-hidden': 'true' }));
+      label, stateLine(stateOf(t), meta, 'small kitchen-when'), t.state === 'open' && h('span', { class: 'tick', 'aria-hidden': 'true' }));
   };
 
   // Kids first: they're the ones ticking.
