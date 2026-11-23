@@ -75,11 +75,12 @@ test('FF_TRUSTED_PROXIES takes addresses and CIDR ranges, and trusts nobody by d
   assert.deepEqual(loadConfig({ FF_TRUSTED_PROXIES: '10.71.0.2' }).trustedProxies, ['10.71.0.2']);
 });
 
-test('the compose file trusts exactly the tunnel’s fixed address', () => {
+test('the compose file trusts only the tunnel and the network’s gateway', () => {
   const compose = fs.readFileSync(new URL('../deploy/docker-compose.yml', import.meta.url), 'utf8');
   const trusted = compose.match(/FF_TRUSTED_PROXIES=(\S+)/)[1];
   const tunnel = compose.match(/cloudflared:[\s\S]*?ipv4_address: (\S+)/)[1];
-  assert.deepEqual(parseTrustedProxies(trusted), [tunnel]);
+  const gateway = compose.match(/gateway: (S+)/)[1];
+  assert.deepEqual(parseTrustedProxies(trusted).sort(), [tunnel, gateway].sort());
   // Containers without a fixed address are kept out of the tunnel's.
   assert.match(compose, /ip_range: 172\.30\.71\.128\/25/);
   assert.match(compose, /profiles: \[tunnel\]/);

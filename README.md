@@ -293,15 +293,14 @@ Every merge to main is a release. [ci.yml](.github/workflows/ci.yml) runs the ch
 
 The box needs a one-time setup before the first deploy:
 
-- Copy [deploy/docker-compose.yml](deploy/docker-compose.yml) to `~/homelab/docker/family-flow/`, next to a `.env` with `TZ` and `APPDATA_ROOT`.
+- The stack it runs is `docker/family-flow/` in the homelab repo, which the box pulls on each homelab deploy. [deploy/docker-compose.yml](deploy/docker-compose.yml) is a copy of it; change both together.
 - Register a repo-scoped runner with the `family-flow` label, the same way as family-calendar's.
-- Deploys don't copy the compose file. After it changes, copy it again by hand.
 
 ### From the internet
 
 `family.taibo.ca` reaches the box through a Cloudflare Tunnel, so no router port is open. The `cloudflared` service in the compose file runs it.
 
-- **Turn it on** with `COMPOSE_PROFILES=tunnel` and the tunnel's `TUNNEL_TOKEN` in `.env`. Cloudflare maps the hostname to `http://family-flow:8071`.
-- **The tunnel has a fixed address,** `172.30.71.2`, and `FF_TRUSTED_PROXIES` names it. So only the tunnel can say who the client is, and everything through it counts as the internet.
+- **Turn it on** with `bash scripts/family-flow-tunnel.sh` in the homelab repo, on the box. It saves the token and `COMPOSE_PROFILES=tunnel` in `.env`. Cloudflare maps the hostname to `http://family-flow:8071`.
+- **The tunnel has a fixed address,** `172.30.71.2`. `FF_TRUSTED_PROXIES` names it and the network's gateway, which is how `tailscale serve` arrives. So only those can say who the client is, and everything through the tunnel counts as the internet.
 - **Live updates** stay open through Cloudflare: the stream pings every 25 s, well under Cloudflare's 100 s response timeout and 125 s read timeout.
 - **A new address is a new origin.** Devices approved on `homelab-p1:8071` are approved again on `family.taibo.ca`, and notifications are turned on again there.

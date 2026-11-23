@@ -1,5 +1,5 @@
-# Stack for homelab-p1, copied to ~/homelab/docker/family-flow/. deploy.yml pins the
-# image tag in release.env next to it.
+# A copy of the stack in the homelab repo (docker/family-flow/), which is what homelab-p1 runs.
+# deploy.yml pins the image tag in release.env next to it.
 services:
   family-flow:
     image: ghcr.io/nahueltaibo/family-flow:${FAMILY_FLOW_IMAGE_TAG:-latest}
@@ -14,19 +14,21 @@ services:
       - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
       # Seals families' own Claude credentials. Without it, a key file in the data folder is used.
       - FF_SECRET_KEY=${FF_SECRET_KEY:-}
-      # Only the tunnel below may say who the client is; anyone else's X-Forwarded-For is ignored.
-      - FF_TRUSTED_PROXIES=172.30.71.2
+      # Only these may say who the client is: the tunnel, and the network's gateway, which is
+      # how tailscale serve on the host arrives. Anyone else's X-Forwarded-For is ignored.
+      - FF_TRUSTED_PROXIES=172.30.71.2,172.30.71.1
     volumes:
-      # The database and its daily snapshots in backups/.
+      # The database, its daily snapshots in backups/, and the 03:00 one in nightly/.
       - ${APPDATA_ROOT}/family-flow:/app/data
+    # All interfaces: tablets reach it over the LAN, phones over Tailscale.
+    # The internet comes in through the tunnel, never this port.
     ports:
-      # Home network and Tailscale. The internet comes in through the tunnel, never this port.
       - "8071:8071"
     networks:
       - family-flow
 
-  # Publishes family.taibo.ca through Cloudflare with no open router port. Starts only with
-  # COMPOSE_PROFILES=tunnel and TUNNEL_TOKEN in .env.
+  # Publishes family.taibo.ca through Cloudflare with no open router port.
+  # Starts only with COMPOSE_PROFILES=tunnel and TUNNEL_TOKEN in .env (scripts/family-flow-tunnel.sh).
   cloudflared:
     image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-latest}
     container_name: family-flow-tunnel
@@ -47,5 +49,6 @@ networks:
     ipam:
       config:
         - subnet: 172.30.71.0/24
+          gateway: 172.30.71.1
           # Other containers get addresses from the top half, so none takes the tunnel's.
           ip_range: 172.30.71.128/25
