@@ -4,17 +4,28 @@ Family Flow is one Node server (Fastify, the SQLite built into Node) with a no-b
 
 ## Every change
 
-A change isn't done until all three of these hold:
+A change isn't done until all of these hold:
 
 1. **It has test coverage.** Add or update tests in `test/*.test.js` for the behaviour you changed, including the refusals: wrong role, unknown device, bad input.
-2. **`npm test` and `npm run check` pass.**
-3. **A Sonnet subagent has tried it in a local UI,** and you've read its report. See below.
+2. **A change to an existing flow updates its e2e test** in `e2e/` in the same PR.
+3. **`npm test`, `npm run check` and `npm run e2e` pass.**
+4. **New or changed areas have had a QA check in a local UI,** and you've read its report. See below.
 
 The PR says what the tests cover and links the test report. See [Test report](#test-report).
 
+## End-to-end tests
+
+`npm run e2e` runs the Playwright suite in `e2e/` against a throwaway server it starts itself, on port 18090 with an empty data folder in the temp dir. Install the browser once with `npx playwright install chromium`.
+
+- **`setup.spec.js` runs first.** It does the real first-run setup in the UI and saves the admin's device for the other specs.
+- **Each spec seeds what it needs** through the API with the helpers in `e2e/fixtures.js`, and uses its own made-up kid so specs don't share balances or tasks.
+- **A second device is `devices.blank()` or `devices.as(member)`,** each its own browser context.
+- **Wait on what the page shows,** never a fixed sleep.
+- **CI runs it on every PR,** and uploads the HTML report when a test fails. Reports and traces never go in the repo.
+
 ## Check it in a local UI
 
-Tests drive the API, so they miss what the page does. After the tests pass, start a throwaway local server:
+The e2e suite covers the main flows, so QA doesn't walk through all of them again. A Sonnet subagent checks only what's new or changed. Start a throwaway local server:
 
 ```bash
 FF_DATA_DIR="$TEMP/ff-check" PORT=18071 node src/server.js
@@ -26,6 +37,7 @@ Then spawn a subagent with `model: sonnet` to use the app in a browser at `http:
 - **What to try that should fail:** wrong PIN, a kid opening an admin action, an empty form.
 - **Light and dark,** and a phone-sized viewport, when the change touches layout.
 - **What to report:** each flow as pass or fail, with a screenshot and any console error for a failure, published as the test report below.
+- **Missing coverage:** any flow it walked with no e2e test, or with one that no longer matches the page. Add or update that test before the PR merges.
 
 Fix what it finds and run it again. Afterwards stop the server and delete the data folder.
 
@@ -36,7 +48,7 @@ Fix what it finds and run it again. Afterwards stop the server and delete the da
 
 ## Test report
 
-Every PR that changes what someone sees or does links a test report. A PR with no visible change says so instead.
+Every PR that changes what someone sees or does links a test report for the areas QA walked through. A PR with no visible change says so instead.
 
 - **The report is a private Claude artifact,** one per branch, titled after it, like `e2-tasks test report`. Screenshots never go in the repo.
 - **It shows each tested flow:** what was done, pass or fail, and a screenshot of the final state. Add the failure case when the change is about a refusal or an error message.
