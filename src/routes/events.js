@@ -45,7 +45,6 @@ const feedFields = {
   url: { type: 'string', minLength: 8, maxLength: 2000 },
   memberId: { type: ['string', 'null'], maxLength: 64 },
   color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
-  onlyMe: { type: 'boolean' },
   marksDaysOff: { type: 'boolean' },
   // Whose days a feed that marks days off changes, and by what.
   affects: {
@@ -121,7 +120,7 @@ export default async function eventRoutes(app) {
     const tz = tzOf(householdId);
     const own = db.prepare('SELECT * FROM events WHERE household_id = ? AND start_date <= ?').all(householdId, to)
       .flatMap((e) => expandEvent(e, membersOf(e.id), from, to, tz));
-    const occurrences = [...own, ...feedOccurrences(db, householdId, from, to, tz, request.member.id)]
+    const occurrences = [...own, ...feedOccurrences(db, householdId, from, to, tz)]
       .sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? '') || a.title.localeCompare(b.title));
     return { from, to, occurrences };
   });
@@ -195,20 +194,15 @@ export default async function eventRoutes(app) {
   // The person who added a link owns it. Links from before owners existed belong to the admins.
   const owns = (f, member) => (f.added_by ? f.added_by === member.id : member.role === 'admin');
   const canSwitch = (f, member) => owns(f, member) || member.role === 'admin';
-  // Another person's "only me" calendar is theirs alone; an admin still sees it's there, to turn it off.
-  const visible = (f, member) => !f.only_me || canSwitch(f, member);
   // The link never leaves the server again: it's the key to someone's calendar.
   const publicFeed = (f, member) => ({
     id: f.id, name: f.name, host: new URL(f.url).host, memberId: f.member_id, color: f.color,
     addedBy: f.added_by, mine: owns(f, member), canSwitch: canSwitch(f, member),
-    onlyMe: Boolean(f.only_me), enabled: Boolean(f.enabled), marksDaysOff: Boolean(f.marks_days_off), affects: affectsOf(f.id),
+    enabled: Boolean(f.enabled), marksDaysOff: Boolean(f.marks_days_off), affects: affectsOf(f.id),
     lastFetchedAt: f.last_fetched_at, lastOkAt: f.last_ok_at, error: f.last_error,
     count: db.prepare('SELECT COUNT(*) AS n FROM feed_events WHERE feed_id = ?').get(f.id).n,
   });
-  const findFeed = (request) => {
-    const f = db.prepare("SELECT * FROM feeds WHERE id = ? AND household_id = ? AND kind = 'link'").get(request.params.id, request.member.household_id);
-    return f && visible(f, request.member) ? f : null;
-  };
+  const findFeed = (request) => db.prepare("SELECT * FROM feeds WHERE id = ? AND household_id = ? AND kind = 'link'").get(request.params.id, request.member.household_id);
   const setAffects = (feedId, affects) => {
     db.prepare('DELETE FROM feed_members WHERE feed_id = ?').run(feedId);
     const insert = db.prepare('INSERT INTO feed_members (feed_id, member_id, pa_days, breaks) VALUES (?, ?, ?, ?)');
@@ -219,7 +213,7 @@ export default async function eventRoutes(app) {
 
   app.get('/api/v1/feeds', { config: { access: 'feeds.manage' } }, async (request) => ({
     feeds: db.prepare("SELECT * FROM feeds WHERE household_id = ? AND kind = 'link' ORDER BY created_at").all(request.member.household_id)
-      .filter((f) => visible(f, request.member)).map((f) => publicFeed(f, request.member)),
+      .map((f) => publicFeed(f, request.member)),
   }));
 
   // Checks the link works before saving it, so a typo fails here and not silently later.
@@ -236,9 +230,9 @@ export default async function eventRoutes(app) {
     }
     const id = randomUUID();
     const name = b.name.trim() || 'Calendar';
-    db.prepare(`INSERT INTO feeds (id, household_id, name, url, member_id, color, created_at, added_by, only_me, marks_days_off)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, householdId, name, url.href, b.memberId ?? null, b.color ?? '#9aa6aa', app.nowIso(),
-      request.member.id, b.onlyMe ? 1 : 0, b.marksDaysOff ? 1 : 0);
+    db.prepare(`INSERT INTO feeds (id, household_id, name, url, member_id, color, created_at, added_by, marks_days_off)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, householdId, name, url.href, b.memberId ?? null, b.color ?? '#9aa6aa', app.nowIso(),
+      request.member.id, b.marksDaysOff ? 1 : 0);
     setAffects(id, b.affects ?? []);
     await refreshFeed(app, fresh(id));
     recordAudit(app, householdId, { member: request.member, action: 'feed.added', target: { type: 'feed', id, name } });
@@ -264,9 +258,9 @@ export default async function eventRoutes(app) {
       url = parsed.href;
     }
     const pick = (value, current) => (value === undefined ? current : typeof value === 'boolean' ? Number(value) : value);
-    db.prepare('UPDATE feeds SET name = ?, url = ?, member_id = ?, color = ?, only_me = ?, marks_days_off = ?, enabled = ? WHERE id = ?').run(
+    db.prepare('UPDATE feeds SET name = ?, url = ?, member_id = ?, color = ?, marks_days_off = ?, enabled = ? WHERE id = ?').run(
       b.name?.trim() || feed.name, url, pick(b.memberId, feed.member_id), pick(b.color, feed.color),
-      pick(b.onlyMe, feed.only_me), pick(b.marksDaysOff, feed.marks_days_off), pick(enabled, feed.enabled), feed.id,
+      pick(b.marksDaysOff, feed.marks_days_off), pick(enabled, feed.enabled), feed.id,
     );
     if (b.affects) setAffects(feed.id, b.affects);
     if (url !== feed.url) await refreshFeed(app, fresh(feed.id));

@@ -167,23 +167,20 @@ test('a school calendar changes only the kids it affects, and a parent has the l
 test('a calendar link belongs to whoever added it, and an admin can turn it off', async () => {
   const { app, admin, kid, parent } = await family({ 'calendar.google.com': ics(allDay('dentist', '20261124', '20261125', 'Dentist')), 'school.example.com': SCHOOL });
   const other = await addMemberWithDevice(app, admin, alex);
-  const mine = (await parent.device.post('/api/v1/feeds', { name: 'Sam’s calendar', url: 'https://calendar.google.com/calendar/ical/x/private-abc/basic.ics', onlyMe: true })).json().feed;
+  const mine = (await parent.device.post('/api/v1/feeds', { name: 'Sam’s calendar', url: 'https://calendar.google.com/calendar/ical/x/private-abc/basic.ics' })).json().feed;
   const shared = (await parent.device.post('/api/v1/feeds', { name: 'Maple PS', url: 'https://school.example.com/cal.ics' })).json().feed;
-  assert.ok(mine.mine && mine.onlyMe);
+  assert.ok(mine.mine);
 
-  // "Only me": the owner sees its events, nobody else does; the link is never sent back.
-  assert.ok((await week(parent.device)).some((o) => o.title === 'Dentist'));
-  assert.ok(!(await week(other.device)).some((o) => o.title === 'Dentist'));
-  assert.ok(!(await week(kid.device)).some((o) => o.title === 'Dentist'));
+  // The events are the whole family's; only the link stays private, even from its owner.
+  for (const c of [parent.device, other.device, kid.device]) assert.ok((await week(c)).some((o) => o.title === 'Dentist'));
   const listFor = async (c) => (await c.get('/api/v1/feeds')).json().feeds;
-  assert.deepEqual((await listFor(other.device)).map((f) => f.name), ['Maple PS']);
-  assert.ok((await listFor(admin)).every((f) => !('url' in f)));
-  assert.ok(!JSON.stringify(await listFor(parent.device)).includes('private-abc'));
+  assert.deepEqual((await listFor(other.device)).map((f) => [f.name, f.mine]), [['Sam’s calendar', false], ['Maple PS', false]]);
+  for (const c of [admin, parent.device, other.device]) assert.ok(!JSON.stringify(await listFor(c)).includes('private-abc'));
 
-  // Another parent can't change or remove what someone else added, or reach an "only me" one at all.
+  // Another parent can't change, turn off or remove what someone else added.
   assert.equal((await other.device.patch(`/api/v1/feeds/${shared.id}`, { name: 'Mine now' })).statusCode, 403);
   assert.equal((await other.device.delete(`/api/v1/feeds/${shared.id}`)).statusCode, 403);
-  assert.equal((await other.device.patch(`/api/v1/feeds/${mine.id}`, { enabled: false })).statusCode, 404);
+  assert.equal((await other.device.patch(`/api/v1/feeds/${mine.id}`, { enabled: false })).statusCode, 403);
   assert.equal((await kid.device.get('/api/v1/feeds')).statusCode, 403);
 
   // The admin can turn it off, but not rename it or change its link.

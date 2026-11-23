@@ -381,7 +381,6 @@ async function feedsSection(ctx) {
   const details = (f) => [
     f.host,
     f.mine ? 'added by you' : f.addedBy && `added by ${who(f.addedBy) ?? 'someone'}`,
-    f.onlyMe && 'only its owner sees it',
     f.marksDaysOff && f.affects.length && `days off for ${f.affects.map((a) => who(a.memberId)).filter(Boolean).join(', ')}`,
   ].filter(Boolean).join(' · ');
   const replace = (f) => () => {
@@ -421,7 +420,6 @@ function feedForm(ctx) {
   const name = h('input', { required: true, maxLength: 60, placeholder: 'My Google calendar' });
   const url = h('input', { required: true, type: 'url', maxLength: 2000, placeholder: 'https://… or webcal://…' });
   const member = h('select', {}, h('option', { value: '' }, 'Everyone'), ctx.state.members.map((m) => h('option', { value: m.id, selected: m.id === ctx.state.member.id }, m.name)));
-  const onlyMe = h('input', { type: 'checkbox' });
   const school = h('input', { type: 'checkbox' });
   const kids = ctx.state.members.filter((m) => m.role === 'kid');
   const affects = ctx.state.members.map((m) => ({
@@ -438,7 +436,6 @@ function feedForm(ctx) {
     who.hidden = !school.checked;
     if (school.checked) {
       member.value = '';
-      onlyMe.checked = false;
       if (!name.value) name.placeholder = 'School';
     }
   };
@@ -456,7 +453,7 @@ function feedForm(ctx) {
           method: 'POST',
           body: {
             name: name.value, url: url.value.replace(/^webcal:/i, 'https:'), memberId: member.value || null, color: chosen?.color ?? '#9aa6aa',
-            onlyMe: onlyMe.checked, marksDaysOff: school.checked,
+            marksDaysOff: school.checked,
             affects: school.checked ? affects.filter((a) => a.pa.checked || a.breaks.checked).map((a) => ({ memberId: a.member.id, paDays: a.pa.checked, breaks: a.breaks.checked })) : [],
           },
         });
@@ -470,10 +467,9 @@ function feedForm(ctx) {
       }
     },
   },
-  h('p', { class: 'muted small' }, 'Show another calendar here, read-only. Its link is kept private: nobody can see it again, you included.'),
+  h('p', { class: 'muted small' }, 'Show another calendar here, read-only, for the whole family. Its link is kept private: nobody can see it again, you included.'),
   h('details', {}, h('summary', {}, 'Where’s my Google Calendar link?'), h('ol', { class: 'small' }, GOOGLE_STEPS.map((s) => h('li', {}, s)))),
   field('Name', name), field('Link', url), field('Whose calendar', member),
-  h('label', { class: 'check' }, onlyMe, 'Only I can see its events'),
   kids.length > 0 && h('label', { class: 'check' }, school, 'It’s a school calendar: PA days and breaks change days'),
   who, error,
   h('div', { class: 'row' }, button, h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));

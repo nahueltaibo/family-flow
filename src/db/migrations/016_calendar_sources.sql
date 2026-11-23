@@ -6,7 +6,6 @@ ALTER TABLE households ADD COLUMN holiday_region TEXT;
 ALTER TABLE feeds ADD COLUMN kind TEXT NOT NULL DEFAULT 'link';
 -- Who added the link. Only they change it; an admin can also turn it off or remove it.
 ALTER TABLE feeds ADD COLUMN added_by TEXT REFERENCES members(id) ON DELETE SET NULL;
-ALTER TABLE feeds ADD COLUMN only_me INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE feeds ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE feeds ADD COLUMN marks_days_off INTEGER NOT NULL DEFAULT 0;
 

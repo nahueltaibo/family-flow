@@ -332,10 +332,10 @@ export async function setHolidayRegion(app, householdId, region) {
   return refreshFeed(app, feed);
 }
 
-/** Feed occurrences overlapping [from, to], in the API's shape. Another person's "only me" feeds stay out. */
-export function feedOccurrences(db, householdId, from, to, tz, viewerId = null) {
+/** Feed occurrences overlapping [from, to], in the API's shape. */
+export function feedOccurrences(db, householdId, from, to, tz) {
   const rows = db.prepare(`SELECT fe.*, f.name AS feed_name, f.color, f.member_id FROM feed_events fe JOIN feeds f ON f.id = fe.feed_id
-    WHERE f.household_id = ? AND f.enabled = 1 AND (f.only_me = 0 OR f.added_by = ?)`).all(householdId, viewerId ?? '');
+    WHERE f.household_id = ? AND f.enabled = 1`).all(householdId);
   const out = [];
   for (const r of rows) {
     const allDay = Boolean(r.all_day);

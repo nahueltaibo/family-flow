@@ -168,7 +168,7 @@ Family Flow holds the family's own events. Other calendars show up beside them, 
 - **Events** belong to some members, or to everyone. They can be timed, all day or several days long.
 - **Repeats** are daily, weekly on chosen days, monthly or yearly, until a date. They keep their clock time across daylight saving, and one day of a repeat can be removed on its own.
 - **Calendar links** are ICS addresses, like a school calendar or a Google Calendar's "secret address in iCal format". "Add a calendar" sits next to "Add an event" and shows Google's steps. They refresh every 15 minutes. A link must point to the public internet: the server refuses private, loopback and Tailscale addresses, also after a redirect, so a link can't reach machines at home.
-- **A link stays private.** The API never sends it back, only its host. The person who added it is the only one who can replace it, and "Only I can see its events" keeps it to them. An admin can turn any link off or remove it.
+- **A link stays private.** The API never sends it back, only its host. Its events are for the whole family. The person who added it is the only one who can replace it. An admin can turn any link off or remove it.
 - **A board with only a PDF calendar:** email the PDF to the family's address. Claude sets each PA day, and each break as one run of days.
 - **Weather** comes from [Open-Meteo](https://open-meteo.com), for the town an admin picks. It shows each day's forecast, what to wear today, and one alert when it matters. Only the town's coordinates leave the house.
 
