@@ -420,7 +420,7 @@ h2 + .device { border-top: 0; }
 .app-shell.drawer-open.overlay-drawer .columns { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
 
 /* --- Today on a laptop (option A) --- */
-.today-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px 28px; align-items: start; }
+.today-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px 28px; align-items: start; }
 .top-chip { min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: 500 14px/1 Inter, sans-serif; white-space: nowrap; }
 button.top-chip { cursor: pointer; }
 .waiting-chip { border-color: var(--accent); color: var(--accent); font-weight: 600; }

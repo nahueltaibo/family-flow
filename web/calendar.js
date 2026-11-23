@@ -279,7 +279,8 @@ export async function agendaCard(ctx) {
   const { occurrences } = await api(`/events?from=${today}&to=${today}`);
   const items = onDay(occurrences, today);
   return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today’s events'),
+    h('h2', {}, 'Today’s events'),
+    h('div', { class: 'row' },
       isParent(ctx) && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('event:new', 'calendar') }, 'Add an event'),
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open the week')),
     items.length ? items.map((o) => eventRow({ ...ctx, openForm: (f) => ctx.openForm(f, 'calendar') }, o, today)) : h('p', { class: 'muted' }, 'Nothing planned today.'));
