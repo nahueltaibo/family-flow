@@ -1,6 +1,10 @@
 import ICAL from 'ical.js';
+import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { holidaySource, HOLIDAY_COLOR, regionFromPlaceName } from './holidays.js';
+import { settleDay } from './rewards.js';
+import { defaultDayTypes, rematerialize } from './tasks.js';
 import { dateIn, zonedToUtc } from './time.js';
 import { fetchForecast } from './weather.js';
 
@@ -77,14 +81,15 @@ function instant(time, householdTz) {
 
 function occurrence(uid, item, startTime, endTime, householdTz) {
   const title = item.summary?.trim() || 'Busy';
+  const description = item.description || null;
   if (startTime.isDate) {
     const start = startTime.toString().slice(0, 10);
     const end = endTime ? endTime.toString().slice(0, 10) : addDays(start, 1);
-    return { uid, title, location: item.location || null, allDay: true, start, end: end > start ? end : addDays(start, 1) };
+    return { uid, title, description, location: item.location || null, allDay: true, start, end: end > start ? end : addDays(start, 1) };
   }
   const start = instant(startTime, householdTz);
   const end = endTime ? instant(endTime, householdTz) : start;
-  return { uid, title, location: item.location || null, allDay: false, start: new Date(start).toISOString(), end: new Date(Math.max(end, start)).toISOString() };
+  return { uid, title, description, location: item.location || null, allDay: false, start: new Date(start).toISOString(), end: new Date(Math.max(end, start)).toISOString() };
 }
 
 /** Parses an ICS file into occurrences overlapping [from, to], expanding repeats and their exceptions. */
@@ -185,12 +190,13 @@ export async function downloadFeed(app, rawUrl) {
 /** Fetches one feed and replaces its stored occurrences. Keeps the old ones if it fails. */
 export async function refreshFeed(app, feed) {
   const { db } = app;
-  const { timezone } = db.prepare('SELECT timezone FROM households WHERE id = ?').get(feed.household_id);
+  const { timezone, holiday_region: region } = db.prepare('SELECT timezone, holiday_region FROM households WHERE id = ?').get(feed.household_id);
   const today = dateIn(timezone, app.now());
   const now = app.nowIso();
   try {
     const text = await downloadFeed(app, feed.url);
-    const items = parseIcs(text, addDays(today, -FEED_PAST_DAYS), addDays(today, FEED_FUTURE_DAYS), timezone);
+    let items = parseIcs(text, addDays(today, -FEED_PAST_DAYS), addDays(today, FEED_FUTURE_DAYS), timezone);
+    if (feed.kind === 'holidays') items = items.filter((o) => o.allDay && holidaySource(region)?.keep(o));
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM feed_events WHERE feed_id = ?').run(feed.id);
@@ -203,6 +209,7 @@ export async function refreshFeed(app, feed) {
       throw err;
     }
     app.events.publish('events.changed', { householdId: feed.household_id, id: feed.id });
+    syncFeedDays(app, feed.id);
     return { ok: true, count: items.length };
   } catch (err) {
     db.prepare('UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ?').run(now, String(err.message).slice(0, 200), feed.id);
@@ -210,10 +217,125 @@ export async function refreshFeed(app, feed) {
   }
 }
 
+// --- Days off from feeds ------------------------------------------------------------
+
+const DAY_OFF = /\b(PA|PD)[ -]?days?\b|\bprofessional (activity|development) days?\b|\bno school\b|\bschools? (is |are )?closed\b/i;
+const BREAK = /\bbreak\b/i;
+const MAX_BREAK_DAYS = 31;
+
+/** What an all-day school event means for the days: 'dayOff', 'break', or null for an ordinary event. */
+export function dayOffKind(title) {
+  if (DAY_OFF.test(title)) return 'dayOff';
+  if (BREAK.test(title)) return 'break';
+  return null;
+}
+
+/** Puts today's tasks right after a day change, and tells open pages. */
+function daysChanged(app, householdId, dates) {
+  if (!dates.size) return;
+  const { timezone } = app.db.prepare('SELECT timezone FROM households WHERE id = ?').get(householdId);
+  const today = dateIn(timezone, app.now());
+  if (dates.has(today)) {
+    rematerialize(app, householdId, today);
+    settleDay(app, householdId, today);
+  }
+  app.events.publish('tasks.changed', { householdId });
+}
+
+/**
+ * Makes the days this feed changes match its events, from today on. A day a
+ * person changed is theirs: the feed never writes over it. Past days stay.
+ */
+export function syncFeedDays(app, feedId) {
+  const { db } = app;
+  const feed = db.prepare('SELECT * FROM feeds WHERE id = ?').get(feedId);
+  if (!feed) return;
+  const { timezone } = db.prepare('SELECT timezone FROM households WHERE id = ?').get(feed.household_id);
+  const today = dateIn(timezone, app.now());
+  const holidays = feed.kind === 'holidays';
+  const members = db.prepare('SELECT * FROM feed_members WHERE feed_id = ?').all(feed.id);
+
+  const wanted = new Map();
+  if (feed.enabled && (holidays || feed.marks_days_off)) {
+    for (const e of db.prepare('SELECT * FROM feed_events WHERE feed_id = ? AND all_day = 1 AND end > ? ORDER BY start').all(feed.id, today)) {
+      const kind = holidays ? 'holiday' : dayOffKind(e.title);
+      if (!kind) continue;
+      const who = holidays ? [null] : members.filter((m) => (kind === 'break' ? m.breaks : m.pa_days)).map((m) => m.member_id);
+      for (let d = e.start, n = 0; d < e.end && n < MAX_BREAK_DAYS; d = addDays(d, 1), n++) {
+        // Weekends keep their own routines, even inside a break.
+        if (d < today || !defaultDayTypes(d).includes('school')) continue;
+        for (const memberId of who) {
+          const key = `${d}|${memberId ?? ''}`;
+          if (!wanted.has(key)) wanted.set(key, { date: d, memberId, uid: e.uid, note: e.title.slice(0, 80) });
+        }
+      }
+    }
+  }
+
+  const changed = new Set();
+  const types = JSON.stringify(['holiday']);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const row of db.prepare('SELECT * FROM day_overrides WHERE source_feed_id = ? AND date >= ?').all(feed.id, today)) {
+      if (wanted.has(`${row.date}|${row.member_id ?? ''}`)) continue;
+      db.prepare('DELETE FROM day_overrides WHERE id = ?').run(row.id);
+      changed.add(row.date);
+    }
+    for (const w of wanted.values()) {
+      const row = db.prepare("SELECT * FROM day_overrides WHERE household_id = ? AND date = ? AND IFNULL(member_id, '') = ?")
+        .get(feed.household_id, w.date, w.memberId ?? '');
+      if (!row) {
+        db.prepare(`INSERT INTO day_overrides (id, household_id, date, member_id, types, note, created_at, source_feed_id, source_uid)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), feed.household_id, w.date, w.memberId, types, w.note, app.nowIso(), feed.id, w.uid);
+        changed.add(w.date);
+      } else if (row.source_feed_id === feed.id && (row.note !== w.note || row.source_uid !== w.uid || row.types !== types)) {
+        db.prepare('UPDATE day_overrides SET types = ?, note = ?, source_uid = ? WHERE id = ?').run(types, w.note, w.uid, row.id);
+        changed.add(w.date);
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  daysChanged(app, feed.household_id, changed);
+}
+
+/** Removes a feed and the days it changed from today on. Past days keep their type, as if a person set it. */
+export function removeFeed(app, feed) {
+  const { db } = app;
+  const { timezone } = db.prepare('SELECT timezone FROM households WHERE id = ?').get(feed.household_id);
+  const today = dateIn(timezone, app.now());
+  const dates = new Set(db.prepare('SELECT date FROM day_overrides WHERE source_feed_id = ? AND date >= ?').all(feed.id, today).map((r) => r.date));
+  db.prepare('DELETE FROM day_overrides WHERE source_feed_id = ? AND date >= ?').run(feed.id, today);
+  db.prepare('UPDATE day_overrides SET source_feed_id = NULL, source_uid = NULL WHERE source_feed_id = ?').run(feed.id);
+  db.prepare('DELETE FROM feeds WHERE id = ?').run(feed.id);
+  daysChanged(app, feed.household_id, dates);
+  app.events.publish('events.changed', { householdId: feed.household_id, id: feed.id });
+}
+
+/** Sets where the family's holidays come from, and swaps the holiday feed to match. */
+export async function setHolidayRegion(app, householdId, region) {
+  const { db } = app;
+  const source = holidaySource(region);
+  db.prepare('UPDATE households SET holiday_region = ? WHERE id = ?').run(source ? region : 'off', householdId);
+  const old = db.prepare("SELECT * FROM feeds WHERE household_id = ? AND kind = 'holidays'").get(householdId);
+  if (old && (!source || old.url !== source.url || old.name !== source.name)) removeFeed(app, old);
+  if (!source) return { ok: true };
+  let feed = db.prepare("SELECT * FROM feeds WHERE household_id = ? AND kind = 'holidays'").get(householdId);
+  if (!feed) {
+    const id = randomUUID();
+    db.prepare(`INSERT INTO feeds (id, household_id, name, url, member_id, color, created_at, kind, marks_days_off)
+      VALUES (?, ?, ?, ?, NULL, ?, ?, 'holidays', 1)`).run(id, householdId, source.name, source.url, HOLIDAY_COLOR, app.nowIso());
+    feed = db.prepare('SELECT * FROM feeds WHERE id = ?').get(id);
+  }
+  return refreshFeed(app, feed);
+}
+
 /** Feed occurrences overlapping [from, to], in the API's shape. */
 export function feedOccurrences(db, householdId, from, to, tz) {
   const rows = db.prepare(`SELECT fe.*, f.name AS feed_name, f.color, f.member_id FROM feed_events fe JOIN feeds f ON f.id = fe.feed_id
-    WHERE f.household_id = ?`).all(householdId);
+    WHERE f.household_id = ? AND f.enabled = 1`).all(householdId);
   const out = [];
   for (const r of rows) {
     const allDay = Boolean(r.all_day);
@@ -254,7 +376,11 @@ const WEATHER_EVERY_MS = 30 * 60_000;
 export async function refreshOutside(app) {
   const now = app.now();
   const stale = (iso, every) => !iso || now - Date.parse(iso) >= every;
-  for (const feed of app.db.prepare('SELECT * FROM feeds').all()) {
+  // A family that picked its town before holidays existed gets its region from that town once.
+  for (const h of app.db.prepare('SELECT id, location_name FROM households WHERE holiday_region IS NULL AND location_name IS NOT NULL').all()) {
+    await setHolidayRegion(app, h.id, regionFromPlaceName(h.location_name));
+  }
+  for (const feed of app.db.prepare('SELECT * FROM feeds WHERE enabled = 1').all()) {
     if (stale(feed.last_fetched_at, FEED_EVERY_MS)) await refreshFeed(app, feed);
   }
   for (const h of app.db.prepare('SELECT h.*, w.fetched_at FROM households h LEFT JOIN weather w ON w.household_id = h.id WHERE h.latitude IS NOT NULL').all()) {

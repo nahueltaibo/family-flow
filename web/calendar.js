@@ -60,7 +60,7 @@ function locationForm(ctx) {
   const error = errorLine();
   const pick = (place) => async () => {
     try {
-      await api('/household/location', { method: 'PUT', body: { name: place.name, latitude: place.latitude, longitude: place.longitude } });
+      await api('/household/location', { method: 'PUT', body: { name: place.name, latitude: place.latitude, longitude: place.longitude, countryCode: place.countryCode, admin1: place.admin1 } });
       ctx.closeForm();
       await ctx.refresh();
     } catch (err) {
@@ -216,7 +216,10 @@ export async function calendarPanel(ctx) {
   return h('section', { class: 'panel' },
     header, nav,
     parent && (formFor === 'event:new' ? eventForm(ctx, null, view.selected)
-      : !editing && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('event:new') }, 'Add an event')),
+      : ctx.form === 'feed:new' ? feedForm(ctx)
+        : !editing && h('div', { class: 'row' },
+          h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('event:new') }, 'Add an event'),
+          h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('feed:new') }, 'Add a calendar'))),
     editing && eventForm(ctx, editing.event, editing.date),
     body,
     parent && await feedsSection(ctx));
@@ -343,41 +346,99 @@ function eventForm(ctx, event, date) {
 
 let feedsOpen = false;
 
+function holidaysLine(ctx, holidays, act) {
+  const admin = ctx.state.member.role === 'admin';
+  const status = holidays.region
+    ? (holidays.error ? `Couldn’t update: ${holidays.error}` : `${holidays.count} holidays · they become holiday days for everyone`)
+    : 'Off. Set your town in Weather, or pick a region.';
+  const region = h('select', { 'aria-label': 'Holiday region', disabled: !admin },
+    h('option', { value: '' }, 'No holidays'),
+    holidays.regions.map((r) => h('option', { value: r.code, selected: r.code === holidays.region }, r.name)));
+  region.onchange = act(() => api('/household/holidays', { method: 'PUT', body: { region: region.value || null } }), region);
+  return h('div', { class: 'item' },
+    h('span', { class: 'dot-sm', style: 'background:#e8a33d', 'aria-hidden': 'true' }),
+    h('div', { class: 'grow' },
+      h('b', {}, 'Public holidays'),
+      h('span', { class: `small block${holidays.error ? ' error' : ' muted'}` }, status)),
+    region);
+}
+
 async function feedsSection(ctx) {
-  const { feeds } = await api('/feeds');
+  const [{ feeds }, holidays] = await Promise.all([api('/feeds'), api('/household/holidays')]);
   const error = errorLine();
-  const act = (fn) => async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
+  const who = (id) => ctx.state.members.find((m) => m.id === id)?.name;
+  const act = (fn, control) => async (event) => {
+    const el = control ?? event.currentTarget;
+    el.disabled = true;
     try {
       await fn();
       await ctx.refresh();
     } catch (err) {
       showError(error, err);
-      button.disabled = false;
+      el.disabled = false;
     }
   };
-  return h('details', { class: 'history', open: feedsOpen || ctx.form === 'feed:new', ontoggle: (e) => { feedsOpen = e.currentTarget.open; } },
-    h('summary', {}, `Calendar links (${feeds.length})`),
-    h('p', { class: 'muted small' }, 'Show another calendar here, read-only: a school calendar, or a Google Calendar’s “secret address in iCal format”.'),
-    feeds.map((f) => h('div', { class: 'item' },
+  const details = (f) => [
+    f.host,
+    f.mine ? 'added by you' : f.addedBy && `added by ${who(f.addedBy) ?? 'someone'}`,
+    f.marksDaysOff && f.affects.length && `days off for ${f.affects.map((a) => who(a.memberId)).filter(Boolean).join(', ')}`,
+  ].filter(Boolean).join(' · ');
+  const replace = (f) => () => {
+    const link = prompt(`New link for “${f.name}”`);
+    return link ? api(`/feeds/${f.id}`, { method: 'PATCH', body: { url: link.trim().replace(/^webcal:/i, 'https:') } }) : Promise.resolve();
+  };
+  return h('details', { class: 'history', open: feedsOpen, ontoggle: (e) => { feedsOpen = e.currentTarget.open; } },
+    h('summary', {}, `Calendars (${feeds.length + (holidays.region ? 1 : 0)})`),
+    holidaysLine(ctx, holidays, act),
+    feeds.map((f) => h('div', { class: `item${f.enabled ? '' : ' muted'}` },
       h('span', { class: 'dot-sm', style: `background:${f.color}`, 'aria-hidden': 'true' }),
       h('div', { class: 'grow' },
-        h('b', {}, f.name),
+        h('b', {}, f.enabled ? f.name : `${f.name} (off)`),
+        h('span', { class: 'muted small block' }, details(f)),
         h('span', { class: `small block${f.error ? ' error' : ' muted'}` }, f.error
           ? `Couldn’t update: ${f.error}`
           : `${f.count} events · updated ${f.lastOkAt ? timeAgo(f.lastOkAt) : 'never'}`)),
-      h('button', { class: 'btn', type: 'button', onclick: act(() => api(`/feeds/${f.id}/refresh`, { method: 'POST' })) }, 'Update now'),
-      h('button', { class: 'btn btn-danger', type: 'button', onclick: (e) => confirm(`Remove “${f.name}”?`) && act(() => api(`/feeds/${f.id}`, { method: 'DELETE' }))(e) }, 'Remove'))),
-    error,
-    ctx.form === 'feed:new' ? feedForm(ctx) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('feed:new') }, 'Add a calendar link'));
+      h('div', { class: 'row' },
+        f.enabled && h('button', { class: 'btn', type: 'button', onclick: act(() => api(`/feeds/${f.id}/refresh`, { method: 'POST' })) }, 'Update now'),
+        f.mine && h('button', { class: 'btn', type: 'button', onclick: act(replace(f)) }, 'Replace link'),
+        f.canSwitch && h('button', { class: 'btn', type: 'button', onclick: act(() => api(`/feeds/${f.id}`, { method: 'PATCH', body: { enabled: !f.enabled } })) }, f.enabled ? 'Turn off' : 'Turn on'),
+        f.canSwitch && h('button', { class: 'btn btn-danger', type: 'button', onclick: (e) => confirm(`Remove “${f.name}”?`) && act(() => api(`/feeds/${f.id}`, { method: 'DELETE' }))(e) }, 'Remove')))),
+    error);
 }
+
+// Google's own words for the steps, so a parent can follow them on the Google page.
+const GOOGLE_STEPS = [
+  'Open Google Calendar on a computer.',
+  'Settings (the gear), then Settings.',
+  'Under “Settings for my calendars”, pick your calendar.',
+  'Open “Integrate calendar”.',
+  'Copy “Secret address in iCal format” and paste it below.',
+];
 
 function feedForm(ctx) {
   const error = errorLine();
-  const name = h('input', { required: true, maxLength: 60, placeholder: 'School' });
+  const name = h('input', { required: true, maxLength: 60, placeholder: 'My Google calendar' });
   const url = h('input', { required: true, type: 'url', maxLength: 2000, placeholder: 'https://… or webcal://…' });
-  const member = h('select', {}, h('option', { value: '' }, 'Everyone'), ctx.state.members.map((m) => h('option', { value: m.id }, m.name)));
+  const member = h('select', {}, h('option', { value: '' }, 'Everyone'), ctx.state.members.map((m) => h('option', { value: m.id, selected: m.id === ctx.state.member.id }, m.name)));
+  const school = h('input', { type: 'checkbox' });
+  const kids = ctx.state.members.filter((m) => m.role === 'kid');
+  const affects = ctx.state.members.map((m) => ({
+    member: m,
+    pa: h('input', { type: 'checkbox', checked: m.role === 'kid', 'aria-label': `PA days for ${m.name}` }),
+    breaks: h('input', { type: 'checkbox', checked: m.role === 'kid', 'aria-label': `Breaks for ${m.name}` }),
+  }));
+  const who = h('div', { class: 'field', hidden: true },
+    h('span', {}, 'Whose days it changes'),
+    affects.map((a) => h('div', { class: 'row' }, h('b', { class: 'grow' }, a.member.name),
+      h('label', { class: 'check' }, a.pa, 'PA days'), h('label', { class: 'check' }, a.breaks, 'Breaks'))),
+    h('p', { class: 'muted small' }, 'On those days they get a holiday, so school routines skip it. Weekends stay as they are. A day you change in the Days calendar always wins.'));
+  school.onchange = () => {
+    who.hidden = !school.checked;
+    if (school.checked) {
+      member.value = '';
+      if (!name.value) name.placeholder = 'School';
+    }
+  };
   const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Add');
   return h('form', {
     class: 'subform',
@@ -388,7 +449,14 @@ function feedForm(ctx) {
       button.textContent = 'Checking the link…';
       try {
         const chosen = ctx.state.members.find((m) => m.id === member.value);
-        await api('/feeds', { method: 'POST', body: { name: name.value, url: url.value.replace(/^webcal:/i, 'https:'), memberId: member.value || null, color: chosen?.color ?? '#9aa6aa' } });
+        await api('/feeds', {
+          method: 'POST',
+          body: {
+            name: name.value, url: url.value.replace(/^webcal:/i, 'https:'), memberId: member.value || null, color: chosen?.color ?? '#9aa6aa',
+            marksDaysOff: school.checked,
+            affects: school.checked ? affects.filter((a) => a.pa.checked || a.breaks.checked).map((a) => ({ memberId: a.member.id, paDays: a.pa.checked, breaks: a.breaks.checked })) : [],
+          },
+        });
         feedsOpen = true;
         ctx.closeForm();
         await ctx.refresh();
@@ -399,6 +467,10 @@ function feedForm(ctx) {
       }
     },
   },
-  field('Name', name), field('Link', url), field('Whose calendar', member), error,
+  h('p', { class: 'muted small' }, 'Show another calendar here, read-only, for the whole family. Its link is kept private: nobody can see it again, you included.'),
+  h('details', {}, h('summary', {}, 'Where’s my Google Calendar link?'), h('ol', { class: 'small' }, GOOGLE_STEPS.map((s) => h('li', {}, s)))),
+  field('Name', name), field('Link', url), field('Whose calendar', member),
+  kids.length > 0 && h('label', { class: 'check' }, school, 'It’s a school calendar: PA days and breaks change days'),
+  who, error,
   h('div', { class: 'row' }, button, h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
 }

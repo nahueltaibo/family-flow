@@ -232,6 +232,7 @@ h2 + .item { border-top: 0; }
 input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
 /* On a phone the buttons wrap under the text instead of squeezing it. */
 .item > .grow { flex: 1 1 220px; }
+.item > select { max-width: 100%; min-width: 0; }
 .progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
 .progress > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s; }
 .chip-accent { align-self: flex-start; margin: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }

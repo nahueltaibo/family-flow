@@ -89,7 +89,7 @@ flowchart TD
 | `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
-| `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day for everyone or one person |
+| `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day, or every weekday through `until`, for everyone or one person |
 | `GET /api/v1/rewards/members/:id` | own, or parent | Stars, streak, history and requests |
 | `GET /api/v1/rewards/overview` | parent | Everyone's stars and pending requests |
 | `GET /api/v1/rewards/week?start=` | parent | The week's summary per kid |
@@ -100,7 +100,9 @@ flowchart TD
 | `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
 | `GET /api/v1/events?from=&to=` | signed in | Every event and calendar-link event in up to 62 days |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/events` | read: signed in, change: parent | Family events; `DELETE ?date=` removes one day of a repeat |
-| `GET`, `POST`, `DELETE /api/v1/feeds`, `POST /api/v1/feeds/:id/refresh` | parent | Calendar links |
+| `GET`, `POST /api/v1/feeds`, `PATCH`, `DELETE /api/v1/feeds/:id`, `POST /api/v1/feeds/:id/refresh` | parent | Calendar links; only the person who added one changes it |
+| `GET /api/v1/household/holidays` | parent | Where public holidays come from |
+| `PUT /api/v1/household/holidays` | admin | Pick another holiday region, or none |
 | `GET /api/v1/weather` | signed in | Forecast, what to wear, alert |
 | `GET /api/v1/places?q=`, `PUT /api/v1/household/location` | admin | Find and set the town |
 | `GET /api/v1/lists`, `GET /api/v1/lists/:id` | signed in | Lists, and one list's items and buy-again |
@@ -140,7 +142,9 @@ stateDiagram-v2
 
 - **Day types** decide which days a routine runs: school, work, weekend, holiday. Monday to Friday default to school and work, the weekend to weekend. A parent can change a day for everyone, or for one person, like a sick day.
 - **The Days calendar** in Routines shows a month at a time, each day filled by its type. A ring marks a change for everyone, a dot a change for one person. Tapping a day changes it or puts it back to normal.
-- **Public holidays aren't loaded yet.** A parent marks them in the Days calendar.
+- **Public holidays come from the weather town.** Picking Toronto loads Ontario's holidays, and each one becomes a holiday day for everyone. An admin can pick another region. Canada uses [canada-holidays.ca](https://canada-holidays.ca/api); the US uses Google's public holiday calendar, kept to the state's holidays.
+- **A school calendar can change the kids' days.** Its "PA Day", "PD Day" and break events turn the chosen people's weekdays into holidays, with no tap. Weekends stay as they are.
+- **A person's change always wins.** A calendar never writes over a day someone changed, and putting a day back to normal hands it to the calendars again.
 - **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
 - **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
 
@@ -163,7 +167,9 @@ Family Flow holds the family's own events. Other calendars show up beside them, 
 
 - **Events** belong to some members, or to everyone. They can be timed, all day or several days long.
 - **Repeats** are daily, weekly on chosen days, monthly or yearly, until a date. They keep their clock time across daylight saving, and one day of a repeat can be removed on its own.
-- **Calendar links** are ICS addresses, like a school calendar or a Google Calendar's "secret address in iCal format". They refresh every 15 minutes. A link must point to the public internet: the server refuses private, loopback and Tailscale addresses, also after a redirect, so a link can't reach machines at home.
+- **Calendar links** are ICS addresses, like a school calendar or a Google Calendar's "secret address in iCal format". "Add a calendar" sits next to "Add an event" and shows Google's steps. They refresh every 15 minutes. A link must point to the public internet: the server refuses private, loopback and Tailscale addresses, also after a redirect, so a link can't reach machines at home.
+- **A link stays private.** The API never sends it back, only its host. Its events are for the whole family. The person who added it is the only one who can replace it. An admin can turn any link off or remove it.
+- **A board with only a PDF calendar:** email the PDF to the family's address. Claude sets each PA day, and each break as one run of days.
 - **Weather** comes from [Open-Meteo](https://open-meteo.com), for the town an admin picks. It shows each day's forecast, what to wear today, and one alert when it matters. Only the town's coordinates leave the house.
 
 ## Lists

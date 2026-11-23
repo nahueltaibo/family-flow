@@ -285,3 +285,24 @@ test('with no mailbox on the server, addresses can’t be added', async () => {
   assert.equal((await admin.get('/api/v1/me/email')).json().mailEnabled, false);
   assert.equal((await admin.get('/api/v1/mail/settings')).json().enabled, false);
 });
+
+test('a school calendar PDF by email sets a whole break in one step, and undo takes it back', async () => {
+  const { app, admin, kid } = await family();
+  const f = fakes([{ actions: [
+    { action: 'set_day_type', args: { date: '2027-03-15', until: '2027-03-19', memberId: kid.id, types: ['holiday'], note: 'March break' } },
+    { action: 'set_day_type', args: { date: '2026-11-27', memberId: kid.id, types: ['holiday'], note: 'PA Day' } },
+  ] }]);
+  f.put(email({ id: '<cal1@example.org>', subject: 'School year calendar', body: 'Here is the board calendar', attachment: 'calendar-2026-27.pdf' }));
+  await runOnce(app, f.deps);
+
+  assert.match(f.asked[0].system, /PA or PD day is \["holiday"\] for each kid/);
+  assert.match(f.asked[0].system, /give until/);
+  assert.match(f.sent[0].text, /Day: 2027-03-15 to 2027-03-19 set to holiday for Robin/);
+  const days = (await admin.get('/api/v1/days?from=2027-03-13&to=2027-03-19')).json().days;
+  assert.deepEqual(days.filter((d) => d.overrides.length).map((d) => d.date), ['2027-03-15', '2027-03-16', '2027-03-17', '2027-03-18', '2027-03-19']);
+
+  f.put(email({ id: '<cal2@example.org>', subject: 'Re: School year calendar', body: 'undo', inReplyTo: '<cal1@example.org>', references: '<cal1@example.org>' }));
+  await runOnce(app, f.deps);
+  const after = (await admin.get('/api/v1/days?from=2027-03-15&to=2027-03-19')).json().days;
+  assert.ok(after.every((d) => !d.overrides.length));
+});

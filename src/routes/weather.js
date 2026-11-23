@@ -1,5 +1,6 @@
 import { recordAudit } from '../audit.js';
-import { refreshWeather } from '../calendar.js';
+import { refreshWeather, setHolidayRegion } from '../calendar.js';
+import { regionFor, regionFromPlaceName } from '../holidays.js';
 import { todayFor } from '../tasks.js';
 import { searchPlaces, summarize } from '../weather.js';
 
@@ -9,6 +10,8 @@ const locationBody = {
     name: { type: 'string', minLength: 1, maxLength: 120 },
     latitude: { type: 'number', minimum: -90, maximum: 90 },
     longitude: { type: 'number', minimum: -180, maximum: 180 },
+    countryCode: { type: ['string', 'null'], maxLength: 2 },
+    admin1: { type: ['string', 'null'], maxLength: 80 },
   },
 };
 const nightBody = {
@@ -46,12 +49,14 @@ export default async function weatherRoutes(app) {
 
   app.put('/api/v1/household/location', { config: { access: 'household.manage' }, schema: { body: locationBody } }, async (request) => {
     const householdId = request.member.household_id;
-    const { name, latitude, longitude } = request.body;
+    const { name, latitude, longitude, countryCode, admin1 } = request.body;
     db.prepare('UPDATE households SET location_name = ?, latitude = ?, longitude = ? WHERE id = ?').run(name.trim(), latitude, longitude, householdId);
     db.prepare('DELETE FROM weather WHERE household_id = ?').run(householdId);
     recordAudit(app, householdId, { member: request.member, action: 'household.location', target: null, detail: { name: name.trim() } });
     const household = db.prepare('SELECT * FROM households WHERE id = ?').get(householdId);
     const result = await refreshWeather(app, household);
+    // A new town brings its own holidays; an admin can pick another region after.
+    await setHolidayRegion(app, householdId, regionFor(countryCode, admin1) ?? regionFromPlaceName(name));
     return { location: name.trim(), weather: result.ok };
   });
 }
