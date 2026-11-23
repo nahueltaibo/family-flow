@@ -33,7 +33,7 @@ function setCookie(request, reply, name, value, maxAge) {
   reply.header('set-cookie', `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
 }
 
-export const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, color: m.color, avatar: m.avatar });
+export const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, color: m.color, avatar: m.avatar, birthday: m.birthday ?? null });
 
 export function createDevice(app, request, reply, householdId, name) {
   const token = newToken();

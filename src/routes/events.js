@@ -30,6 +30,7 @@ const fields = {
   endDate: { type: 'string', pattern: DATE_PATTERN },
   endTime: { type: ['string', 'null'], pattern: TIME_PATTERN },
   repeat: repeatSchema,
+  countdown: { type: 'boolean' },
 };
 const createBody = { type: 'object', required: ['title', 'allDay', 'startDate', 'endDate'], additionalProperties: false, properties: fields };
 const updateBody = { type: 'object', minProperties: 1, additionalProperties: false, properties: fields };
@@ -73,7 +74,7 @@ function publicEvent(e, memberIds) {
   return {
     id: e.id, title: e.title, location: e.location, notes: e.notes, memberIds,
     allDay: !e.start_time, startDate: e.start_date, startTime: e.start_time, endDate: e.end_date, endTime: e.end_time,
-    repeat: fromRrule(e.rrule), skipped: JSON.parse(e.exdates),
+    repeat: fromRrule(e.rrule), skipped: JSON.parse(e.exdates), countdown: Boolean(e.countdown),
   };
 }
 
@@ -128,10 +129,10 @@ export default async function eventRoutes(app) {
     if (problem) return reply.code(400).send({ error: problem });
     if (unknownMember(householdId, b.memberIds)) return reply.code(404).send({ error: 'No such member.' });
     const id = randomUUID();
-    db.prepare(`INSERT INTO events (id, household_id, title, location, notes, start_date, start_time, end_date, end_time, rrule, created_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    db.prepare(`INSERT INTO events (id, household_id, title, location, notes, start_date, start_time, end_date, end_time, rrule, countdown, created_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       id, householdId, b.title, b.location?.trim() || null, b.notes?.trim() || null, b.startDate, b.allDay ? null : b.startTime,
-      b.endDate, b.allDay ? null : b.endTime, toRrule(b.repeat), app.nowIso(), request.member.id,
+      b.endDate, b.allDay ? null : b.endTime, toRrule(b.repeat), b.countdown ? 1 : 0, app.nowIso(), request.member.id,
     );
     setMembers(id, b.memberIds);
     const event = db.prepare('SELECT * FROM events WHERE id = ?').get(id);
@@ -149,9 +150,9 @@ export default async function eventRoutes(app) {
     const problem = invalid(next);
     if (problem) return reply.code(400).send({ error: problem });
     if (unknownMember(event.household_id, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
-    db.prepare(`UPDATE events SET title = ?, location = ?, notes = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, rrule = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE events SET title = ?, location = ?, notes = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, rrule = ?, countdown = ? WHERE id = ?`).run(
       next.title, next.location?.trim() || null, next.notes?.trim() || null, next.startDate, next.allDay ? null : next.startTime,
-      next.endDate, next.allDay ? null : next.endTime, toRrule(next.repeat), event.id,
+      next.endDate, next.allDay ? null : next.endTime, toRrule(next.repeat), next.countdown ? 1 : 0, event.id,
     );
     setMembers(event.id, next.memberIds);
     recordAudit(app, event.household_id, { member: request.member, action: 'event.updated', target: target(event, next.title) });
