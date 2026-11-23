@@ -21,6 +21,7 @@ It serves http://localhost:8071. The first visit shows the setup form, which cre
 | `HOST` | `0.0.0.0` | Interface to listen on |
 | `FF_DATA_DIR` | `./data` | Database and backups folder |
 | `FF_BACKUP_KEEP` | `7` | Daily snapshots to keep |
+| `FF_BACKUP_HOUR` | `2` | Local hour (0–23) the day's snapshot is taken in |
 
 ## Test
 
@@ -45,7 +46,7 @@ flowchart TD
 - **Every record belongs to a household.** One server can host more than one family later, without a rewrite.
 - **Change notices carry ids, never contents.** A page refetches through the API, so its permission checks always apply.
 - **Migrations** are numbered `.sql` files in `src/db/migrations/`. Each runs once, in order, inside a transaction.
-- **Backups** are one consistent snapshot a day in `data/backups/`. The homelab's nightly backup copies that folder, not the live database.
+- **Backups** are one consistent snapshot a day in `data/backups/`, named by the local date and taken between `FF_BACKUP_HOUR` and the hour after it in the server's time zone. The homelab's nightly backup at 03:00 copies that folder, not the live database. On the spring-forward night there's no 02:xx, so that day's snapshot lands after 03:00.
 
 ## Accounts and devices
 
