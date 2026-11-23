@@ -31,10 +31,10 @@ const app = buildApp({
   mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,
 });
 
-// Hourly check, one snapshot per day: a restart never skips a day.
+// Hourly check, so the day's snapshot lands within an hour of FF_BACKUP_HOUR and a restart never skips a day.
 const runBackup = () => {
   try {
-    const { file, created } = backupDaily(db, config.backupDir, { keep: config.backupKeep });
+    const { file, created } = backupDaily(db, config.backupDir, { keep: config.backupKeep, hour: config.backupHour });
     if (created) app.log.info({ file }, 'database backup written');
   } catch (err) {
     app.log.error(err, 'database backup failed');

@@ -2,6 +2,10 @@ import path from 'node:path';
 import { parseTrustedProxies } from './net.js';
 
 export function loadConfig(env = process.env) {
+  const backupHour = Number(env.FF_BACKUP_HOUR || 2);
+  if (!Number.isInteger(backupHour) || backupHour < 0 || backupHour > 23) {
+    throw new Error(`FF_BACKUP_HOUR must be a whole hour from 0 to 23, got "${env.FF_BACKUP_HOUR}"`);
+  }
   const dataDir = path.resolve(env.FF_DATA_DIR ?? 'data');
   return {
     host: env.HOST ?? '0.0.0.0',
@@ -10,6 +14,7 @@ export function loadConfig(env = process.env) {
     dbFile: path.join(dataDir, 'family-flow.db'),
     backupDir: path.join(dataDir, 'backups'),
     backupKeep: Number(env.FF_BACKUP_KEEP ?? 7),
+    backupHour,
     trustedProxies: parseTrustedProxies(env.FF_TRUSTED_PROXIES),
     rateLimitFactor: Number(env.FF_RATE_LIMIT_FACTOR ?? 1),
     // The mail agent stays off until a mailbox and its password are set.
