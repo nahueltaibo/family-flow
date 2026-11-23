@@ -23,6 +23,7 @@ import meRoutes from './routes/me.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
 import routineRoutes from './routes/routines.js';
+import screenRoutes from './routes/screen.js';
 import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import streamRoutes from './routes/stream.js';
@@ -94,6 +95,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(deviceRoutes);
   app.register(auditRoutes);
   app.register(taskRoutes);
+  app.register(screenRoutes);
   app.register(routineRoutes);
   app.register(dayRoutes);
   app.register(rewardRoutes);

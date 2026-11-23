@@ -281,31 +281,15 @@ code { font: 13px/18px ui-monospace, Consolas, monospace; }
 
 body.on-screen .page { max-width: none; padding: 16px; }
 body.on-screen .brand { display: none; }
-.screen { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 16px; min-height: calc(100vh - 32px); }
-.screen-detail { display: flex; flex-direction: column; gap: 12px; }
-.screen-clock { display: flex; flex-direction: column; }
 .screen-time { font: 600 64px/1 Outfit, Inter, sans-serif; }
 .screen-date { font: 500 20px/28px Outfit, Inter, sans-serif; color: var(--ink-muted); }
 .screen-card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-.grow-card { flex: 1; }
 .screen-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
-.screen-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.screen-main h2 { font-size: 26px; line-height: 32px; }
-.screen-event { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 18px; }
-.screen-event-time { font-weight: 600; font-variant-numeric: tabular-nums; }
-.screen-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: auto; }
-.screen-person {
-  min-height: 140px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); font: inherit; cursor: pointer;
-}
-.screen-person .progress { width: 100%; }
-.screen-next { text-align: center; }
 .screen-night-note { margin: 0; font: 500 20px/28px Outfit, Inter, sans-serif; }
 .focus-bar { position: sticky; top: 0; z-index: 2; }
 .offline { position: fixed; top: 8px; left: 16px; right: 16px; z-index: 3; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); padding: 10px 14px; border-radius: var(--radius-md); background: var(--critical); color: var(--on-accent); font-weight: 600; }
 .night-form { align-items: flex-end; }
 @media (max-width: 760px) {
-  .screen { grid-template-columns: minmax(0, 1fr); }
   .screen-time { font-size: 48px; }
 }
 
@@ -316,6 +300,44 @@ body.on-screen .brand { display: none; }
 .notice-settings { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .home-header { flex-wrap: wrap; }
 .home-header > .grow { min-width: 140px; }
+
+/* The kitchen screen: option E, sized to read from across the room. */
+.kitchen { display: flex; flex-direction: column; gap: 16px; width: 100%; min-height: calc(100vh - 32px); max-width: 1920px; margin: 0 auto; }
+.kitchen-head { display: flex; align-items: center; gap: 24px; min-width: 0; }
+.kitchen-clock { display: flex; flex-direction: column; flex: none; }
+.kitchen-clock .screen-date { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.kitchen-soon { min-width: 0; overflow: hidden; }
+.live-dot { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); font-size: 14px; }
+.live-dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--good, #2e9d6b); }
+.kitchen-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+.kitchen-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.kitchen-person { background: var(--surface-raised); border: 1px solid var(--line); border-top: 4px solid var(--who); border-radius: var(--radius-lg); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.kitchen-who { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 48px; }
+.kitchen-task { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: 500 18px/24px Inter, sans-serif; text-align: left; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.kitchen-task.done { color: var(--ink-muted); }
+.kitchen-task.done .grow { text-decoration: line-through; }
+.kitchen-task.pending { border-color: var(--warn, #d08a1c); }
+.kitchen-task.upcoming, .kitchen-task.missed { color: var(--ink-muted); }
+.kitchen-when { color: var(--ink-muted); white-space: nowrap; }
+.kitchen-task .tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--who, var(--accent)); }
+.kitchen-shop { position: sticky; top: 16px; }
+/* The week fills the rest of the screen, as the bottom half of option E. */
+.kitchen .ahead { flex: 1; min-height: 200px; }
+.kitchen .ahead-day { overflow-x: hidden; }
+.kitchen-shop .add-item .btn { font-size: 16px; padding: 0 16px; white-space: nowrap; }
+/* Room for the error line from the start, so the pad doesn't jump under a finger. */
+.pin-sheet .error { min-height: 24px; }
+.kitchen-flash { margin: 0; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
+.pin-sheet, .parent-sheet { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.parent-sheet .stack { display: flex; flex-direction: column; gap: 8px; }
+.parent-sheet .btn { min-height: 52px; }
+.who { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 1023px) {
+  .kitchen-top { grid-template-columns: minmax(0, 1fr); }
+  .kitchen-head { flex-wrap: wrap; }
+  .kitchen-soon { order: 3; flex-basis: 100%; }
+}
 
 /* --- Bigger screens: tablet from 640 px, laptop from 1024, wide from 1600 (web/layout.js) --- */
 .icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

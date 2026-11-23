@@ -45,9 +45,54 @@ const listQuery = {
 };
 const reviewBody = { type: 'object', required: ['decision'], additionalProperties: false, properties: { decision: { enum: ['approve', 'reject'] } } };
 
+const isParent = (member) => member.role === 'admin' || member.role === 'parent';
+const targetOf = (task) => ({ type: 'task', id: task.id, name: task.title });
+const findTask = (db, id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+
+/** `actor` ticks `task`: their own, or a kid's as a parent, which is the approval too. Returns { code, body }. */
+export function completeTask(app, task, actor) {
+  const { db } = app;
+  const forKid = task.member_id !== actor.id;
+  if (forKid && !isParent(actor)) return { code: 403, body: { error: 'You can only tick your own tasks.' } };
+  const now = app.now();
+  const state = taskState(task, now);
+  if (state === 'done') return { code: 409, body: { error: 'Already done.' } };
+  if (state === 'upcoming') return { code: 409, body: { error: 'This one isn’t open yet.' } };
+  if (state === 'missed') return { code: 409, body: { error: 'Too late, this one expired.' } };
+
+  const late = now > Date.parse(task.due_at) ? 1 : 0;
+  const review = !task.needs_approval ? null : forKid ? 'approved' : 'pending';
+  const nowIso = new Date(now).toISOString();
+  db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = ?, review = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
+    .run(nowIso, actor.id, late, review, forKid && review ? actor.id : null, forKid && review ? nowIso : null, task.id);
+  const forName = forKid && db.prepare('SELECT name FROM members WHERE id = ?').get(task.member_id)?.name;
+  const detail = { ...(late ? { late: true } : {}), ...(forKid ? { for: forName } : {}) };
+  recordAudit(app, task.household_id, { member: actor, action: 'task.completed', target: targetOf(task), detail: Object.keys(detail).length ? detail : null });
+  if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${actor.name} marked “${task.title}” done`, body: late ? 'It was late, so no reward.' : null });
+  if (review === 'pending') notify(app, { householdId: task.household_id, to: 'parents', except: actor.id, kind: 'approval', title: `${actor.name} did “${task.title}”`, body: 'Waiting for your OK.' });
+  settleAfterTaskChange(app, task, actor.id);
+  app.events.publish('tasks.changed', { householdId: task.household_id, id: task.id });
+  return { code: 200, body: { task: publicTask(findTask(db, task.id), now) } };
+}
+
+/** A parent approves a done task, or sends it back to open. Returns { code, body }. */
+export function reviewTask(app, task, actor, approve) {
+  const { db } = app;
+  if (!isParent(actor)) return { code: 403, body: { error: 'Only a parent can do that.' } };
+  if (task.review !== 'pending') return { code: 409, body: { error: 'Nothing to review here.' } };
+  const now = app.nowIso();
+  // A rejected task goes back to open, so it can be done properly before it expires.
+  if (approve) db.prepare("UPDATE tasks SET review = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(actor.id, now, task.id);
+  else db.prepare("UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(actor.id, now, task.id);
+  recordAudit(app, task.household_id, { member: actor, action: approve ? 'task.approved' : 'task.rejected', target: targetOf(task) });
+  notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: approve ? `“${task.title}” is approved` : `“${task.title}” was sent back`, body: approve ? null : 'Do it again before it expires.' });
+  settleAfterTaskChange(app, task, actor.id);
+  app.events.publish('tasks.changed', { householdId: task.household_id, id: task.id });
+  return { code: 200, body: { task: publicTask(findTask(db, task.id), app.now()) } };
+}
+
 export default async function taskRoutes(app) {
   const { db } = app;
-  const isParent = (member) => member.role === 'admin' || member.role === 'parent';
   const memberName = (id) => db.prepare('SELECT name FROM members WHERE id = ?').get(id)?.name;
   const find = (request) => db.prepare('SELECT * FROM tasks WHERE id = ? AND household_id = ?').get(request.params.id, request.member.household_id);
   const target = (task) => ({ type: 'task', id: task.id, name: task.title });
@@ -118,27 +163,8 @@ export default async function taskRoutes(app) {
   app.post('/api/v1/tasks/:id/complete', { config: { access: 'tasks.complete' } }, async (request, reply) => {
     const task = find(request);
     if (!task) return reply404(reply);
-    const forKid = task.member_id !== request.member.id;
-    if (forKid && !isParent(request.member)) return reply.code(403).send({ error: 'You can only tick your own tasks.' });
-    const now = app.now();
-    const state = taskState(task, now);
-    if (state === 'done') return reply.code(409).send({ error: 'Already done.' });
-    if (state === 'upcoming') return reply.code(409).send({ error: 'This one isn’t open yet.' });
-    if (state === 'missed') return reply.code(409).send({ error: 'Too late, this one expired.' });
-
-    const late = now > Date.parse(task.due_at) ? 1 : 0;
-    // A parent ticking it is the approval too.
-    const review = !task.needs_approval ? null : forKid ? 'approved' : 'pending';
-    const nowIso = new Date(now).toISOString();
-    db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = ?, review = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
-      .run(nowIso, request.member.id, late, review, forKid && review ? request.member.id : null, forKid && review ? nowIso : null, task.id);
-    const detail = { ...(late ? { late: true } : {}), ...(forKid ? { for: memberName(task.member_id) } : {}) };
-    recordAudit(app, task.household_id, { member: request.member, action: 'task.completed', target: target(task), detail: Object.keys(detail).length ? detail : null });
-    if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${request.member.name} marked “${task.title}” done`, body: late ? 'It was late, so no reward.' : null });
-    if (review === 'pending') notify(app, { householdId: task.household_id, to: 'parents', except: request.member.id, kind: 'approval', title: `${request.member.name} did “${task.title}”`, body: 'Waiting for your OK.' });
-    settleAfterTaskChange(app, task, request.member.id);
-    changed(task.household_id, task.id);
-    return { task: publicTask(find(request), now) };
+    const { code, body } = completeTask(app, task, request.member);
+    return reply.code(code).send(body);
   });
 
   app.post('/api/v1/tasks/:id/undo', { config: { access: 'tasks.complete' } }, async (request, reply) => {
@@ -158,16 +184,7 @@ export default async function taskRoutes(app) {
   app.post('/api/v1/tasks/:id/review', { config: { access: 'tasks.review' }, schema: { body: reviewBody } }, async (request, reply) => {
     const task = find(request);
     if (!task) return reply404(reply);
-    if (task.review !== 'pending') return reply.code(409).send({ error: 'Nothing to review here.' });
-    const approve = request.body.decision === 'approve';
-    const now = app.nowIso();
-    // A rejected task goes back to open, so it can be done properly before it expires.
-    if (approve) db.prepare("UPDATE tasks SET review = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
-    else db.prepare("UPDATE tasks SET done_at = NULL, done_by = NULL, done_late = NULL, review = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?").run(request.member.id, now, task.id);
-    recordAudit(app, task.household_id, { member: request.member, action: approve ? 'task.approved' : 'task.rejected', target: target(task) });
-    notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: approve ? `“${task.title}” is approved` : `“${task.title}” was sent back`, body: approve ? null : 'Do it again before it expires.' });
-    settleAfterTaskChange(app, task, request.member.id);
-    changed(task.household_id, task.id);
-    return { task: publicTask(find(request), app.now()) };
+    const { code, body } = reviewTask(app, task, request.member, request.body.decision === 'approve');
+    return reply.code(code).send(body);
   });
 }

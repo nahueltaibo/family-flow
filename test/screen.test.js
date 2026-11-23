@@ -119,3 +119,40 @@ test('the family screen takes no per-person grants', async () => {
   const res = await admin.post(`/api/v1/devices/${kitchenId}/members/${kid.id}`, { decision: 'approve' });
   assert.equal(res.statusCode, 409);
 });
+
+test('the family screen ticks with a PIN once, then lets the same kid tick on for a few seconds', async () => {
+  const { app, clock, admin, kid, screen } = await family();
+  const sam = await addMemberWithDevice(app, admin, { ...robin, name: 'Sam', pin: '1357' });
+  const make = async (memberId, extra = {}) => (await admin.post('/api/v1/tasks', { ...task(memberId), ...extra })).json().task.id;
+  const [a, b, c, d] = [await make(kid.id), await make(kid.id), await make(kid.id), await make(sam.id, { needsApproval: true })];
+  const tick = (id, body) => screen.post(`/api/v1/screen/tasks/${id}`, { action: 'complete', ...body });
+
+  assert.equal((await tick(a, { memberId: kid.id })).json().pinNeeded, true);
+  assert.equal((await tick(a, { memberId: kid.id, pin: '0000' })).statusCode, 401);
+  const done = await tick(a, { memberId: kid.id, pin: '2468' });
+  assert.equal(done.statusCode, 200);
+  assert.equal(done.json().task.state, 'done');
+  // The same kid, a moment later: no PIN.
+  clock.add(0.1);
+  assert.equal((await tick(b, { memberId: kid.id })).statusCode, 200);
+  // Someone else always types their own.
+  assert.equal((await tick(d, { memberId: sam.id })).statusCode, 401);
+  assert.equal((await tick(c, { memberId: sam.id, pin: '1357' })).statusCode, 403);
+  clock.add(1);
+  assert.equal((await tick(c, { memberId: kid.id })).json().pinNeeded, true);
+
+  // A kid can't approve; a parent's PIN can.
+  assert.equal((await tick(d, { memberId: sam.id, pin: '1357' })).json().task.review, 'pending');
+  assert.equal((await screen.post(`/api/v1/screen/tasks/${d}`, { action: 'approve', memberId: sam.id, pin: '1357' })).statusCode, 403);
+  const { members } = (await admin.get('/api/v1/members')).json();
+  const parent = members.find((m) => m.role === 'admin');
+  const ok = await screen.post(`/api/v1/screen/tasks/${d}`, { action: 'approve', memberId: parent.id, pin: '1234' });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().task.review, 'approved');
+});
+
+test('only an approved family screen ticks this way', async () => {
+  const { admin, kid } = await family();
+  const id = (await admin.post('/api/v1/tasks', task(kid.id))).json().task.id;
+  assert.equal((await admin.post(`/api/v1/screen/tasks/${id}`, { action: 'complete', memberId: kid.id, pin: '2468' })).statusCode, 403);
+});
