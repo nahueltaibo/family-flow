@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
-import { availablePoints, formatAmount, KINDS, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
+import { availablePoints, balance, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 
@@ -16,13 +16,10 @@ const requestBody = { type: 'object', required: ['catalogId'], additionalPropert
 const decisionBody = { type: 'object', required: ['decision'], additionalProperties: false, properties: { decision: { enum: ['approve', 'reject'] } } };
 const entryBody = {
   type: 'object',
-  required: ['memberId', 'kind', 'type', 'amount'],
+  required: ['memberId', 'amount'],
   additionalProperties: false,
   properties: {
     memberId: { type: 'string', maxLength: 64 },
-    kind: { enum: KINDS },
-    // payout: a positive amount used or paid out. correction: any non-zero change.
-    type: { enum: ['payout', 'correction'] },
     amount: { type: 'integer', minimum: -100000, maximum: 100000 },
     note: { type: ['string', 'null'], maxLength: 80 },
   },
@@ -34,7 +31,7 @@ const publicItem = (r) => ({ id: r.id, title: r.title, icon: r.icon, cost: r.cos
 const publicRequest = (r) => ({
   id: r.id, memberId: r.member_id, title: r.title, icon: r.icon, cost: r.cost, status: r.status, requestedAt: r.requested_at, decidedAt: r.decided_at,
 });
-const publicEntry = (e) => ({ id: e.id, kind: e.kind, amount: e.amount, reason: e.reason, note: e.note, at: e.created_at, date: e.bonus_date });
+const publicEntry = (e) => ({ id: e.id, amount: e.amount, reason: e.reason, note: e.note, at: e.created_at, date: e.bonus_date });
 
 export default async function rewardRoutes(app) {
   const { db } = app;
@@ -128,7 +125,7 @@ export default async function rewardRoutes(app) {
     const item = db.prepare('SELECT * FROM catalog WHERE id = ? AND household_id = ?').get(request.body.catalogId, me.household_id);
     if (!item) return reply.code(404).send({ error: 'No such reward.' });
     const available = availablePoints(db, me.id);
-    if (available < item.cost) return reply.code(409).send({ error: `You need ${item.cost - available} more points.`, available });
+    if (available < item.cost) return reply.code(409).send({ error: `You need ${item.cost - available} more stars.`, available });
     const id = randomUUID();
     db.prepare("INSERT INTO redemptions (id, household_id, member_id, catalog_id, title, icon, cost, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
       .run(id, me.household_id, me.id, item.id, item.title, item.icon, item.cost, app.nowIso());
@@ -153,8 +150,8 @@ export default async function rewardRoutes(app) {
     const approve = request.body.decision === 'approve';
     const kid = memberOf(r.household_id, r.member_id);
     // Undos since the request can have lowered the balance.
-    if (approve && (db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND kind = 'points'").get(r.member_id).n < r.cost)) {
-      return reply.code(409).send({ error: `${kid.name} doesn’t have ${r.cost} points any more.` });
+    if (approve && balance(db, r.member_id) < r.cost) {
+      return reply.code(409).send({ error: `${kid.name} doesn’t have ${r.cost} stars any more.` });
     }
     db.prepare('UPDATE redemptions SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', app.nowIso(), request.member.id, r.id);
     if (approve) {
@@ -164,28 +161,25 @@ export default async function rewardRoutes(app) {
     recordAudit(app, r.household_id, {
       member: request.member, action: approve ? 'reward.approved' : 'reward.rejected', target: { type: 'redemption', id: r.id, name: r.title }, detail: { for: kid.name, cost: r.cost },
     });
-    notify(app, { householdId: r.household_id, to: [r.member_id], kind: 'reward', title: approve ? `“${r.title}” is approved` : `Not now for “${r.title}”`, body: approve ? `★ ${r.cost} spent` : 'Your points are back.' });
+    notify(app, { householdId: r.household_id, to: [r.member_id], kind: 'reward', title: approve ? `“${r.title}” is approved` : `Not now for “${r.title}”`, body: approve ? `★ ${r.cost} spent` : 'Your stars are back.' });
     changed(r.household_id, r.member_id);
     return { request: publicRequest(db.prepare('SELECT * FROM redemptions WHERE id = ?').get(r.id)) };
   });
 
-  // --- Payouts and corrections ------------------------------------------------
+  // --- Corrections -------------------------------------------------------------
 
   app.post('/api/v1/rewards/ledger', { config: { access: 'rewards.manage' }, schema: { body: entryBody } }, async (request, reply) => {
-    const { kind, type, amount } = request.body;
+    const { amount } = request.body;
     const member = memberOf(request.member.household_id, request.body.memberId);
     if (!member) return reply.code(404).send({ error: 'No such member.' });
     if (amount === 0) return reply.code(400).send({ error: 'The amount can’t be 0.' });
-    if (type === 'payout') {
-      if (amount < 0) return reply.code(400).send({ error: 'Pay out a positive amount.' });
-      const balance = db.prepare('SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND kind = ?').get(member.id, kind).n;
-      if (amount > balance) return reply.code(409).send({ error: `${member.name} only has ${formatAmount(kind, balance)}.`, balance });
-    }
+    const have = balance(db, member.id);
+    if (have + amount < 0) return reply.code(409).send({ error: `${member.name} only has ${have} stars.`, balance: have });
     const note = request.body.note?.trim() || null;
-    db.prepare(`INSERT INTO ledger (household_id, member_id, kind, amount, reason, note, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(member.household_id, member.id, kind, type === 'payout' ? -amount : amount, type, note, app.nowIso(), request.member.id);
+    db.prepare(`INSERT INTO ledger (household_id, member_id, kind, amount, reason, note, created_at, created_by) VALUES (?, ?, 'points', ?, 'correction', ?, ?, ?)`)
+      .run(member.household_id, member.id, amount, note, app.nowIso(), request.member.id);
     recordAudit(app, member.household_id, {
-      member: request.member, action: `rewards.${type}`, target: { type: 'member', id: member.id, name: member.name }, detail: { kind, amount, note },
+      member: request.member, action: 'rewards.correction', target: { type: 'member', id: member.id, name: member.name }, detail: { amount, note },
     });
     changed(member.household_id, member.id);
     return reply.code(201).send(memberRewards(app, member, todayFor(app, member.household_id)));

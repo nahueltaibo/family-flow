@@ -3,6 +3,7 @@ import { recordAudit } from '../audit.js';
 import { createDevice, startSession } from '../auth.js';
 import { transaction } from '../db/index.js';
 import { hashPin, PIN_PATTERN } from '../pin.js';
+import { seedCatalog } from '../rewards.js';
 
 const DEFAULT_ADMIN_COLOR = '#6ca8ff';
 
@@ -73,6 +74,7 @@ export default async function setupRoutes(app) {
         .run(householdId, name, household.timezone, now);
       app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now);
+      seedCatalog(app, householdId);
       return true;
     });
     if (!created) return reply.code(409).send({ error: 'Family Flow is already set up.' });

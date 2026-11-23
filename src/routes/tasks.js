@@ -2,15 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
 import { settleAfterTaskChange, settleDay } from '../rewards.js';
-import { householdOf, materialize, publicTask, REWARD_KINDS, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
+import { householdOf, materialize, publicTask, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
 
 export const rewardSchema = {
   type: 'object',
-  required: ['kind', 'amount'],
+  required: ['amount'],
   additionalProperties: false,
   properties: {
-    kind: { enum: REWARD_KINDS },
     amount: { type: 'integer', minimum: 0, maximum: 100000 },
   },
 };
@@ -136,7 +135,7 @@ export default async function taskRoutes(app) {
     const task = {
       id: randomUUID(), member_id: member.id, date: body.date, title, icon: body.icon || null,
       show_at: at(body.showAt), due_at: at(body.dueAt), expires_at: at(body.expiresAt),
-      reward_kind: body.reward.kind, reward_amount: body.reward.amount, needs_approval: body.needsApproval ? 1 : 0,
+      reward_kind: 'points', reward_amount: body.reward.amount, needs_approval: body.needsApproval ? 1 : 0,
     };
     db.prepare(`INSERT INTO tasks (id, household_id, member_id, date, title, icon, show_at, due_at, expires_at,
       reward_kind, reward_amount, needs_approval, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)

@@ -25,7 +25,7 @@ function bearer(app, token) {
 
 const event = { title: 'Swim', allDay: false, startDate: '2026-11-24', startTime: '16:00', endDate: '2026-11-24', endTime: '17:00' };
 const task = (memberId, amount = 0) => ({
-  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '09:00', dueAt: '10:30', expiresAt: '11:00', reward: { kind: 'points', amount },
+  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '09:00', dueAt: '10:30', expiresAt: '11:00', reward: { amount },
 });
 
 test('parents make tokens for themselves; only an admin lets Claude act on its own', async () => {
@@ -58,7 +58,7 @@ test('acting for a parent, Claude does what they can, minus ticks, approvals, re
 
   assert.equal((await claude.post('/api/v1/events', event)).statusCode, 201);
   assert.equal((await claude.post('/api/v1/routines', {
-    title: 'Brush teeth', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { kind: 'points', amount: 5 },
+    title: 'Brush teeth', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { amount: 5 },
   })).statusCode, 201);
   const t = (await claude.post('/api/v1/tasks', task(kid.id, 5))).json().task;
   assert.equal(t.reward.amount, 5);
@@ -66,7 +66,7 @@ test('acting for a parent, Claude does what they can, minus ticks, approvals, re
   for (const [method, url, body] of [
     ['post', `/api/v1/tasks/${t.id}/complete`],
     ['post', `/api/v1/tasks/${t.id}/review`, { decision: 'approve' }],
-    ['post', '/api/v1/rewards/ledger', { memberId: kid.id, kind: 'points', type: 'correction', amount: 100 }],
+    ['post', '/api/v1/rewards/ledger', { memberId: kid.id, amount: 100 }],
     ['post', '/api/v1/members', { name: 'X', role: 'kid', color: '#000000', pin: '1111' }],
     ['get', '/api/v1/devices'],
     ['post', '/api/v1/feeds', { name: 'X', url: 'https://example.com/x.ics' }],
@@ -113,7 +113,7 @@ test('on its own, Claude adds events, list items and reward-free tasks, and noth
   assert.match(paid.json().error, /no reward/);
 
   for (const [method, url, body] of [
-    ['post', '/api/v1/routines', { title: 'X', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { kind: 'points', amount: 0 } }],
+    ['post', '/api/v1/routines', { title: 'X', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { amount: 0 } }],
     ['put', '/api/v1/days/2026-11-24', { types: [] }],
     ['post', '/api/v1/lists', { name: 'Mine' }],
     ['get', `/api/v1/rewards/members/${kid.id}`],

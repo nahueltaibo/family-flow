@@ -33,7 +33,7 @@ function publicRoutine(r, memberIds) {
     showAt: r.show_at,
     dueAt: r.due_at,
     expiresAt: r.expires_at,
-    reward: { kind: r.reward_kind, amount: r.reward_amount },
+    reward: { amount: r.reward_amount },
     needsApproval: Boolean(r.needs_approval),
   };
 }
@@ -71,7 +71,7 @@ export default async function routineRoutes(app) {
     db.prepare(`INSERT INTO routines (id, household_id, title, icon, day_types, weekdays, show_at, due_at, expires_at,
       reward_kind, reward_amount, needs_approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, householdId, title, b.icon || null, JSON.stringify(b.dayTypes), b.weekdays ? JSON.stringify(b.weekdays) : null,
-        b.showAt, b.dueAt, b.expiresAt, b.reward.kind, b.reward.amount, b.needsApproval ? 1 : 0, app.nowIso());
+        b.showAt, b.dueAt, b.expiresAt, 'points', b.reward.amount, b.needsApproval ? 1 : 0, app.nowIso());
     setMembers(id, b.memberIds);
     recordAudit(app, householdId, { member: request.member, action: 'routine.created', target: { type: 'routine', id, name: title } });
     applyToday(householdId, id);
@@ -91,7 +91,7 @@ export default async function routineRoutes(app) {
     db.prepare(`UPDATE routines SET title = ?, icon = ?, day_types = ?, weekdays = ?, show_at = ?, due_at = ?, expires_at = ?,
       reward_kind = ?, reward_amount = ?, needs_approval = ? WHERE id = ?`)
       .run(next.title, next.icon || null, JSON.stringify(next.dayTypes), next.weekdays ? JSON.stringify(next.weekdays) : null,
-        next.showAt, next.dueAt, next.expiresAt, next.reward.kind, next.reward.amount, next.needsApproval ? 1 : 0, routine.id);
+        next.showAt, next.dueAt, next.expiresAt, 'points', next.reward.amount, next.needsApproval ? 1 : 0, routine.id);
     setMembers(routine.id, next.memberIds);
     recordAudit(app, routine.household_id, {
       member: request.member, action: 'routine.updated', target: { type: 'routine', id: routine.id, name: next.title },

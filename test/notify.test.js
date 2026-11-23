@@ -24,7 +24,7 @@ async function family({ push, mailer = null, address = '142.250.1.1' } = {}) {
 const bell = async (c) => (await c.get('/api/v1/notifications')).json();
 const give = async (admin, memberId, extra = {}) => (await admin.post('/api/v1/tasks', {
   memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '07:30', dueAt: '08:00', expiresAt: '09:00',
-  reward: { kind: 'points', amount: 5 }, ...extra,
+  reward: { amount: 5 }, ...extra,
 })).json().task.id;
 
 test('a task waiting for approval reaches every parent, and the review reaches the kid', async () => {

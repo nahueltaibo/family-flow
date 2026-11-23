@@ -1,20 +1,16 @@
 import { api, avatar, h, timeAgo } from './dom.js';
-import { ICONS, rewardText } from './tasks.js';
-
-export function balancesLine(b) {
-  return [rewardText({ kind: 'points', amount: b.points }), rewardText({ kind: 'minutes', amount: b.minutes }), rewardText({ kind: 'cents', amount: b.cents })];
-}
+import { ICONS, starsText } from './tasks.js';
 
 const streakText = (n) => (n > 0 ? `🔥 ${n}-day streak` : 'No streak yet');
 
 function entryText(e) {
-  const amount = rewardText({ kind: e.kind, amount: Math.abs(e.amount) });
+  const amount = starsText(Math.abs(e.amount));
   const sign = e.amount >= 0 ? '+' : '−';
   const what = {
     task: e.amount >= 0 ? e.note : `${e.note} (taken back)`,
     bonus: e.amount >= 0 ? 'All done on time' : 'All-done bonus taken back',
     redeem: `Spent on ${e.note}`,
-    payout: e.kind === 'cents' ? 'Paid out' : 'Screen time used',
+    payout: e.note ? `Used: ${e.note}` : 'Used',
     correction: e.note ? `Correction: ${e.note}` : 'Correction',
   }[e.reason];
   return [what, `${sign}${amount}`];
@@ -57,7 +53,7 @@ export async function myRewardsPanel(ctx) {
 
   return h('section', { class: 'panel' },
     h('h2', {}, 'Your rewards'),
-    h('div', { class: 'balances' }, balancesLine(mine.balances).map((text) => h('span', { class: 'balance' }, text))),
+    h('div', { class: 'balances' }, h('span', { class: 'balance' }, starsText(mine.points))),
     h('p', { class: 'small' }, streakText(mine.streak)),
     pending.length > 0 && h('div', {},
       h('b', {}, 'Waiting for a parent'),
@@ -66,7 +62,7 @@ export async function myRewardsPanel(ctx) {
         h('span', { class: 'grow' }, `${r.title} · ★ ${r.cost}`),
         h('button', { class: 'btn', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}`, { method: 'DELETE' })) }, 'Cancel')))),
     decided.map((r) => h('p', { class: 'small' }, r.status === 'approved' ? `✓ ${r.title} approved` : `${r.title} wasn’t approved this time`)),
-    items.length > 0 && h('b', {}, 'Spend your points'),
+    items.length > 0 && h('b', {}, 'Spend your stars'),
     items.map((item) => {
       const short = item.cost - mine.availablePoints;
       return h('div', { class: 'item' },
@@ -98,12 +94,12 @@ export async function rewardsPanel(ctx) {
   const name = (id) => ctx.state.members.find((m) => m.id === id);
   const kidsFirst = overview.members
     .map((r) => ({ ...r, member: name(r.memberId) }))
-    .filter((r) => r.member && (r.member.role === 'kid' || r.balances.points || r.balances.minutes || r.balances.cents));
+    .filter((r) => r.member && (r.member.role === 'kid' || r.points));
 
   return h('section', { class: 'panel' },
     h('h2', {}, 'Rewards'),
     overview.requests.length > 0 && h('div', { class: 'panel accent inner' },
-      h('b', {}, 'Asking to spend points'),
+      h('b', {}, 'Asking to spend stars'),
       overview.requests.map((r) => h('div', { class: 'item' },
         h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '🎁'),
         h('div', { class: 'grow' }, h('b', {}, `${name(r.memberId)?.name}: ${r.title}`), h('span', { class: 'muted small block' }, `★ ${r.cost} · asked ${timeAgo(r.requestedAt)}`)),
@@ -113,12 +109,12 @@ export async function rewardsPanel(ctx) {
       avatar(r.member),
       h('div', { class: 'grow' },
         h('b', {}, r.member.name),
-        h('span', { class: 'small block' }, balancesLine(r.balances).join(' · ')),
+        h('span', { class: 'small block' }, starsText(r.points)),
         h('span', { class: 'muted small block' }, streakText(r.streak))),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`) }, 'Use or adjust')))),
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`) }, 'Adjust')))),
     error,
     h('details', { class: 'history', open: catalogOpen || ctx.form?.startsWith('catalog'), ontoggle: (event) => { catalogOpen = event.currentTarget.open; } },
-      h('summary', {}, `Things points buy (${items.length})`),
+      h('summary', {}, `Things stars buy (${items.length})`),
       items.map((item) => (ctx.form === `catalog:${item.id}` ? catalogForm(ctx, item) : h('div', { class: 'item' },
         h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
         h('span', { class: 'grow' }, `${item.title} · ★ ${item.cost}`),
@@ -154,25 +150,15 @@ function formShell(ctx, children, onSubmit, submitLabel, extra) {
 }
 
 function ledgerForm(ctx, r) {
-  const type = h('select', {},
-    h('option', { value: 'minutes:payout' }, 'Screen time used (minutes)'),
-    h('option', { value: 'cents:payout' }, 'Money paid out ($)'),
-    h('option', { value: 'points:correction' }, 'Correct points (+ or −)'),
-    h('option', { value: 'minutes:correction' }, 'Correct screen time (+ or − minutes)'),
-    h('option', { value: 'cents:correction' }, 'Correct money (+ or − $)'));
-  const amount = h('input', { type: 'number', step: 'any', required: true });
+  const amount = h('input', { type: 'number', step: 1, required: true });
   const note = h('input', { maxLength: 80, placeholder: 'Optional' });
   return formShell(ctx, [
-    h('b', {}, `${r.member.name}: ${balancesLine(r.balances).join(' · ')}`),
-    field('What', type), field('Amount', amount), field('Note', note),
-  ], () => {
-    const [kind, kindType] = type.value.split(':');
-    const value = Number(amount.value);
-    return api('/rewards/ledger', {
-      method: 'POST',
-      body: { memberId: r.memberId, kind, type: kindType, amount: Math.round(kind === 'cents' ? value * 100 : value), note: note.value || null },
-    });
-  }, 'Save');
+    h('b', {}, `${r.member.name}: ${starsText(r.points)}`),
+    field('Stars to add (+) or take away (−)', amount), field('Note', note),
+  ], () => api('/rewards/ledger', {
+    method: 'POST',
+    body: { memberId: r.memberId, amount: Math.round(Number(amount.value)), note: note.value || null },
+  }), 'Save');
 }
 
 function catalogForm(ctx, item) {
@@ -180,13 +166,13 @@ function catalogForm(ctx, item) {
   const cost = h('input', { type: 'number', min: 1, step: 1, required: true, value: item?.cost ?? 50 });
   let icon = item?.icon ?? '🎁';
   const icons = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
-  const choices = ['🎁', '🎬', '🍦', '🎮', '📱', '🧗', '🍕', '🌙', ...ICONS.slice(0, 4)];
+  const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', ...ICONS.slice(0, 4)];
   const paint = () => icons.replaceChildren(...choices.map((i) => h('button', {
     class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i, onclick: () => { icon = i; paint(); },
   }, i)));
   paint();
   return formShell(ctx, [
-    field('What it is', title), h('div', { class: 'field' }, h('span', {}, 'Icon'), icons), field('Points it costs', cost),
+    field('What it is', title), h('div', { class: 'field' }, h('span', {}, 'Icon'), icons), field('Stars it costs', cost),
   ], () => api(item ? `/rewards/catalog/${item.id}` : '/rewards/catalog', {
     method: item ? 'PATCH' : 'POST',
     body: { title: title.value, icon, cost: Math.round(Number(cost.value)) },
@@ -204,7 +190,7 @@ function catalogForm(ctx, item) {
 
 function bonusForm(ctx, current) {
   const points = h('input', { type: 'number', min: 0, max: 1000, step: 1, required: true, value: current });
-  return formShell(ctx, [field('All-done bonus (points, 0 turns it off)', points)],
+  return formShell(ctx, [field('All-done bonus (stars, 0 turns it off)', points)],
     () => api('/rewards/settings', { method: 'PATCH', body: { bonusPoints: Math.round(Number(points.value)) } }), 'Save');
 }
 
@@ -217,7 +203,6 @@ export async function weekPanel(ctx, today) {
   const week = await api(`/rewards/week?start=${monday}`);
   const label = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const move = (n) => () => { weekOffset = n === 0 ? 0 : weekOffset + n; ctx.rerender(); };
-  const money = (o) => balancesLine(o).filter((_, i) => [o.points, o.minutes, o.cents][i]).join(' · ') || 'nothing';
 
   return h('section', { class: 'panel' },
     h('h2', {}, weekOffset === 0 ? 'This week' : `Week of ${label(week.start)}`),
@@ -237,7 +222,7 @@ export async function weekPanel(ctx, today) {
             `${s.onTime} on time`, s.waiting && `${s.waiting} waiting for you`, `${s.late} late`, `${s.missed} missed of ${s.tasks}`,
             `${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`,
           ].filter(Boolean).join(' · ')),
-          h('span', { class: 'muted small block' }, [`Earned ${money(s.earned)}`, `used ${money(s.spent)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
+          h('span', { class: 'muted small block' }, [`Earned ${starsText(s.earned)}`, `spent ${starsText(s.spent)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
     }));
 }
 

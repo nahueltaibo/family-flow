@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { dateIn, weekdayOf, zonedToUtc } from './time.js';
 
 export const DAY_TYPES = ['school', 'work', 'weekend', 'holiday'];
-export const REWARD_KINDS = ['points', 'minutes', 'cents'];
 /** How long the person who ticked a task can take it back. Parents can undo any time. */
 export const UNDO_MS = 10_000;
 
@@ -85,7 +84,7 @@ export function publicTask(task, now) {
     showAt: task.show_at,
     dueAt: task.due_at,
     expiresAt: task.expires_at,
-    reward: { kind: task.reward_kind, amount: task.reward_amount },
+    reward: { amount: task.reward_amount },
     needsApproval: Boolean(task.needs_approval),
     state: taskState(task, now),
     doneAt: task.done_at,

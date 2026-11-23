@@ -28,7 +28,7 @@ Lists (id, name, kind):
 {thread}
 Use the people's ids in memberIds and memberId. "I", "me" and "my" mean the sender.
 Events: keep titles short, like a calendar entry; put details worth keeping in notes. Leave out times for all-day events. Only events with a date; skip anything already past.
-Tasks are things one person must do by a time on a day; show at is when it appears, due at is when it's on time until, expires at is when it's gone. Rewards are points, minutes (screen time) or cents (money).
+Tasks are things one person must do by a time on a day; show at is when it appears, due at is when it's on time until, expires at is when it's gone. Rewards are stars.
 List items: one add_list_item per item, with text like "2 avocados".
 Use set_day_type for days off school or work, like a PD day (["work"] for everyone) or a sick day ([] for one person).
 If nothing in the email belongs in the app, return no actions and say why in note.
