@@ -27,7 +27,13 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Feed the fish');
 
   const kid = await devices.as(milo);
-  await kid.getByRole('button', { name: 'Done: Feed the fish' }).click();
+  const done = kid.getByRole('button', { name: 'Done: Feed the fish' });
+  // Kid targets are 56px; stars are gold on pale gold.
+  expect(await done.boundingBox()).toMatchObject({ width: 56, height: 56 });
+  const stars = kid.locator('.task-card', { hasText: 'Feed the fish' }).locator('.reward');
+  await expect(stars).toHaveCSS('color', 'rgb(150, 96, 15)');
+  await expect(stars).toHaveCSS('background-color', 'rgb(251, 239, 214)');
+  await done.click();
   const card = await doneCard(kid, 'Feed the fish');
   await expect(card).toContainText('Done on time');
   await card.getByRole('button', { name: 'Undo' }).click();
