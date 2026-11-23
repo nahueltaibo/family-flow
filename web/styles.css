@@ -416,3 +416,4 @@ h2 + .device { border-top: 0; }
 .device-people .item { padding: 6px 0; }
 .device-add { padding-top: 6px; }
 .device-add select { min-width: 0; }
+.device > .row > .grow { flex: 1 1 180px; }
