@@ -112,7 +112,8 @@ export async function todayCard(ctx, { title = 'Today', onlyFor = null, weather 
   const shown = openEarlier.has(today) ? events : events.filter((o) => !past.includes(o));
   const w = forecast.days?.[today];
   return h('section', { class: 'panel today-card' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, title),
+    h('h2', {}, title),
+    h('div', { class: 'row' },
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Calendar ›'),
       onAdd && h('button', { class: 'btn', type: 'button', onclick: onAdd }, 'Add an event')),
     w && h('div', { class: 'ahead-weather' },

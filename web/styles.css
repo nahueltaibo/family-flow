@@ -505,3 +505,7 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
   /* A kid on a landscape tablet or laptop: tasks and lists over their week. */
   body:not(.shell) .today-e { height: calc(100vh - 200px); min-height: 560px; }
 }
+@media (max-width: 639px) {
+  .narrow-head .muted.small { display: none; }
+  .narrow-head .hello { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

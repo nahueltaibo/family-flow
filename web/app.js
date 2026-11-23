@@ -808,8 +808,9 @@ function activityPanel(entries) {
       h('span', { class: 'muted small nowrap' }, timeAgo(e.at)))));
 }
 
+// A new layout redraws even with a form open; only text being typed holds it back.
 const currentLayout = watchLayout(() => {
-  if (state?.member && !screen.form && !typing()) render().catch(() => {});
+  if (state?.member && !typing()) render().catch(() => {});
 });
 
 // On a computer, Esc closes the side panel.
