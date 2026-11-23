@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { publicMember } from '../auth.js';
 import { hashPin, PIN_PATTERN } from '../pin.js';
+import { DATE_PATTERN, isRealDate } from '../time.js';
 
 const fields = {
   name: { type: 'string', minLength: 1, maxLength: 40 },
@@ -9,6 +10,7 @@ const fields = {
   color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
   avatar: { type: ['string', 'null'], maxLength: 8 },
   pin: { type: 'string', pattern: PIN_PATTERN.source },
+  birthday: { type: ['string', 'null'], pattern: DATE_PATTERN },
 };
 const createBody = { type: 'object', required: ['name', 'role', 'color', 'pin'], additionalProperties: false, properties: fields };
 const updateBody = { type: 'object', minProperties: 1, additionalProperties: false, properties: fields };
@@ -28,9 +30,10 @@ export default async function memberRoutes(app) {
     const { role, color, pin } = request.body;
     const name = request.body.name.trim();
     if (!name) return reply.code(400).send({ error: 'The name can’t be blank.' });
-    const member = { id: randomUUID(), household_id: request.member.household_id, name, role, color, avatar: request.body.avatar || null };
-    db.prepare('INSERT INTO members (id, household_id, name, role, color, avatar, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(member.id, member.household_id, name, role, color, member.avatar, await hashPin(pin), app.nowIso());
+    if (request.body.birthday && !isRealDate(request.body.birthday)) return reply.code(400).send({ error: 'That birthday isn’t a real date.' });
+    const member = { id: randomUUID(), household_id: request.member.household_id, name, role, color, avatar: request.body.avatar || null, birthday: request.body.birthday || null };
+    db.prepare('INSERT INTO members (id, household_id, name, role, color, avatar, birthday, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(member.id, member.household_id, name, role, color, member.avatar, member.birthday, await hashPin(pin), app.nowIso());
     recordAudit(app, member.household_id, { member: request.member, action: 'member.created', target: { type: 'member', id: member.id, name }, detail: { role } });
     changed(member);
     return reply.code(201).send({ member: publicMember(member) });
@@ -43,15 +46,17 @@ export default async function memberRoutes(app) {
     const name = request.body.name?.trim();
     if (request.body.name !== undefined && !name) return reply.code(400).send({ error: 'The name can’t be blank.' });
     if (role && role !== 'admin' && isLastAdmin(member)) return reply.code(409).send({ error: 'A family needs at least one admin.' });
+    if (request.body.birthday && !isRealDate(request.body.birthday)) return reply.code(400).send({ error: 'That birthday isn’t a real date.' });
 
     const next = {
       name: name ?? member.name,
       role: role ?? member.role,
       color: color ?? member.color,
       avatar: request.body.avatar === undefined ? member.avatar : request.body.avatar || null,
+      birthday: request.body.birthday === undefined ? member.birthday : request.body.birthday || null,
     };
-    db.prepare('UPDATE members SET name = ?, role = ?, color = ?, avatar = ? WHERE id = ?').run(next.name, next.role, next.color, next.avatar, member.id);
-    const detail = Object.fromEntries(['name', 'role', 'color', 'avatar'].filter((k) => next[k] !== member[k]).map((k) => [k, next[k]]));
+    db.prepare('UPDATE members SET name = ?, role = ?, color = ?, avatar = ?, birthday = ? WHERE id = ?').run(next.name, next.role, next.color, next.avatar, next.birthday, member.id);
+    const detail = Object.fromEntries(['name', 'role', 'color', 'avatar', 'birthday'].filter((k) => next[k] !== member[k]).map((k) => [k, next[k]]));
 
     if (pin) {
       db.prepare('UPDATE members SET pin_hash = ?, failed_pin_attempts = 0, locked_until = NULL WHERE id = ?').run(await hashPin(pin), member.id);

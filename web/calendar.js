@@ -54,20 +54,6 @@ export async function weatherCard(ctx) {
       : h('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => ctx.openForm('location') }, 'Change town')));
 }
 
-/** The weather in one line for the laptop header. An admin's tap opens the town setting. */
-export async function weatherChip(ctx) {
-  const weather = await api('/weather').catch(() => ({}));
-  const day = weather.days?.[ctx.tasks.today];
-  const admin = ctx.state.member.role === 'admin';
-  const go = () => ctx.goSection('family');
-  if (!day) return admin ? h('button', { class: 'top-chip', type: 'button', onclick: go }, 'Set your town for the weather') : null;
-  const text = `${WEATHER_ICON[day.kind]} ${day.hi}° / ${day.lo}°${weather.wear ? ` · ${weather.wear.title}` : ''}`;
-  const chip = admin
-    ? h('button', { class: 'top-chip', type: 'button', title: `${day.text} · ${weather.location}. Change the town in Family and devices.`, onclick: go }, text)
-    : h('span', { class: 'top-chip', title: `${day.text} · ${weather.location}` }, text);
-  return [chip, weather.alert && h('span', { class: 'top-chip alert-chip', title: weather.alert.detail }, weather.alert.title)];
-}
-
 function locationForm(ctx) {
   const query = h('input', { required: true, minLength: 2, maxLength: 80, placeholder: 'Toronto', autocomplete: 'address-level2' });
   const results = h('div');
@@ -258,34 +244,6 @@ function gridFor(ctx, from, today, occurrences, { onSlot, hourPx }) {
   });
 }
 
-/** This week beside Today on a wide screen. Picking a slot opens the Calendar with the form. */
-export async function weekPane(ctx) {
-  const today = ctx.tasks.today;
-  const from = mondayOf(today);
-  const { occurrences } = await api(`/events?from=${from}&to=${addDays(from, 6)}`);
-  const parent = isParent(ctx);
-  return h('section', { class: 'panel week-pane', 'aria-label': 'This week' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'This week'),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open calendar')),
-    gridFor(ctx, from, today, occurrences, {
-      hourPx: 60,
-      onSlot: parent && ((slot) => { view.mode = 'week'; view.anchor = slot.date; view.selected = slot.date; startEvent(slot); ctx.openForm('event:new', 'calendar'); }),
-    }));
-}
-
-/** Today's events in a short list, for the laptop's Today page. */
-export async function agendaCard(ctx) {
-  const today = ctx.tasks.today;
-  const { occurrences } = await api(`/events?from=${today}&to=${today}`);
-  const items = onDay(occurrences, today);
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Today’s events'),
-    h('div', { class: 'row' },
-      isParent(ctx) && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('event:new', 'calendar') }, 'Add an event'),
-      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open the week')),
-    items.length ? items.map((o) => eventRow({ ...ctx, openForm: (f) => ctx.openForm(f, 'calendar') }, o, today)) : h('p', { class: 'muted' }, 'Nothing planned today.'));
-}
-
 function eventForm(ctx, event, date) {
   const error = errorLine();
   const start = event ? null : draft;
@@ -307,6 +265,7 @@ function eventForm(ctx, event, date) {
   const until = h('input', { type: 'date', value: event?.repeat?.until ?? '' });
   const location = h('input', { maxLength: 120, value: event?.location ?? '' });
   const notes = h('textarea', { maxLength: 500, rows: 2 }, event?.notes ?? '');
+  const countdown = h('input', { type: 'checkbox', checked: event?.countdown ?? false });
   const times = h('div', { class: 'times two' }, field('Starts', startTime), field('Ends', endTime));
   const weekly = field('On these days (none ticked means the start’s weekday)', byday);
   const untilField = field('Repeat until (optional)', until);
@@ -346,6 +305,7 @@ function eventForm(ctx, event, date) {
         endTime: allDay.checked ? null : endTime.value,
         location: location.value || null,
         notes: notes.value || null,
+        countdown: countdown.checked,
         repeat: freq.value ? { freq: freq.value, byday: freq.value === 'weekly' && days.length ? days : undefined, until: until.value || null } : null,
       };
       if (body.repeat && !body.repeat.byday) delete body.repeat.byday;
@@ -364,6 +324,7 @@ function eventForm(ctx, event, date) {
   times,
   field('Repeats', freq), weekly, untilField,
   field('Where', location), field('Notes', notes),
+  h('label', { class: 'check' }, countdown, 'Count down to it on Today, like a birthday or a trip'),
   error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, event ? 'Save' : 'Add'),

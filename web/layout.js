@@ -2,6 +2,8 @@ import { h } from './dom.js';
 
 /** Where each layout starts, in CSS px of the window's width. Kept in step with styles.css. */
 export const BREAKPOINTS = { tablet: 640, laptop: 1024, wide: 1600 };
+/** From here the side menu stays open by default; narrower screens fold it to icons. */
+export const MENU_OPEN_FROM = 2200;
 
 export function layoutOf(width) {
   if (width >= BREAKPOINTS.wide) return 'wide';
@@ -80,12 +82,18 @@ export function sectionsFor(role) {
   ].filter(Boolean).map(([key, label]) => ({ key, label }));
 }
 
-export function sideNav({ role, current, household, onPick, badges = {} }) {
-  return h('aside', { class: 'side' },
-    h('div', { class: 'side-brand' }, h('span', { class: 'brand-mark' }), h('b', {}, household)),
+export function sideNav({ role, current, household, onPick, badges = {}, collapsed = false, onToggle }) {
+  return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
+    h('div', { class: 'side-brand' }, h('span', { class: 'brand-mark' }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' }, sectionsFor(role).map((s) => h('a', {
       href: `#${s.key}`,
       'aria-current': s.key === current ? 'page' : false,
+      title: s.label,
+      'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
       onclick: (e) => { e.preventDefault(); onPick(s.key); },
-    }, icon(s.key), h('span', { class: 'grow' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null))));
+    }, icon(s.key), h('span', { class: 'grow side-label' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null))),
+    onToggle && h('button', {
+      class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
+      'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,
+    }, collapsed ? '»' : '«'));
 }

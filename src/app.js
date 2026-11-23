@@ -18,6 +18,7 @@ import listRoutes from './routes/lists.js';
 import mailRoutes from './routes/mail.js';
 import mcpRoutes from './routes/mcp.js';
 import notificationRoutes from './routes/notifications.js';
+import upcomingRoutes from './routes/upcoming.js';
 import meRoutes from './routes/me.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
@@ -105,6 +106,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(meRoutes);
   app.register(aiRoutes);
   app.register(notificationRoutes);
+  app.register(upcomingRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,

@@ -130,6 +130,9 @@ function summaryLine(s) {
   ].filter(Boolean).join(' · ');
 }
 
+// Whose finished tasks are unfolded; the rest fold into one line.
+const openDone = new Set();
+
 export function todayPanel(ctx) {
   const tz = ctx.state.household.timezone;
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
@@ -164,7 +167,7 @@ export function todayPanel(ctx) {
     }, 'Delete'));
 
   return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Tasks'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
     ctx.form === 'task' && taskForm(ctx),
     people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
     waitingTotal > 0 && h('p', { class: 'chip chip-accent' }, `${waitingTotal} ${waitingTotal === 1 ? 'task is' : 'tasks are'} waiting for your OK`),
@@ -180,9 +183,24 @@ export function todayPanel(ctx) {
           class: 'progress', role: 'progressbar', 'aria-label': `${m.name}: ${summaryLine(s)}`,
           'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
         }, h('span', { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%;background:${m.color}` })),
-        theirs.map(row));
+        foldedRows(ctx, m.id, theirs, row));
     })),
     error);
+}
+
+/** Finished tasks fold into "✓ 3 done · show", so what's still to do comes first. */
+function foldedRows(ctx, memberId, tasks, row) {
+  const done = tasks.filter((t) => t.state === 'done' && t.review !== 'pending');
+  const rest = tasks.filter((t) => !done.includes(t));
+  const open = openDone.has(memberId);
+  return [
+    done.length > 0 && h('button', {
+      class: 'fold good', type: 'button', 'aria-expanded': String(open),
+      onclick: () => { if (open) openDone.delete(memberId); else openDone.add(memberId); ctx.rerender(); },
+    }, open ? `✓ ${done.length} done · hide` : `✓ ${done.length} done · show`),
+    ...(open ? done.map(row) : []),
+    ...rest.map(row),
+  ];
 }
 
 // --- Shared form parts --------------------------------------------------------
