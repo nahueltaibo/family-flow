@@ -8,7 +8,7 @@ import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.
 import { emailPanel } from './me.js';
 import { bell, notificationsPage } from './notifications.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
-import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
+import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
 const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
@@ -491,8 +491,8 @@ async function sectionPanels(key, ctx, layout) {
   switch (key) {
     case 'calendar': return [await calendarPanel(ctx)];
     case 'routines': {
-      const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-      const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days)]);
+      const { from, to } = daysRange(ctx.tasks.today);
+      const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${from}&to=${to}`).then((r) => r.days)]);
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
     case 'rewards': return Promise.all([rewardsPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
