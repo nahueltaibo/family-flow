@@ -219,7 +219,7 @@ function takeStarsForm(ctx, kids, rules) {
   const otherTitle = h('input', { maxLength: 60, placeholder: 'What happened', 'aria-label': 'What happened' });
   const otherCost = h('input', { type: 'number', min: 1, step: 1, value: 10, 'aria-label': 'Stars to take', class: 'cost-input' });
   const save = h('input', { type: 'checkbox', checked: true });
-  const note = h('input', { maxLength: 80, placeholder: 'What happened' });
+  const note = h('input', { maxLength: 80, placeholder: 'Anything to add' });
   const noteLabel = h('label', {}, '');
   note.id = `reward-field-${++fieldCount}`;
   noteLabel.htmlFor = note.id;
@@ -245,7 +245,7 @@ function takeStarsForm(ctx, kids, rules) {
     noteLabel.textContent = `Note for ${kid.member.name} (optional)`;
     preview.textContent = kid.points <= 0 ? `${kid.member.name} has no stars to take.`
       : `${kid.member.name} sees: “${me.name} took ${amount} ${amount === 1 ? 'star' : 'stars'}: ${midSentence(title || '…')}.” Stars never go below 0.`;
-    submit.textContent = `Take ${amount} ${amount === 1 ? 'star' : 'stars'}`;
+    submit.textContent = amount > 0 ? `Take ${amount} ${amount === 1 ? 'star' : 'stars'}` : 'Nothing to take';
     submit.disabled = kid.points <= 0;
   }
   otherTitle.addEventListener('input', paint);
