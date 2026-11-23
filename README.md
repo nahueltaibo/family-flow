@@ -90,13 +90,13 @@ flowchart TD
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
 | `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day for everyone or one person |
-| `GET /api/v1/rewards/members/:id` | own, or parent | Balances, streak, history and requests |
-| `GET /api/v1/rewards/overview` | parent | Everyone's balances and pending requests |
+| `GET /api/v1/rewards/members/:id` | own, or parent | Stars, streak, history and requests |
+| `GET /api/v1/rewards/overview` | parent | Everyone's stars and pending requests |
 | `GET /api/v1/rewards/week?start=` | parent | The week's summary per kid |
-| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/catalog` | read: signed in, change: parent | Things points buy |
-| `POST /api/v1/rewards/requests`, `DELETE /api/v1/rewards/requests/:id` | signed in | Ask to spend points, or cancel |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/catalog` | read: signed in, change: parent | Things stars buy |
+| `POST /api/v1/rewards/requests`, `DELETE /api/v1/rewards/requests/:id` | signed in | Ask to spend stars, or cancel |
 | `POST /api/v1/rewards/requests/:id/decision` | parent | Approve or say not now |
-| `POST /api/v1/rewards/ledger` | parent | Payout or correction |
+| `POST /api/v1/rewards/ledger` | parent | Add or take away stars, with a note |
 | `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
 | `GET /api/v1/events?from=&to=` | signed in | Every event and calendar-link event in up to 62 days |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/events` | read: signed in, change: parent | Family events; `DELETE ?date=` removes one day of a repeat |
@@ -139,21 +139,23 @@ stateDiagram-v2
 ```
 
 - **Day types** decide which days a routine runs: school, work, weekend, holiday. Monday to Friday default to school and work, the weekend to weekend. A parent can change a day for everyone, or for one person, like a sick day.
-- **Public holidays aren't loaded yet.** A parent marks them in the Days panel.
+- **The Days calendar** in Routines shows a month at a time, each day filled by its type. A ring marks a change for everyone, a dot a change for one person. Tapping a day changes it or puts it back to normal.
+- **Public holidays aren't loaded yet.** A parent marks them in the Days calendar.
 - **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
 - **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
 
 ## Rewards
 
-A task's reward is points, screen-time minutes or money. It goes into a ledger: one row per amount earned, spent or corrected, never edited. Each kid's balance per kind is the sum.
+A task's reward is stars, the app's only currency. Stars go into a ledger: one row per amount earned, spent or corrected, never edited. A kid's balance is the sum.
 
 - **Settled, not counted.** Every tick, undo, approval and send-back brings a task's ledger rows to what it should have paid, so nothing pays twice.
 - **On time only.** A task pays when it's done before due and, if it needs one, approved.
-- **All-done bonus:** when every task of a day pays, the kid gets a bonus in points (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too.
+- **All-done bonus:** when every task of a day pays, the kid gets a bonus in stars (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too.
 - **Streak:** all-done days in a row. Days with no tasks don't break it.
-- **Spending:** kids ask for things from a parent-made catalog. The points are held until a parent approves or says not now.
-- **Payouts:** a parent marks screen time used or money paid, or corrects a balance with a note. Family Flow only records money; paying is up to you.
-- **This week:** per kid, on time, waiting, late and missed tasks, all-done days, and what was earned and used.
+- **Spending:** kids ask for things from a parent-made catalog. The stars are held until a parent approves or says not now.
+- **Screen time and money are rewards** like any other. Every family starts with "Screen time, 15 min" for 15 stars and "$1 to spend" for 100 stars, and parents can change or remove them. Family Flow only records what was spent; paying is up to you.
+- **Corrections:** a parent adds or takes away stars with a note, never below 0.
+- **This week:** per kid, on time, waiting, late and missed tasks, all-done days, and the stars earned and spent.
 
 ## Calendar
 
