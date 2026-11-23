@@ -1,4 +1,4 @@
-import { api, h } from './dom.js';
+import { api, h, whereLink } from './dom.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -35,9 +35,10 @@ export function typeLabel(day) {
 /**
  * The next seven days side by side, today twice as wide. Each day starts with
  * its weather; events show where they are, since that's where someone drives.
- * `onlyFor` limits events to one person plus the whole family.
+ * `onlyFor` limits events to one person plus the whole family. `plain` keeps
+ * locations as text, for the shared screen.
  */
-export async function weekStrip(ctx, { onlyFor = null } = {}) {
+export async function weekStrip(ctx, { onlyFor = null, plain = false } = {}) {
   const today = ctx.tasks.today;
   const to = addDays(today, 6);
   const tz = ctx.state.household.timezone;
@@ -64,7 +65,7 @@ export async function weekStrip(ctx, { onlyFor = null } = {}) {
       h('span', { class: 'ahead-dot', style: `background:${colorOf(o)}`, 'aria-hidden': 'true' }),
       h('span', { class: 'ahead-text' },
         h('span', { class: 'ahead-title' }, o.allDay ? o.title : `${time(o.start)} ${o.title}`),
-        o.location && h('span', { class: 'ahead-where' }, `📍 ${o.location}`)));
+        whereLink(o.location, { plain, cls: 'ahead-where' })));
     return h('section', { class: `ahead-day${isToday ? ' today' : ''}`, 'aria-label': isToday ? 'Today' : dayName(date, { weekday: 'long' }) },
       h('b', { class: 'ahead-name' }, isToday ? 'Today' : dayName(date, { weekday: 'short', day: 'numeric' })),
       w && h('div', { class: 'ahead-weather' },
@@ -128,6 +129,6 @@ export async function todayCard(ctx, { title = 'Today', onlyFor = null, weather 
       h('span', { class: 'ahead-dot', style: `background:${colorOf(o)}`, 'aria-hidden': 'true' }),
       h('span', { class: 'ahead-text' },
         h('span', { class: 'ahead-title' }, o.allDay ? o.title : `${time(o.start)} ${o.title}`),
-        o.location && h('span', { class: 'ahead-where' }, `📍 ${o.location}`)))),
+        whereLink(o.location, { cls: 'ahead-where' })))),
     !events.length && h('p', { class: 'muted' }, 'Nothing planned today.'));
 }

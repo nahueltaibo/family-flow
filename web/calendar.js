@@ -1,4 +1,4 @@
-import { api, h, timeAgo } from './dom.js';
+import { api, h, timeAgo, whereLink } from './dom.js';
 import { weekGrid } from './weekgrid.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
@@ -130,7 +130,8 @@ function eventRow(ctx, o, date) {
     dots(ctx, o),
     h('div', { class: 'grow' },
       h('b', {}, o.title, o.repeats ? h('span', { class: 'muted small', title: 'Repeats' }, ' ↻') : null),
-      h('span', { class: 'muted small block' }, [timeText(o, tz), who(ctx, o), o.location].filter(Boolean).join(' · ')),
+      h('span', { class: 'muted small block' }, [timeText(o, tz), who(ctx, o)].filter(Boolean).join(' · ')),
+      whereLink(o.location, { cls: 'small block' }),
       o.notes && h('span', { class: 'small block' }, o.notes)),
     editable && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`event:${o.eventId}:${date}`) }, 'Edit'));
 }
