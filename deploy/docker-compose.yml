@@ -14,8 +14,43 @@ services:
       - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
       # Seals families' own Claude credentials. Without it, a key file in the data folder is used.
       - FF_SECRET_KEY=${FF_SECRET_KEY:-}
+      # Only the tunnel below may say who the client is; anyone else's X-Forwarded-For is ignored.
+      - FF_TRUSTED_PROXIES=172.30.71.2
+      # The encrypted off-site copy stays off until both are set, and the folder is mounted below.
+      - FF_BACKUP_COPY_DIR=${FF_BACKUP_COPY_DIR:-}
+      - FF_BACKUP_PASSPHRASE=${FF_BACKUP_PASSPHRASE:-}
     volumes:
       # The database and its daily snapshots in backups/.
       - ${APPDATA_ROOT}/family-flow:/app/data
+      # A folder on another machine for the encrypted copies, e.g. a NAS share mounted on the host:
+      # - /mnt/nas/family-flow:/offsite
     ports:
+      # Home network and Tailscale. The internet comes in through the tunnel, never this port.
       - "8071:8071"
+    networks:
+      - family-flow
+
+  # Publishes family.taibo.ca through Cloudflare with no open router port. Starts only with
+  # COMPOSE_PROFILES=tunnel and TUNNEL_TOKEN in .env.
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-latest}
+    container_name: family-flow-tunnel
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on:
+      - family-flow
+    networks:
+      family-flow:
+        # Fixed, so FF_TRUSTED_PROXIES can name it.
+        ipv4_address: 172.30.71.2
+
+networks:
+  family-flow:
+    ipam:
+      config:
+        - subnet: 172.30.71.0/24
+          # Other containers get addresses from the top half, so none takes the tunnel's.
+          ip_range: 172.30.71.128/25

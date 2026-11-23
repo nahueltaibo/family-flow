@@ -21,6 +21,11 @@ It serves http://localhost:8071. The first visit shows the setup form, which cre
 | `HOST` | `0.0.0.0` | Interface to listen on |
 | `FF_DATA_DIR` | `./data` | Database and backups folder |
 | `FF_BACKUP_KEEP` | `7` | Daily snapshots to keep |
+| `FF_BACKUP_COPY_DIR` | off | A folder on another machine (a mounted NAS share, say) for an encrypted copy of each night's snapshot |
+| `FF_BACKUP_PASSPHRASE` | off | Seals those copies. Both this and the folder must be set. Keep it somewhere other than the server |
+| `FF_BACKUP_COPY_KEEP` | `30` | Encrypted copies to keep there |
+| `FF_TRUSTED_PROXIES` | nobody | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` and `-Proto` count, like the Cloudflare tunnel. Anyone else's are ignored |
+| `FF_RATE_LIMIT_FACTOR` | `1` | Scales the per-address limits; `0` turns them off. Only the e2e server raises it |
 
 ## Test
 
@@ -46,35 +51,42 @@ flowchart TD
 - **Change notices carry ids, never contents.** A page refetches through the API, so its permission checks always apply.
 - **Migrations** are numbered `.sql` files in `src/db/migrations/`. Each runs once, in order, inside a transaction.
 - **Backups** are one consistent snapshot a day in `data/backups/`. The homelab's nightly backup copies that folder, not the live database.
+- **Off-site copies:** with `FF_BACKUP_COPY_DIR` set, the newest snapshot also goes there, AES-256-GCM encrypted with `FF_BACKUP_PASSPHRASE`. It's checked hourly, so a missed night catches up. Read one back with `FF_BACKUP_PASSPHRASE=... node src/restore.js <copy.db.enc> <out.db>`.
 
 ## Accounts and devices
 
-Nobody needs an email address or a password. An admin creates each person with a 4-digit PIN, and approves each device once.
+Nobody needs an email address or a password. An admin creates each person with a 4-digit PIN, and approves each device once with the code it shows.
 
 ```mermaid
 flowchart TD
-    A[New device picks a person<br/>and asks for access] --> B{Admin approves<br/>from their own device}
-    B -->|approved| C[Sign in there<br/>with the PIN]
-    B -->|rejected| D[No access]
+    A[New device asks to join<br/>and shows a 6-digit code] --> B{Admin types the code in<br/>on their own device}
+    B -->|for people| C[The device sees the family<br/>and signs in with a PIN]
+    B -->|as the family screen| S[The family view,<br/>no PIN]
+    A -->|15 minutes pass| X[Code runs out,<br/>ask again]
     C --> E[Session for 30 days,<br/>or until sign-out]
 ```
 
+- **A new device sees no names.** Until an admin approves it, it gets no family name, no people and no PIN checks. That's what makes it safe to reach from the internet.
+- **A known device can ask for one more person**, and an admin approves that with a click.
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
+- **Tries are limited per address:** setup and joining 10 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
-- **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone. That's also how a family made before accounts existed gets its first device.
+- **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone, but only from the home network or Tailscale. From the internet the claim is off and no name shows.
 
 | Endpoint | Access | What it does |
 |---|---|---|
 | `GET /healthz` | open | Health check for Docker |
 | `GET /api/v1/meta` | open | Name, version, API version |
 | `GET`, `POST /api/v1/setup` | open | First-run setup, once |
-| `GET /api/v1/session` | open | Who's signed in, and who can sign in on this device |
+| `GET /api/v1/session` | open | Who's signed in, and who can sign in on this device; a new device gets only its join code |
 | `POST /api/v1/session` | known device | Sign in with a PIN |
 | `DELETE /api/v1/session` | signed in | Sign out |
-| `POST /api/v1/devices/request` | open | Ask for access for one person, or claim the first admin device |
+| `POST /api/v1/devices/join` | open | A new device asks to join and gets a code |
+| `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people or as the family screen |
+| `POST /api/v1/devices/request` | known device, or open for the claim | Ask for one more person, or claim the first admin device from home |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
@@ -122,7 +134,7 @@ flowchart TD
 | `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
 | `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
 | `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
-| `POST /api/v1/devices/request-shared` | open | Ask to be the family screen |
+| `POST /api/v1/devices/request-shared` | known device | Ask to be the family screen |
 | `POST /api/v1/devices/:id/shared` | admin | Approve or turn down a family screen |
 | `PUT /api/v1/household/night` | admin | The screen's night hours |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
@@ -244,7 +256,7 @@ flowchart TD
 
 ## The shared screen
 
-A shared screen, like the kitchen frame, is a device approved for the whole family rather than for one person. Any device can ask from the "Who are you?" screen; an admin approves it once.
+A shared screen, like the kitchen frame, is a device approved for the whole family rather than for one person. A new device asks to join, and the admin ticks "The family screen" when typing in its code. A device already in use can ask from the "Who are you?" screen.
 
 - **The family view needs no PIN:** the time, the weather and what to wear, today's and tomorrow's events, each person's progress, and the shopping list, where anyone can add.
 - **Your own view needs your PIN.** It shows your tasks to tick and your rewards. It closes after 20 seconds without a touch, or with Done. The server ends the session too, so nobody inherits it.
@@ -287,3 +299,13 @@ The box needs a one-time setup before the first deploy:
 
 - Copy [deploy/docker-compose.yml](deploy/docker-compose.yml) to `~/homelab/docker/family-flow/`, next to a `.env` with `TZ` and `APPDATA_ROOT`.
 - Register a repo-scoped runner with the `family-flow` label, the same way as family-calendar's.
+- Deploys don't copy the compose file. After it changes, copy it again by hand.
+
+### From the internet
+
+`family.taibo.ca` reaches the box through a Cloudflare Tunnel, so no router port is open. The `cloudflared` service in the compose file runs it.
+
+- **Turn it on** with `COMPOSE_PROFILES=tunnel` and the tunnel's `TUNNEL_TOKEN` in `.env`. Cloudflare maps the hostname to `http://family-flow:8071`.
+- **The tunnel has a fixed address,** `172.30.71.2`, and `FF_TRUSTED_PROXIES` names it. So only the tunnel can say who the client is, and everything through it counts as the internet.
+- **Live updates** stay open through Cloudflare: the stream pings every 25 s, well under Cloudflare's 100 s response timeout and 125 s read timeout.
+- **A new address is a new origin.** Devices approved on `homelab-p1:8071` are approved again on `family.taibo.ca`, and notifications are turned on again there.

@@ -8,6 +8,7 @@ import { backupDaily, copyOffsite, decryptFile, encryptFile } from '../src/backu
 import { loadConfig } from '../src/config.js';
 import { isLocalAddress, parseTrustedProxies } from '../src/net.js';
 import { rateLimiter } from '../src/ratelimit.js';
+import { HEARTBEAT_MS } from '../src/routes/stream.js';
 import { client, fakeClock, setUpFamily, testApp, validSetup } from './helpers.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ff-hardening-'));
@@ -134,4 +135,18 @@ test('the newest snapshot is copied off-site once, catching up a missed night, a
   back.close();
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the compose file trusts exactly the tunnel’s fixed address', () => {
+  const compose = fs.readFileSync(new URL('../deploy/docker-compose.yml', import.meta.url), 'utf8');
+  const trusted = compose.match(/FF_TRUSTED_PROXIES=(\S+)/)[1];
+  const tunnel = compose.match(/cloudflared:[\s\S]*?ipv4_address: (\S+)/)[1];
+  assert.deepEqual(parseTrustedProxies(trusted), [tunnel]);
+  // Containers without a fixed address are kept out of the tunnel's.
+  assert.match(compose, /ip_range: 172\.30\.71\.128\/25/);
+  assert.match(compose, /profiles: \[tunnel\]/);
+});
+
+test('the live stream pings well inside Cloudflare’s idle timeout', () => {
+  assert.ok(HEARTBEAT_MS <= 60_000);
 });
