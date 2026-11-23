@@ -606,3 +606,46 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
   .narrow-head .muted.small { display: none; }
   .narrow-head .hello { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* One task form, the job board and Take stars. */
+.stack { display: flex; flex-direction: column; gap: 8px; }
+.form-title, .group-title { margin: 8px 0 0; font: 600 16px/22px Outfit, Inter, sans-serif; }
+.group-title { color: var(--ink-muted); }
+.what-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
+.chip-btn[aria-pressed="true"], .kind-btn[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 600; }
+.kind-btn { flex: 1 1 160px; min-height: 64px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.claims { display: flex; flex-direction: column; }
+.claims .check input { width: 20px; height: 20px; }
+.btn-critical { background: var(--critical); color: var(--on-accent); border-color: var(--critical); }
+.btn-wide { min-height: var(--tap-kid); }
+.who-chip { display: inline-flex; align-items: center; gap: 8px; padding-left: 4px; }
+.who-chip .avatar { width: 32px; height: 32px; font-size: 14px; }
+.rule-choice { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+.rule-choice.other { flex-direction: column; align-items: stretch; padding: 12px; gap: 10px; }
+.rule-choice.other > .rule-choice { border: 0; padding: 0; min-height: 0; background: none; }
+.rule-choice input[type=radio] { width: 20px; height: 20px; min-height: 0; }
+.other-fields .row input:first-child { flex: 1; min-width: 0; }
+.cost-input { width: 80px; text-align: center; }
+.take-cost { min-width: 56px; text-align: right; color: var(--critical); font-weight: 600; font-variant-numeric: tabular-nums; }
+.take-preview { margin: 8px 0 0; padding: 12px; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 14px; line-height: 20px; }
+.job-banner { margin: 0; padding: 12px 16px; border-radius: var(--radius-md); font-weight: 600; }
+.job-banner.open { background: var(--good-soft); }
+.job-banner.closed { background: var(--warning-soft); }
+.job-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.job-board h3 { margin: 0 0 8px; font: 600 18px/24px Outfit, Inter, sans-serif; }
+.job-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.job-card { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-raised); border: 1px solid var(--line); }
+.job-card.off .job-title { color: var(--ink-muted); }
+.job-icon { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--accent-soft); font-size: 30px; }
+.job-title { font-size: 18px; line-height: 24px; }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.job-take { min-height: var(--tap-kid); white-space: nowrap; }
+.job-held { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 2px solid var(--accent); border-radius: var(--radius-md); background: var(--surface-raised); margin-bottom: 8px; }
+.job-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-raised); margin-bottom: 8px; }
+.job-line.sunken { background: var(--surface-sunken); }
+.job-entry .list-link { border-top: 0; padding: 0; min-height: var(--tap-kid); }
+.kitchen-jobs { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap-kid); padding: 8px 12px; border: 1px dashed var(--accent); border-radius: var(--radius-md); background: var(--accent-soft); color: inherit; font: 600 18px/24px Inter, sans-serif; text-align: left; cursor: pointer; }
+.jobs-sheet { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 1024px) {
+  .job-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+}

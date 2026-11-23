@@ -53,9 +53,12 @@ export function settleTask(app, task, by) {
   return true;
 }
 
-/** The all-done bonus for one member and day: every task of the day earned its reward. */
+/**
+ * The all-done bonus for one member and day: every required task of the day
+ * earned its reward. Optional jobs never count, so an untaken one can't block it.
+ */
 export function settleBonus(app, householdId, memberId, date, by) {
-  const tasks = app.db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date = ?').all(memberId, date);
+  const tasks = app.db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(memberId, date);
   const { bonus_points: bonus } = app.db.prepare('SELECT bonus_points FROM households WHERE id = ?').get(householdId);
   const have = app.db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND bonus_date = ? AND reason = 'bonus'").get(memberId, date).n;
   // A day's bonus keeps the value it was earned at, even if the setting changes later.
@@ -90,7 +93,7 @@ export function settleAfterTaskChange(app, task, by) {
 export function streak(db, memberId, today) {
   const bonusDays = new Set(db.prepare("SELECT bonus_date FROM ledger WHERE member_id = ? AND reason = 'bonus' GROUP BY bonus_date HAVING SUM(amount) > 0")
     .all(memberId).map((r) => r.bonus_date));
-  const taskDays = new Set(db.prepare('SELECT DISTINCT date FROM tasks WHERE member_id = ? AND date <= ?').all(memberId, today).map((r) => r.date));
+  const taskDays = new Set(db.prepare("SELECT DISTINCT date FROM tasks WHERE member_id = ? AND date <= ? AND kind = 'required'").all(memberId, today).map((r) => r.date));
   let n = 0;
   for (let i = 0, d = today; i < STREAK_LOOKBACK_DAYS; i++, d = addDays(d, -1)) {
     if (bonusDays.has(d)) n++;
@@ -124,7 +127,10 @@ export function weekSummary(app, householdId, start) {
     start,
     end,
     members: members.map((m) => {
-      const tasks = db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date BETWEEN ? AND ?').all(m.id, start, end);
+      const all = db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date BETWEEN ? AND ?').all(m.id, start, end);
+      // Jobs add to what was earned, but a job not done is never late or missed.
+      const tasks = all.filter((t) => t.kind === 'required');
+      const jobs = all.filter((t) => t.kind === 'optional' && earns(t)).length;
       let earned = 0;
       for (const r of db.prepare(`SELECT l.amount FROM ledger l LEFT JOIN tasks t ON t.id = l.task_id
         WHERE l.member_id = ? AND ((l.reason = 'task' AND t.date BETWEEN ? AND ?) OR (l.reason = 'bonus' AND l.bonus_date BETWEEN ? AND ?))`)
@@ -132,18 +138,22 @@ export function weekSummary(app, householdId, start) {
       let spent = 0;
       for (const r of db.prepare("SELECT amount FROM ledger WHERE member_id = ? AND reason IN ('redeem', 'payout') AND created_at >= ? AND created_at < ?")
         .all(m.id, fromIso, toIso)) spent -= r.amount;
+      const taken = -db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND reason = 'penalty' AND created_at >= ? AND created_at < ?")
+        .get(m.id, fromIso, toIso).n;
       const bonusDays = db.prepare("SELECT COUNT(*) AS n FROM (SELECT bonus_date FROM ledger WHERE member_id = ? AND reason = 'bonus' AND bonus_date BETWEEN ? AND ? GROUP BY bonus_date HAVING SUM(amount) > 0)")
         .get(m.id, start, end).n;
       return {
         memberId: m.id,
         tasks: tasks.length,
         onTime: tasks.filter(earns).length,
-        waiting: tasks.filter((t) => t.review === 'pending').length,
+        waiting: all.filter((t) => t.review === 'pending').length,
+        jobs,
         late: tasks.filter((t) => t.done_at && t.done_late).length,
         missed: tasks.filter((t) => !t.done_at && Date.parse(t.expires_at) <= now).length,
         allDoneDays: bonusDays,
         earned,
         spent,
+        taken,
         streak: streak(db, m.id, today),
       };
     }).filter((s) => s.tasks > 0 || members.find((m) => m.id === s.memberId).role === 'kid'),

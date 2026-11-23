@@ -6,8 +6,9 @@ import { claudePanel } from './claude.js';
 import { listsPanel, listsSummary } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
+import { jobBoardPage, jobsEntry } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
+import { houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
@@ -401,7 +402,7 @@ async function homeView() {
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
 }
 
-const KID_SECTIONS = ['today', 'notifications', 'rewards', 'calendar', 'lists'];
+const KID_SECTIONS = ['today', 'notifications', 'rewards', 'calendar', 'lists', 'jobs'];
 const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['lists', 'Lists'], ['rewards', 'Rewards'], ['more', 'More']];
 
 /** A kid's stars; a tap opens their rewards. */
@@ -449,14 +450,14 @@ async function narrowView(ctx, notices, signOut, layout) {
 
   let body;
   if (section === 'today' && kid) {
-    const [coming, lists] = await Promise.all([comingUp(ctx), listsSummary(ctx)]);
+    const [coming, lists, jobs] = await Promise.all([comingUp(ctx), listsSummary(ctx), jobsEntry(ctx)]);
     if (wide) {
       body = [coming, h('div', { class: 'today-e' },
-        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx)), lists),
+        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx), jobs), lists),
         await weekStrip(ctx, { onlyFor: me.id }))];
     } else {
       const [wear, day] = await Promise.all([wearCard(ctx), todayCard(ctx, { title: 'My day', onlyFor: me.id, weather: false })]);
-      body = [coming, wear, myTasksPanel(ctx), day, lists];
+      body = [coming, wear, myTasksPanel(ctx), jobs, day, lists];
     }
   } else if (section === 'today') {
     const [coming, devices, lists, day] = await Promise.all([
@@ -470,6 +471,8 @@ async function narrowView(ctx, notices, signOut, layout) {
     body = [columns(await notificationsPage(ctx, notices.data), layout)];
   } else if (section === 'more') {
     body = [moreMenu(me.role, signOut)];
+  } else if (kid && section === 'jobs') {
+    body = await jobBoardPage(ctx);
   } else if (kid) {
     const panels = section === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
       : section === 'calendar' ? [await calendarPanel(ctx)] : [await listsPanel(ctx)];
@@ -495,7 +498,7 @@ async function sectionPanels(key, ctx, layout) {
       const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${from}&to=${to}`).then((r) => r.days)]);
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
-    case 'rewards': return Promise.all([rewardsPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
+    case 'rewards': return Promise.all([rewardsPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
     case 'lists': return [await listsPanel(ctx)];
     case 'family': {
       const [list, weather] = await Promise.all([devices(), weatherCard(ctx)]);
@@ -758,9 +761,15 @@ function describe(entry) {
     case 'task.undone': return `${actor} undid “${target}”`;
     case 'task.approved': return `${actor} approved “${target}”`;
     case 'task.rejected': return `${actor} sent back “${target}”`;
-    case 'routine.created': return `${actor} added the routine “${target}”`;
-    case 'routine.updated': return `${actor} changed the routine “${target}”`;
+    case 'routine.created': return `${actor} added ${entry.detail?.kind === 'optional' ? 'the job' : 'the task'} “${target}”`;
+    case 'routine.updated': return `${actor} changed “${target}”`;
     case 'routine.deleted': return `${actor} deleted the routine “${target}”`;
+    case 'job.taken': return `${actor} took the job “${target}”`;
+    case 'job.given_back': return `${actor} put “${target}” back on the job board`;
+    case 'rule.created': return `${actor} added the house rule “${target}” (−★ ${entry.detail?.cost})`;
+    case 'rule.updated': return `${actor} changed the house rule “${target}”`;
+    case 'rule.deleted': return `${actor} removed the house rule “${target}”`;
+    case 'rewards.penalty': return `${actor} took ${amountText(entry.detail).replace('−', '')} from ${target}: ${entry.detail?.rule}`;
     case 'day.changed': return `${actor} set ${dayName(target)} to ${(entry.detail?.types ?? []).map((t) => t[0].toUpperCase() + t.slice(1)).join(', ') || 'nothing'} for ${entry.detail?.for}`;
     case 'reward.requested': return `${actor} asked for “${target}” (★ ${entry.detail?.cost})`;
     case 'reward.cancelled': return `${actor} cancelled the request for “${target}”`;

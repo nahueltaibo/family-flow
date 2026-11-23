@@ -87,7 +87,11 @@ flowchart TD
 | `POST /api/v1/tasks/:id/complete` | the task's owner, or a parent | Tick it; a parent's tick also approves it |
 | `POST /api/v1/tasks/:id/undo` | owner for 10 s, parent any time | Take a tick back |
 | `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
-| `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Tasks that repeat or run once, required or optional |
+| `GET /api/v1/jobs?memberId=` | own, parent or the family screen | One kid's job board for today |
+| `POST /api/v1/jobs/:id/take` | signed in | Take an optional task; an "each kid" one is done on the spot |
+| `POST /api/v1/tasks/:id/give-back` | its taker, or a parent | Put a taken job back on the board |
+| `POST /api/v1/screen/jobs/:id` | family screen, with the kid's PIN | Take a job from the kitchen screen |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
 | `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day, or every weekday through `until`, for everyone or one person |
 | `GET /api/v1/rewards/members/:id` | own, or parent | Stars, streak, history and requests |
@@ -98,6 +102,8 @@ flowchart TD
 | `POST /api/v1/rewards/requests/:id/decision` | parent | Approve or say not now |
 | `POST /api/v1/rewards/ledger` | parent | Add or take away stars, with a note |
 | `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/rules` | parent | House rules: fixed costs for taking stars |
+| `POST /api/v1/rewards/penalties` | parent | Take stars by a house rule, or by "something else" |
 | `GET /api/v1/events?from=&to=` | signed in | Every event and calendar-link event in up to 62 days |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/events` | read: signed in, change: parent | Family events; `DELETE ?date=` removes one day of a repeat |
 | `GET`, `POST /api/v1/feeds`, `PATCH`, `DELETE /api/v1/feeds/:id`, `POST /api/v1/feeds/:id/refresh` | parent | Calendar links; only the person who added one changes it |
@@ -128,7 +134,7 @@ Two things to know:
 
 ## Tasks and routines
 
-A routine makes the same task each day it runs. A task's show, due and expiry times are clock times in the family's time zone, and its state comes from the server's clock.
+Parents add every task from one form. A task is **required**, given to each person picked, or **optional**, put on the job board for kids to pick for extra stars. It runs once on a date, or repeats on day types. Behind the form it's a routine: a task template with its times, which makes one task per person per day it runs. A task's show, due and expiry times are clock times in the family's time zone, and its state comes from the server's clock.
 
 ```mermaid
 stateDiagram-v2
@@ -146,7 +152,18 @@ stateDiagram-v2
 - **A school calendar can change the kids' days.** Its "PA Day", "PD Day" and break events turn the chosen people's weekdays into holidays, with no tap. Weekends stay as they are.
 - **A person's change always wins.** A calendar never writes over a day someone changed, and putting a day back to normal hands it to the calendars again.
 - **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
-- **A scheduler** builds each day's tasks and tells open pages when one opens, falls due or expires.
+- **A scheduler** builds each day's required tasks and tells open pages when one opens, falls due or expires.
+
+### The job board
+
+An optional task makes nothing up front. Taking it makes a normal task for that kid, so ticking, undo, approval and stars work as they do for any task.
+
+- **One kid or each kid.** A "one kid" job, like washing the car, goes to whoever takes it first. An "each kid" job, like making your bed, needs no taking: each kid taps Done once.
+- **One job at a time.** A kid holds at most one "one kid" job. "Each kid" jobs don't use the slot.
+- **Required tasks first.** On by default, a job stays locked while any of the kid's required tasks is open. Ones not shown yet, or already missed, don't hold it.
+- **A hold lasts until the job's due time,** or its expiry when taken later. A job not done by then goes back on the board, and a job is never late, so it never costs stars.
+- **Any kid** means every kid, including ones added later. Parents only get jobs they're picked for.
+- **On the kitchen screen** a kid opens their board from their column and takes a job with their PIN, like ticking.
 
 ## Rewards
 
@@ -154,12 +171,13 @@ A task's reward is stars, the app's only currency. Stars go into a ledger: one r
 
 - **Settled, not counted.** Every tick, undo, approval and send-back brings a task's ledger rows to what it should have paid, so nothing pays twice.
 - **On time only.** A task pays when it's done before due and, if it needs one, approved.
-- **All-done bonus:** when every task of a day pays, the kid gets a bonus in stars (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too.
+- **All-done bonus:** when every required task of a day pays, the kid gets a bonus in stars (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too. Jobs never count toward it, so an untaken one can't block it.
 - **Streak:** all-done days in a row. Days with no tasks don't break it.
 - **Spending:** kids ask for things from a parent-made catalog. The stars are held until a parent approves or says not now.
 - **Screen time and money are rewards** like any other. Every family starts with "Screen time, 15 min" for 15 stars and "$1 to spend" for 100 stars, and parents can change or remove them. Family Flow only records what was spent; paying is up to you.
 - **Corrections:** a parent adds or takes away stars with a note, never below 0.
-- **This week:** per kid, on time, waiting, late and missed tasks, all-done days, and the stars earned and spent.
+- **Take stars** goes by house rules: fixed costs like "Rude words, 5 stars", most used first. "Something else" names a new one and saves it as a rule unless unticked. It takes what the kid has when that's less than the cost, so stars never go below 0. The kid gets a notice with the reason, and it shows in their history. There's no earn-back.
+- **This week:** per kid, on time, waiting, late and missed required tasks, jobs done, all-done days, and the stars earned, spent and taken.
 
 ## Calendar
 
@@ -238,7 +256,8 @@ A shared screen, like the kitchen frame, is a device approved for the whole fami
 The bell counts what's new for you and opens the Notifications tab, which is also in the side menu on a laptop. Opening the tab marks everything read. Each notice moves to the archive a day after it arrives, or sooner with Archive, and the archive keeps it for 30 days before deleting it.
 
 - **Parents hear about:** a task waiting for approval, a reward request, and tasks a kid missed (one notice per kid per pass). Admins also hear about devices asking for access.
-- **Kids hear about:** their task approved or sent back, and their reward request decided.
+- **Kids hear about:** their task approved or sent back, their reward request decided, and stars a parent took, with why.
+- **A missed job** sends nothing: it just goes back on the board.
 - **The evening summary:** at a time an admin sets (19:30 by default), each parent gets one: how each kid did today, what's waiting for them, and tomorrow's day type, weather, events, tasks and shopping list. It goes to the bell, and by email to a confirmed address unless they turn that off.
 - **On the phone:** "Turn on notifications on this device" sends each notice as a push too. Browsers only allow this over HTTPS, so on plain Tailscale HTTP the button is replaced by a note. On iPhone it also needs the app added to the home screen.
 - **Keys:** push uses VAPID keys from `FF_VAPID_PUBLIC_KEY` and `FF_VAPID_PRIVATE_KEY`. Without them, the server makes `vapid.json` in the data folder once. Changing the keys drops every device's subscription.

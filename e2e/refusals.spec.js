@@ -11,13 +11,15 @@ test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   await kid.evaluate(() => localStorage.setItem('ff.section', 'routines'));
   await kid.reload();
   await expect(kid.getByRole('heading', { name: /^My tasks/ })).toBeVisible();
-  await expect(kid.getByRole('heading', { name: 'Routines' })).toHaveCount(0);
+  await expect(kid.getByRole('heading', { name: 'Tasks', exact: true })).toHaveCount(0);
 
   // And the API refuses what the page doesn't show.
   const task = { memberId: otis.id, date: await today(admin), title: 'Free stars', showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: 99 } };
   expect((await kid.request.post('/api/v1/tasks', { data: task })).status()).toBe(403);
   expect((await kid.request.post('/api/v1/rewards/ledger', { data: { memberId: otis.id, amount: 99 } })).status()).toBe(403);
   expect((await kid.request.get('/api/v1/devices')).status()).toBe(403);
+  expect((await kid.request.post('/api/v1/rewards/penalties', { data: { memberId: otis.id, title: 'Nothing', cost: 1 } })).status()).toBe(403);
+  expect((await kid.request.post('/api/v1/routines', { data: { title: 'Free job', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'], showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: 99 } } })).status()).toBe(403);
 });
 
 test('empty forms don’t submit', async ({ page }) => {
@@ -27,9 +29,9 @@ test('empty forms don’t submit', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Add a task' }).click();
   const taskForm = page.locator('form.subform');
-  await taskForm.getByRole('button', { name: 'Add task' }).click();
+  await taskForm.getByRole('button', { name: 'Save task' }).click();
   await expect(taskForm).toBeVisible();
-  expect(await taskForm.getByLabel('Title').evaluate((el) => el.validity.valueMissing)).toBe(true);
+  expect(await taskForm.getByLabel('What', { exact: true }).evaluate((el) => el.validity.valueMissing)).toBe(true);
   await taskForm.getByRole('button', { name: 'Cancel' }).click();
 
   await openSection(page, 'Family and devices');

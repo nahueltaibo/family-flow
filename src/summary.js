@@ -25,7 +25,7 @@ export function buildSummary(app, household, today = dateIn(household.timezone, 
 
   const kids = members.filter((m) => m.role === 'kid');
   const todayLines = kids.map((k) => {
-    const tasks = db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date = ?').all(k.id, today);
+    const tasks = db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(k.id, today);
     if (!tasks.length) return null;
     const onTime = tasks.filter((t) => t.done_at && !t.done_late).length;
     const missed = tasks.filter((t) => !t.done_at && Date.parse(t.expires_at) <= app.now()).length;

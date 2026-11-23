@@ -101,7 +101,7 @@ function action(ctx, fn, errorLine) {
 
 export function myTasksPanel(ctx) {
   const tz = ctx.state.household.timezone;
-  const mine = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id);
+  const mine = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id && t.kind !== 'optional');
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const visible = mine.filter((t) => t.state === 'open' || t.state === 'done');
   const later = mine.filter((t) => t.state === 'upcoming');
@@ -146,12 +146,14 @@ export function myTasksPanel(ctx) {
 // --- Parents: today across the family ----------------------------------------
 
 /** One person's day at a glance. Upcoming tasks count toward the total, not as late. */
-export function summarize(tasks) {
+export function summarize(all) {
+  // A job adds stars but never counts against the day.
+  const tasks = all.filter((t) => t.kind !== 'optional');
   const done = tasks.filter((t) => t.state === 'done').length;
   return {
     total: tasks.length,
     done,
-    waiting: tasks.filter((t) => t.review === 'pending').length,
+    waiting: all.filter((t) => t.review === 'pending').length,
     missed: tasks.filter((t) => t.state === 'missed').length,
     late: tasks.filter((t) => t.state === 'open' && now() >= Date.parse(t.dueAt)).length,
   };
@@ -178,8 +180,8 @@ export function todayPanel(ctx) {
   const row = (task) => h('div', { class: 'item' },
     h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
     h('div', { class: 'grow' },
-      h('b', {}, task.title),
-      stateLine(stateOf(task), `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
+      h('b', {}, task.kind === 'optional' ? `🧰 ${task.title}` : task.title),
+      stateLine(stateOf(task), `${task.kind === 'optional' ? 'Job · ' : ''}${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
     task.review === 'pending' && [
       h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
       h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
@@ -204,7 +206,7 @@ export function todayPanel(ctx) {
 
   return h('section', { class: 'panel' },
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Tasks'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
-    ctx.form === 'task' && taskForm(ctx),
+    ctx.form === 'task' && taskForm(ctx, null, { once: true }),
     people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
     waitingTotal > 0 && h('p', { class: 'chip chip-accent' }, `${waitingTotal} ${waitingTotal === 1 ? 'task is' : 'tasks are'} waiting for your OK`),
     h('div', { class: 'today-people' }, people.map((m) => {
@@ -268,14 +270,6 @@ function iconPicker(selected) {
   return box;
 }
 
-function rewardInputs(reward = { amount: 5 }) {
-  const amount = h('input', { type: 'number', min: 0, step: 1, required: true, value: reward.amount });
-  return {
-    nodes: [field('Stars', amount)],
-    value: () => ({ amount: Math.round(Number(amount.value)) }),
-  };
-}
-
 const timeInput = (value) => h('input', { type: 'time', required: true, value });
 
 function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
@@ -302,85 +296,116 @@ function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
     extra));
 }
 
-function taskForm(ctx) {
-  const kids = ctx.state.members;
-  const who = h('select', {}, kids.map((m) => h('option', { value: m.id, selected: m.role === 'kid' && m.id === kids.find((k) => k.role === 'kid')?.id }, m.name)));
-  const date = h('input', { type: 'date', required: true, value: ctx.tasks.today });
-  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog' });
-  const icon = iconPicker('🐶');
-  const shows = timeInput('16:00');
-  const due = timeInput('18:00');
-  const expires = timeInput('19:00');
-  const reward = rewardInputs();
-  const approval = h('input', { type: 'checkbox' });
-  return formShell(ctx, {
-    submitLabel: 'Add task',
-    children: [
-      field('For', who), field('Day', date), field('Title', title), field('Icon', icon),
-      h('div', { class: 'times' }, field('Shows at', shows), field('Due at', due), field('Expires at', expires)),
-      ...reward.nodes,
-      h('label', { class: 'check' }, approval, 'A parent checks it'),
-    ],
-    onSubmit: () => api('/tasks', {
-      method: 'POST',
-      body: {
-        memberId: who.value, date: date.value, title: title.value, icon: icon.value(),
-        showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
-        reward: reward.value(), needsApproval: approval.checked,
-      },
-    }),
+const CLAIM_LABEL = { one: 'One kid takes it', each: 'Each kid can do it once' };
+
+/** Toggle buttons that keep their own choice; `multi` allows several. */
+function toggles(options, chosen, { multi = false, cls = 'chip-btn', label, onChange = () => {} } = {}) {
+  let picked = new Set(chosen);
+  const box = h('div', { class: 'chips', role: 'group', 'aria-label': label });
+  const paint = () => box.replaceChildren(...options.map(([value, text]) => h('button', {
+    class: cls, type: 'button', 'aria-pressed': String(picked.has(value)),
+    onclick: () => {
+      if (!multi) picked = new Set([value]);
+      else if (picked.has(value)) picked.delete(value);
+      else picked.add(value);
+      paint();
+      onChange(box.values());
+    },
+  }, typeof text === 'function' ? text() : text)));
+  box.values = () => options.map(([v]) => v).filter((v) => picked.has(v));
+  box.set = (values) => { picked = new Set(values); paint(); };
+  paint();
+  return box;
+}
+
+/**
+ * The one form for every task: required or optional, for chosen people or any
+ * kid, once or repeating. It saves a routine, which is a task with its times.
+ */
+function taskForm(ctx, routine, { once = false } = {}) {
+  const members = [...ctx.state.members].sort((a, b) => (a.role === 'kid' ? 0 : 1) - (b.role === 'kid' ? 0 : 1));
+  const firstKid = members.find((m) => m.role === 'kid');
+  const title = h('input', { required: true, maxLength: 60, value: routine?.title ?? '', placeholder: 'Make your bed' });
+  const stars = h('input', { type: 'number', min: 0, step: 1, required: true, value: routine?.reward.amount ?? 5 });
+  const icon = iconPicker(routine?.icon ?? '⭐');
+
+  const kindText = (name, hint) => () => h('span', {}, h('b', { class: 'block' }, name), h('span', { class: 'muted small' }, hint));
+  const kind = toggles([['required', kindText('Required', 'Given to each chosen person')], ['optional', kindText('Optional', 'Goes on the job board')]],
+    [routine?.kind ?? 'required'], { cls: 'kind-btn', label: 'Kind', onChange: () => paint() });
+
+  // "Any kid" stands alone: picking a person drops it, and picking it drops the people.
+  let hadAny = Boolean(routine?.anyKid);
+  const who = toggles([['any', 'Any kid'], ...members.map((m) => [m.id, m.name])], routine?.anyKid ? ['any'] : routine?.memberIds ?? (firstKid ? [firstKid.id] : []), {
+    multi: true,
+    label: 'Who',
+    onChange: (values) => {
+      if (values.includes('any') && values.length > 1) who.set(hadAny ? values.filter((v) => v !== 'any') : ['any']);
+      hadAny = who.values().includes('any');
+    },
   });
-}
+  const claimName = `claim-${++fieldCount}`;
+  const claimRadio = (value, hint) => h('label', { class: 'check' },
+    h('input', { type: 'radio', name: claimName, value, checked: (routine?.claim ?? 'one') === value }),
+    h('span', {}, CLAIM_LABEL[value], h('span', { class: 'muted' }, ` · ${hint}`)));
+  const claim = h('div', { class: 'claims', role: 'radiogroup', 'aria-label': 'How many kids' },
+    claimRadio('one', 'like washing the car'), claimRadio('each', 'like making their bed'));
 
-// --- Parents: routines --------------------------------------------------------
-
-export function routinesPanel(ctx, routines) {
-  const describe = (r) => {
-    const days = r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ');
-    const weekdays = r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : '';
-    const who = r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
-    return `${who} · ${days}${weekdays} · ${r.showAt}–${r.expiresAt}, due ${r.dueAt} · ${starsText(r.reward.amount)}`;
-  };
-  return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Routines'), ctx.form !== 'routine:new' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('routine:new') }, 'Add a routine')),
-    ctx.form === 'routine:new' && routineForm(ctx, null),
-    routines.length === 0 && h('p', { class: 'muted' }, 'No routines yet. A routine makes the same task on the days you pick.'),
-    routines.map((r) => (ctx.form === `routine:${r.id}` ? routineForm(ctx, r) : h('div', { class: 'item' },
-      h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '⭐'),
-      h('div', { class: 'grow' }, h('b', {}, r.title), h('span', { class: 'muted small block' }, describe(r))),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`routine:${r.id}`) }, 'Edit')))));
-}
-
-function routineForm(ctx, routine) {
-  const title = h('input', { required: true, maxLength: 60, value: routine?.title ?? '', placeholder: 'Get dressed' });
-  const icon = iconPicker(routine?.icon ?? '👕');
-  const kidsFirst = [...ctx.state.members].sort((a, b) => (a.role === 'kid' ? 0 : 1) - (b.role === 'kid' ? 0 : 1));
-  const who = checks('For', kidsFirst.map((m) => [m.id, m.name]), routine?.memberIds ?? []);
-  const dayTypes = checks('Day types', Object.entries(DAY_TYPE_LABEL), routine?.dayTypes ?? ['school']);
+  const when = toggles([['once', 'Once'], ['repeats', 'Repeats']], [routine ? (routine.date ? 'once' : 'repeats') : once ? 'once' : 'repeats'],
+    { label: 'When', onChange: () => paint() });
+  const date = h('input', { type: 'date', value: routine?.date ?? ctx.tasks.today });
+  const dayTypes = toggles(Object.entries(DAY_TYPE_LABEL), routine?.dayTypes?.length ? routine.dayTypes : ['school'], { multi: true, label: 'Day types' });
   const weekdays = checks('Only on', [1, 2, 3, 4, 5, 6, 0].map((d) => [String(d), WEEKDAYS[d]]), (routine?.weekdays ?? []).map(String));
-  const shows = timeInput(routine?.showAt ?? '07:30');
-  const due = timeInput(routine?.dueAt ?? '08:00');
-  const expires = timeInput(routine?.expiresAt ?? '09:00');
-  const reward = rewardInputs(routine?.reward);
+  const shows = timeInput(routine?.showAt ?? (once ? '16:00' : '07:30'));
+  const due = timeInput(routine?.dueAt ?? (once ? '18:00' : '08:00'));
+  const expires = timeInput(routine?.expiresAt ?? (once ? '19:00' : '09:00'));
   const approval = h('input', { type: 'checkbox', checked: routine?.needsApproval ?? false });
+  const first = h('input', { type: 'checkbox', checked: routine?.requiredFirst ?? true });
+
+  const claimField = field('How many kids', claim);
+  const dateField = field('Date', date);
+  const repeatFields = h('div', { class: 'stack' }, field('On these day types', dayTypes), field('Only on these weekdays (none ticked means every day)', weekdays));
+  const firstLine = h('label', { class: 'check' }, first,
+    h('span', {}, h('b', {}, 'Required tasks first'), h('span', { class: 'muted small block' }, 'Shows on the board once a kid’s required tasks are done.')));
+  const paint = () => {
+    const optional = kind.values()[0] === 'optional';
+    claimField.hidden = !optional;
+    firstLine.hidden = !optional;
+    const isOnce = when.values()[0] === 'once';
+    dateField.hidden = !isOnce;
+    repeatFields.hidden = isOnce;
+  };
+  paint();
+
   return formShell(ctx, {
-    submitLabel: routine ? 'Save' : 'Add routine',
+    submitLabel: 'Save task',
     children: [
-      field('Title', title), field('Icon', icon), field('For', who), field('On these day types', dayTypes),
-      field('Only on these weekdays (none ticked means every day)', weekdays),
-      h('div', { class: 'times' }, field('Shows at', shows), field('Due at', due), field('Expires at', expires)),
-      ...reward.nodes,
-      h('label', { class: 'check' }, approval, 'A parent checks it'),
+      h('h3', { class: 'form-title' }, routine ? `Change “${routine.title}”` : 'Add a task'),
+      h('div', { class: 'what-row' }, field('What', title), field('Stars', stars)),
+      field('Icon', icon),
+      field('Kind', kind),
+      field('Who', who), claimField,
+      field('When', when), dateField, repeatFields,
+      h('div', { class: 'times' }, field('Shows at', shows), field('Due', due), field('Gone at', expires)),
+      h('label', { class: 'check' }, approval,
+        h('span', {}, h('b', {}, 'Needs your OK'), h('span', { class: 'muted small block' }, 'Stars land after you check it.'))),
+      firstLine,
     ],
     onSubmit: () => {
+      const optional = kind.values()[0] === 'optional';
+      const picked = who.values();
+      const isOnce = when.values()[0] === 'once';
       const days = weekdays.values().map(Number);
       const body = {
-        title: title.value, icon: icon.value(), memberIds: who.values(), dayTypes: dayTypes.values(),
-        weekdays: days.length ? days : null, showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
-        reward: reward.value(), needsApproval: approval.checked,
+        title: title.value, icon: icon.value(), reward: { amount: Math.round(Number(stars.value)) },
+        kind: optional ? 'optional' : 'required', claim: optional ? claim.querySelector('input:checked').value : null,
+        anyKid: picked.includes('any'), memberIds: picked.filter((v) => v !== 'any'),
+        date: isOnce ? date.value : null, dayTypes: isOnce ? [] : dayTypes.values(), weekdays: !isOnce && days.length ? days : null,
+        showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
+        needsApproval: approval.checked, requiredFirst: optional ? first.checked : true,
       };
-      if (!body.memberIds.length) throw new Error('Pick who it’s for.');
-      if (!body.dayTypes.length) throw new Error('Pick at least one day type.');
+      if (!body.anyKid && !body.memberIds.length) throw new Error('Pick who it’s for.');
+      if (isOnce && !body.date) throw new Error('Pick a date.');
+      if (!isOnce && !body.dayTypes.length) throw new Error('Pick at least one day type.');
       return api(routine ? `/routines/${routine.id}` : '/routines', { method: routine ? 'PATCH' : 'POST', body });
     },
     extra: routine && h('button', {
@@ -394,6 +419,36 @@ function routineForm(ctx, routine) {
       },
     }, 'Delete'),
   });
+}
+
+// --- Parents: every task, grouped -------------------------------------------
+
+export function routinesPanel(ctx, routines) {
+  const today = ctx.tasks.today;
+  const describe = (r) => {
+    const when = r.date ? `Once, ${new Date(`${r.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}`
+      : `${r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ')}${r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : ''}`;
+    const who = r.anyKid ? 'Any kid' : r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
+    return [who, r.kind === 'optional' && CLAIM_LABEL[r.claim], when, `${r.showAt}–${r.expiresAt}, due ${r.dueAt}`, starsText(r.reward.amount),
+      r.needsApproval && 'needs your OK'].filter(Boolean).join(' · ');
+  };
+  // A one-off from a past day has done its job.
+  const current = routines.filter((r) => !r.date || r.date >= today);
+  const row = (r) => (ctx.form === `routine:${r.id}` ? taskForm(ctx, r) : h('div', { class: 'item' },
+    h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '⭐'),
+    h('div', { class: 'grow' }, h('b', {}, r.title), h('span', { class: 'muted small block' }, describe(r))),
+    h('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${r.title}`, onclick: () => ctx.openForm(`routine:${r.id}`) }, 'Edit')));
+  const required = current.filter((r) => r.kind === 'required');
+  const optional = current.filter((r) => r.kind === 'optional');
+  return h('section', { class: 'panel' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Tasks'),
+      ctx.form !== 'routine:new' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('routine:new') }, 'Add a task')),
+    ctx.form === 'routine:new' && taskForm(ctx, null),
+    current.length === 0 && h('p', { class: 'muted' }, 'No tasks yet. A required task goes to each person you pick; an optional one goes on the job board.'),
+    required.length > 0 && h('h3', { class: 'group-title' }, 'Required'),
+    required.map(row),
+    optional.length > 0 && h('h3', { class: 'group-title' }, '🧰 On the job board'),
+    optional.map(row));
 }
 
 // --- Parents: day types -------------------------------------------------------

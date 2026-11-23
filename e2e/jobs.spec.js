@@ -1,0 +1,109 @@
+import { addJob, addTask, call, enterPin, ensureMember, expect, openSection, pickOnly, test } from './fixtures.js';
+
+// Kids of their own, with jobs only for them, so other specs never see these jobs.
+let ezra;
+let nell;
+test.beforeEach(async ({ admin }) => {
+  ezra = await ensureMember(admin, { name: 'Ezra', pin: '7314' });
+  nell = await ensureMember(admin, { name: 'Nell', pin: '8426' });
+});
+
+const board = (kid) => kid.locator('section.job-board');
+
+test('a parent adds an optional task, and the board opens once the kid’s tasks are done', async ({ page, admin, devices }) => {
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Wash the car');
+  await form.getByLabel('Stars', { exact: true }).fill('40');
+  await form.getByRole('group', { name: 'Kind' }).getByRole('button', { name: /Optional/ }).click();
+  await pickOnly(form, 'Ezra');
+  await expect(form.getByRole('radio', { name: /One kid takes it/ })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: /Required tasks first/ })).toBeChecked();
+  await form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Once' }).click();
+  await form.getByLabel('Shows at').fill('00:00');
+  await form.getByLabel('Due', { exact: true }).fill('23:58');
+  await form.getByLabel('Gone at').fill('23:59');
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+  const job = page.locator('.item', { hasText: 'Wash the car' });
+  await expect(job).toContainText('Ezra · One kid takes it · Once');
+
+  // A required task keeps the board closed until it's done.
+  await addTask(admin, ezra, 'Tidy your room');
+  const kid = await devices.as(ezra);
+  const entry = kid.locator('.job-entry');
+  await expect(entry).toContainText('Finish your tasks to open it');
+  await entry.getByRole('button', { name: /Job board/ }).click();
+  await expect(board(kid).getByRole('status')).toContainText('Finish your task first');
+  await expect(board(kid).getByRole('button', { name: 'I’ll do it: Wash the car' })).toBeDisabled();
+
+  await kid.getByRole('button', { name: '‹ Back' }).click();
+  await kid.getByRole('button', { name: 'Done: Tidy your room' }).click();
+  await expect(entry).toContainText('1 job for extra stars');
+  await entry.getByRole('button', { name: /Job board/ }).click();
+  await expect(board(kid).getByRole('status')).toContainText('The board is open');
+  await board(kid).getByRole('button', { name: 'I’ll do it: Wash the car' }).click();
+
+  const yours = board(kid).locator('.job-held');
+  await expect(yours).toContainText('Wash the car');
+  await expect(yours).toContainText('or it goes back on the board');
+  await yours.getByRole('button', { name: 'Done: Wash the car' }).click();
+  await expect(board(kid).locator('.job-line', { hasText: 'Wash the car' })).toContainText('★ 40');
+  // 5 for the room, 10 all-done bonus, 40 for the car.
+  await expect(kid.getByRole('button', { name: '55 stars, open rewards' })).toBeVisible();
+});
+
+test('one kid takes a job, the other sees it taken, and "each" jobs need no taking', async ({ admin, devices }) => {
+  await addJob(admin, [ezra, nell], 'Sweep the porch', { stars: 20 });
+  await addJob(admin, [ezra, nell], 'Rake the leaves', { stars: 50 });
+  await addJob(admin, [ezra, nell], 'Make your bed', { claim: 'each', stars: 5 });
+
+  const kid = await devices.as(nell);
+  await kid.getByRole('button', { name: /Job board/ }).click();
+  await board(kid).getByRole('button', { name: 'I’ll do it: Sweep the porch' }).click();
+  await expect(board(kid).locator('.job-held')).toContainText('Sweep the porch');
+  // One job at a time, but "each" jobs don't count.
+  await expect(board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' })).toBeDisabled();
+  await expect(board(kid).locator('.job-card', { hasText: 'Rake the leaves' })).toContainText('finish your job first');
+  await board(kid).getByRole('button', { name: 'Done: Make your bed' }).click();
+  await expect(board(kid).locator('.job-line', { hasText: 'Make your bed' })).toBeVisible();
+
+  // Giving it back frees the slot.
+  await board(kid).getByRole('button', { name: 'Give back' }).click();
+  await expect(board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' })).toBeEnabled();
+  await board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' }).click();
+
+  const other = await devices.as(ezra);
+  await other.getByRole('button', { name: /Job board/ }).click();
+  await expect(board(other).locator('.job-line.sunken', { hasText: 'Rake the leaves' })).toBeVisible();
+  await expect(board(other).getByRole('button', { name: 'I’ll do it: Sweep the porch' })).toBeEnabled();
+  await expect(board(other).getByRole('button', { name: 'Done: Make your bed' })).toBeEnabled();
+});
+
+test('the family screen takes a job with the kid’s PIN', async ({ page, admin, devices }) => {
+  const bea = await ensureMember(admin, { name: 'Bea', pin: '5173' });
+  await addJob(admin, [bea], 'Water the plants', { stars: 10 });
+
+  const screen = await devices.blank();
+  await call(screen.request, 'POST', '/devices/request-shared', { deviceName: 'Hall screen' });
+  const { device } = await call(screen.request, 'GET', '/session');
+  await call(page.request, 'POST', `/devices/${device.id}/shared`, { decision: 'approve' });
+  await screen.goto('/');
+
+  const card = screen.locator('.kitchen-person', { hasText: 'Bea' });
+  await card.getByRole('button', { name: /Job board/ }).click();
+  const sheet = screen.getByRole('dialog', { name: 'Bea’s job board' });
+  await sheet.getByRole('button', { name: 'I’ll do it: Water the plants' }).click();
+  const pad = screen.getByRole('dialog', { name: 'Bea, your PIN to take “Water the plants”' });
+  await enterPin(pad, '0000');
+  await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
+  await enterPin(pad, '5173');
+  await expect(pad).toBeHidden();
+
+  // The taken job is one of Bea's rows now, ticked the same way.
+  const row = card.getByRole('button', { name: /^Water the plants, by / });
+  await row.click();
+  await expect(card.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
+});

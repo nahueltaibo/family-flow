@@ -25,23 +25,33 @@ export function dayTypesFor(db, householdId, date, memberId) {
   return chosen ? JSON.parse(chosen.types) : defaultDayTypes(date);
 }
 
-/** Each routine and member a day runs, by day types and weekdays. */
-export function plannedRoutines(db, householdId, date) {
-  const weekday = weekdayOf(date);
+/** Who a routine is for: every kid when it's for any kid, else the members picked. */
+export function routineMemberIds(db, routine) {
+  if (routine.any_kid) return db.prepare("SELECT id FROM members WHERE household_id = ? AND role = 'kid' ORDER BY created_at").all(routine.household_id).map((m) => m.id);
+  return db.prepare('SELECT member_id FROM routine_members WHERE routine_id = ?').all(routine.id).map((r) => r.member_id);
+}
+
+/** Whether a routine runs on `date` for one member: its one date, or its day types and weekdays. */
+export function runsOn(db, routine, date, memberId) {
+  if (routine.once_date) return routine.once_date === date;
+  const weekdays = routine.weekdays ? JSON.parse(routine.weekdays) : null;
+  if (weekdays && !weekdays.includes(weekdayOf(date))) return false;
+  const types = dayTypesFor(db, routine.household_id, date, memberId);
+  return JSON.parse(routine.day_types).some((t) => types.includes(t));
+}
+
+/** Each routine and member a day runs. Optional routines only when `kind` asks for them. */
+export function plannedRoutines(db, householdId, date, kind = 'required') {
   const out = [];
-  for (const r of db.prepare('SELECT * FROM routines WHERE household_id = ? ORDER BY show_at').all(householdId)) {
-    const weekdays = r.weekdays ? JSON.parse(r.weekdays) : null;
-    if (weekdays && !weekdays.includes(weekday)) continue;
-    const wanted = JSON.parse(r.day_types);
-    for (const { member_id: memberId } of db.prepare('SELECT member_id FROM routine_members WHERE routine_id = ?').all(r.id)) {
-      const types = dayTypesFor(db, householdId, date, memberId);
-      if (wanted.some((t) => types.includes(t))) out.push({ routine: r, memberId });
+  for (const r of db.prepare('SELECT * FROM routines WHERE household_id = ? AND kind = ? ORDER BY show_at').all(householdId, kind)) {
+    for (const memberId of routineMemberIds(db, r)) {
+      if (runsOn(db, r, date, memberId)) out.push({ routine: r, memberId });
     }
   }
   return out;
 }
 
-/** Creates the day's tasks from routines. Safe to run any number of times. */
+/** Creates the day's required tasks from routines. Optional ones wait for a kid to take them. */
 export function materialize(app, householdId, date) {
   const { db } = app;
   const { timezone } = householdOf(db, householdId);
@@ -62,7 +72,7 @@ export function materialize(app, householdId, date) {
  * were; untouched ones are recreated, or vanish if they no longer apply.
  */
 export function rematerialize(app, householdId, date) {
-  app.db.prepare('DELETE FROM tasks WHERE household_id = ? AND date = ? AND routine_id IS NOT NULL AND done_at IS NULL').run(householdId, date);
+  app.db.prepare("DELETE FROM tasks WHERE household_id = ? AND date = ? AND routine_id IS NOT NULL AND done_at IS NULL AND kind = 'required'").run(householdId, date);
   return materialize(app, householdId, date);
 }
 
@@ -86,6 +96,8 @@ export function publicTask(task, now) {
     expiresAt: task.expires_at,
     reward: { amount: task.reward_amount },
     needsApproval: Boolean(task.needs_approval),
+    kind: task.kind ?? 'required',
+    claim: task.claim ?? null,
     state: taskState(task, now),
     doneAt: task.done_at,
     late: task.done_at ? Boolean(task.done_late) : null,

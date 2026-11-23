@@ -1,5 +1,6 @@
 import { api, avatar, h } from './dom.js';
 import { comingUp, typeLabel, weekStrip } from './ahead.js';
+import { jobCard, loadBoard } from './jobs.js';
 import { loadTasks, stateLine, stateOf, summarize } from './tasks.js';
 
 
@@ -90,8 +91,12 @@ function askPin(member, title, submit) {
 }
 
 /** Does `action` on a task as `member`, asking their PIN unless they typed it a moment ago. */
-async function actAs(ctx, task, member, action, title) {
-  const send = (pin) => api(`/screen/tasks/${task.id}`, { method: 'POST', body: { memberId: member.id, action, ...(pin ? { pin } : {}) } });
+function actAs(ctx, task, member, action, title) {
+  return withPin(ctx, member, title, (pin) => api(`/screen/tasks/${task.id}`, { method: 'POST', body: { memberId: member.id, action, ...(pin ? { pin } : {}) } }));
+}
+
+/** Sends `send(pin)` as `member`: without a PIN inside the grace time, else after the pad. */
+async function withPin(ctx, member, title, send) {
   let done = false;
   if (lastPin && lastPin.memberId === member.id && lastPin.until > Date.now()) {
     try {
@@ -158,6 +163,17 @@ function parentMenu(ctx, task, kid) {
   sheet.focus();
 }
 
+/** Opens a kid's job board, or says nothing when they have no jobs today. */
+function jobsButton(ctx, kid, board) {
+  if (!board?.jobs.length) return null;
+  const open = board.jobs.filter((j) => j.status === 'open').length;
+  const locked = board.jobs.some((j) => j.status === 'locked');
+  return h('button', { class: 'kitchen-jobs', type: 'button', onclick: () => jobsSheet(ctx, kid) },
+    h('span', { 'aria-hidden': 'true' }, '🧰'),
+    h('span', { class: 'grow' }, 'Job board'),
+    h('span', { class: 'muted small' }, locked ? 'tasks first' : open ? `${open} open` : 'none open'));
+}
+
 /** A tap ticks; holding it opens the parent options instead. */
 function pressable(onTap, onHold, props, ...children) {
   let timer = null;
@@ -171,6 +187,31 @@ function pressable(onTap, onHold, props, ...children) {
     oncontextmenu: (e) => { e.preventDefault(); cancel(); if (!held) { held = true; onHold(); } },
     onclick: () => { if (held) { held = false; return; } onTap(); },
   }, ...children);
+}
+
+/** A kid's job board over the family view. Taking a job asks their PIN, like ticking. */
+async function jobsSheet(ctx, kid) {
+  const tz = ctx.state.household.timezone;
+  const board = await loadBoard(kid.id);
+  const close = () => sheet.remove();
+  const open = board.jobs.filter((j) => ['open', 'later', 'locked', 'busy'].includes(j.status));
+  const take = (job) => () => {
+    close();
+    withPin(ctx, kid, `${kid.name}, your PIN to ${job.claim === 'each' ? 'tick' : 'take'} “${job.title}”`,
+      (pin) => api(`/screen/jobs/${job.id}`, { method: 'POST', body: { memberId: kid.id, ...(pin ? { pin } : {}) } }));
+  };
+  const locked = board.requiredLeft > 0 && board.jobs.some((j) => j.status === 'locked');
+  const sheet = h('div', {
+    class: 'sheet-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${kid.name}’s job board`, tabIndex: -1,
+    onclick: (e) => { if (e.target === sheet) close(); },
+    onkeydown: (e) => { if (e.key === 'Escape') close(); },
+  }, h('section', { class: 'panel jobs-sheet' },
+    h('div', { class: 'row' }, avatar(kid), h('h2', { class: 'grow' }, `🧰 ${kid.name}’s job board`)),
+    h('p', { class: `job-banner ${locked ? 'closed' : 'open'}` }, locked ? `🔒 Tasks first: ${board.requiredLeft} left.` : '✅ Open. 1 job at a time.'),
+    open.length ? h('div', { class: 'stack' }, open.map((j) => jobCard(j, tz, take(j)))) : h('p', { class: 'muted' }, 'Nothing to take right now.'),
+    h('button', { class: 'btn btn-ghost', type: 'button', onclick: close }, 'Close')));
+  document.body.append(sheet);
+  sheet.focus();
 }
 
 // Which people's finished tasks are unfolded.
@@ -224,6 +265,10 @@ export async function familyView(ctx, openPin) {
       label, stateLine(stateOf(t), meta, 'small kitchen-when'), t.state === 'open' && h('span', { class: 'tick', 'aria-hidden': 'true' }));
   };
 
+  // Each kid's open jobs, for the button that opens their board.
+  const boards = new Map(await Promise.all(ctx.state.members.filter((m) => m.role === 'kid')
+    .map(async (m) => [m.id, await loadBoard(m.id).catch(() => null)])));
+
   // Kids first: they're the ones ticking.
   const people = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
     .map((m) => ({ m, theirs: tasks.tasks.filter((t) => t.memberId === m.id) }))
@@ -244,7 +289,8 @@ export async function familyView(ctx, openPin) {
           onclick: () => { if (open) openDone.delete(m.id); else openDone.add(m.id); ctx.rerender(); },
         }, `✓ ${done.length} done · ${open ? 'hide' : 'show'}`),
         [...(open ? done : []), ...rest].map((t) => taskRow(t, m)),
-        !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'));
+        !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'),
+        jobsButton(view, m, boards.get(m.id)));
     });
 
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
