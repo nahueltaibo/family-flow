@@ -24,6 +24,25 @@ const entryBody = {
     note: { type: ['string', 'null'], maxLength: 80 },
   },
 };
+const ruleFields = {
+  title: { type: 'string', minLength: 1, maxLength: 60 },
+  cost: { type: 'integer', minimum: 1, maximum: 100000 },
+};
+const ruleBody = { type: 'object', required: ['title', 'cost'], additionalProperties: false, properties: ruleFields };
+const rulePatch = { type: 'object', minProperties: 1, additionalProperties: false, properties: ruleFields };
+// A house rule by id, or "something else" with a title and cost, saved as a rule unless save is false.
+const penaltyBody = {
+  type: 'object',
+  required: ['memberId'],
+  additionalProperties: false,
+  properties: {
+    memberId: { type: 'string', maxLength: 64 },
+    ruleId: { type: 'string', maxLength: 64 },
+    ...ruleFields,
+    save: { type: 'boolean' },
+    note: { type: ['string', 'null'], maxLength: 80 },
+  },
+};
 const settingsBody = { type: 'object', required: ['bonusPoints'], additionalProperties: false, properties: { bonusPoints: { type: 'integer', minimum: 0, maximum: 1000 } } };
 const weekQuery = { type: 'object', additionalProperties: false, properties: { start: { type: 'string', pattern: DATE_PATTERN } } };
 
@@ -31,6 +50,9 @@ const publicItem = (r) => ({ id: r.id, title: r.title, icon: r.icon, cost: r.cos
 const publicRequest = (r) => ({
   id: r.id, memberId: r.member_id, title: r.title, icon: r.icon, cost: r.cost, status: r.status, requestedAt: r.requested_at, decidedAt: r.decided_at,
 });
+const publicRule = (r) => ({ id: r.id, title: r.title, cost: r.cost, uses: r.uses, lastUsedAt: r.last_used_at });
+/** "Not sharing the tablet" reads as "…: not sharing the tablet" mid-sentence, but "TV" stays "TV". */
+const midSentence = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 const publicEntry = (e) => ({ id: e.id, amount: e.amount, reason: e.reason, note: e.note, at: e.created_at, date: e.bonus_date });
 
 export default async function rewardRoutes(app) {
@@ -183,5 +205,82 @@ export default async function rewardRoutes(app) {
     });
     changed(member.household_id, member.id);
     return reply.code(201).send(memberRewards(app, member, todayFor(app, member.household_id)));
+  });
+
+  // --- House rules and taking stars --------------------------------------------
+
+  const rulesOf = (householdId) => db.prepare('SELECT * FROM house_rules WHERE household_id = ? ORDER BY uses DESC, title').all(householdId);
+  const findRule = (householdId, id) => db.prepare('SELECT * FROM house_rules WHERE id = ? AND household_id = ?').get(id, householdId);
+  const addRule = (householdId, title, cost) => {
+    const rule = { id: randomUUID(), household_id: householdId, title, cost, uses: 0, last_used_at: null };
+    db.prepare('INSERT INTO house_rules (id, household_id, title, cost, created_at) VALUES (?, ?, ?, ?, ?)').run(rule.id, householdId, title, cost, app.nowIso());
+    return rule;
+  };
+
+  app.get('/api/v1/rewards/rules', { config: { access: 'rewards.manage' } }, async (request) => ({ rules: rulesOf(request.member.household_id).map(publicRule) }));
+
+  app.post('/api/v1/rewards/rules', { config: { access: 'rewards.manage' }, schema: { body: ruleBody } }, async (request, reply) => {
+    const householdId = request.member.household_id;
+    const title = request.body.title.trim();
+    if (!title) return reply.code(400).send({ error: 'The rule needs a name.' });
+    const rule = addRule(householdId, title, request.body.cost);
+    recordAudit(app, householdId, { member: request.member, action: 'rule.created', target: { type: 'rule', id: rule.id, name: title }, detail: { cost: rule.cost } });
+    changed(householdId);
+    return reply.code(201).send({ rule: publicRule(rule) });
+  });
+
+  app.patch('/api/v1/rewards/rules/:id', { config: { access: 'rewards.manage' }, schema: { body: rulePatch } }, async (request, reply) => {
+    const rule = findRule(request.member.household_id, request.params.id);
+    if (!rule) return reply.code(404).send({ error: 'No such rule.' });
+    const title = (request.body.title ?? rule.title).trim();
+    if (!title) return reply.code(400).send({ error: 'The rule needs a name.' });
+    const cost = request.body.cost ?? rule.cost;
+    db.prepare('UPDATE house_rules SET title = ?, cost = ? WHERE id = ?').run(title, cost, rule.id);
+    recordAudit(app, rule.household_id, { member: request.member, action: 'rule.updated', target: { type: 'rule', id: rule.id, name: title }, detail: { cost } });
+    changed(rule.household_id);
+    return { rule: publicRule({ ...rule, title, cost }) };
+  });
+
+  app.delete('/api/v1/rewards/rules/:id', { config: { access: 'rewards.manage' } }, async (request, reply) => {
+    const rule = findRule(request.member.household_id, request.params.id);
+    if (!rule) return reply.code(404).send({ error: 'No such rule.' });
+    db.prepare('DELETE FROM house_rules WHERE id = ?').run(rule.id);
+    recordAudit(app, rule.household_id, { member: request.member, action: 'rule.deleted', target: { type: 'rule', id: rule.id, name: rule.title } });
+    changed(rule.household_id);
+    return reply.code(204).send();
+  });
+
+  // Takes stars by a house rule. A kid never drops below 0: with fewer stars than the rule costs, it takes what's there.
+  app.post('/api/v1/rewards/penalties', { config: { access: 'rewards.manage' }, schema: { body: penaltyBody } }, async (request, reply) => {
+    const me = request.member;
+    const b = request.body;
+    const member = memberOf(me.household_id, b.memberId);
+    if (!member) return reply.code(404).send({ error: 'No such member.' });
+    let rule = null;
+    if (b.ruleId) {
+      rule = findRule(me.household_id, b.ruleId);
+      if (!rule) return reply.code(404).send({ error: 'No such rule.' });
+    } else {
+      const title = b.title?.trim();
+      if (!title || !b.cost) return reply.code(400).send({ error: 'Pick a rule, or say what happened and how many stars.' });
+      rule = { id: null, title, cost: b.cost };
+    }
+    const have = balance(db, member.id);
+    if (have <= 0) return reply.code(409).send({ error: `${member.name} has no stars to take.`, balance: have });
+    if (!rule.id && b.save !== false) rule = addRule(me.household_id, rule.title, rule.cost);
+    const amount = Math.min(rule.cost, have);
+    const note = b.note?.trim() || null;
+    if (rule.id) db.prepare('UPDATE house_rules SET uses = uses + 1, last_used_at = ? WHERE id = ?').run(app.nowIso(), rule.id);
+    db.prepare(`INSERT INTO ledger (household_id, member_id, kind, amount, reason, house_rule_id, note, created_at, created_by)
+      VALUES (?, ?, 'points', ?, 'penalty', ?, ?, ?, ?)`).run(member.household_id, member.id, -amount, rule.id, note ? `${rule.title}: ${note}` : rule.title, app.nowIso(), me.id);
+    recordAudit(app, member.household_id, {
+      member: me, action: 'rewards.penalty', target: { type: 'member', id: member.id, name: member.name }, detail: { amount: -amount, rule: rule.title },
+    });
+    notify(app, {
+      householdId: member.household_id, to: [member.id], kind: 'reward',
+      title: `${me.name} took ${amount} ${amount === 1 ? 'star' : 'stars'}: ${midSentence(rule.title)}`, body: note,
+    });
+    changed(member.household_id, member.id);
+    return reply.code(201).send({ taken: amount, rule: rule.id ? publicRule(findRule(me.household_id, rule.id)) : null, ...memberRewards(app, member, todayFor(app, member.household_id)) });
   });
 }

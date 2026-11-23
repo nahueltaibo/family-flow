@@ -2,21 +2,27 @@ import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { settleDay } from '../rewards.js';
 import { DAY_TYPES, rematerialize, todayFor } from '../tasks.js';
+import { DATE_PATTERN, isRealDate } from '../time.js';
 import { rewardSchema, timeFields, timesInOrder } from './tasks.js';
 
 const fields = {
   title: { type: 'string', minLength: 1, maxLength: 60 },
   icon: { type: ['string', 'null'], maxLength: 8 },
-  memberIds: { type: 'array', minItems: 1, maxItems: 20, uniqueItems: true, items: { type: 'string', maxLength: 64 } },
-  dayTypes: { type: 'array', minItems: 1, uniqueItems: true, items: { enum: DAY_TYPES } },
+  kind: { enum: ['required', 'optional'] },
+  claim: { enum: ['one', 'each', null] },
+  anyKid: { type: 'boolean' },
+  memberIds: { type: 'array', maxItems: 20, uniqueItems: true, items: { type: 'string', maxLength: 64 } },
+  date: { type: ['string', 'null'], pattern: DATE_PATTERN },
+  dayTypes: { type: 'array', uniqueItems: true, items: { enum: DAY_TYPES } },
   weekdays: { type: ['array', 'null'], minItems: 1, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 6 } },
   ...timeFields,
   reward: rewardSchema,
   needsApproval: { type: 'boolean' },
+  requiredFirst: { type: 'boolean' },
 };
 const createBody = {
   type: 'object',
-  required: ['title', 'memberIds', 'dayTypes', 'showAt', 'dueAt', 'expiresAt', 'reward'],
+  required: ['title', 'showAt', 'dueAt', 'expiresAt', 'reward'],
   additionalProperties: false,
   properties: fields,
 };
@@ -27,7 +33,11 @@ function publicRoutine(r, memberIds) {
     id: r.id,
     title: r.title,
     icon: r.icon,
+    kind: r.kind,
+    claim: r.claim,
+    anyKid: Boolean(r.any_kid),
     memberIds,
+    date: r.once_date,
     dayTypes: JSON.parse(r.day_types),
     weekdays: r.weekdays ? JSON.parse(r.weekdays) : null,
     showAt: r.show_at,
@@ -35,7 +45,19 @@ function publicRoutine(r, memberIds) {
     expiresAt: r.expires_at,
     reward: { amount: r.reward_amount },
     needsApproval: Boolean(r.needs_approval),
+    requiredFirst: Boolean(r.required_first),
   };
+}
+
+/** What's wrong with a routine as a whole, or null. Covers what the schema can't. */
+function problem(next) {
+  if (!next.title) return 'The title can’t be blank.';
+  if (!timesInOrder(next)) return 'Times must go shows, then due, then expires.';
+  if (!next.anyKid && !next.memberIds.length) return 'Pick who it’s for.';
+  if (next.date && !isRealDate(next.date)) return 'Not a real date.';
+  if (!next.date && !next.dayTypes.length) return 'Pick a date, or at least one day type.';
+  if (next.kind === 'optional' && !next.claim) return 'Pick whether one kid takes it or each kid can do it.';
+  return null;
 }
 
 export default async function routineRoutes(app) {
@@ -47,58 +69,65 @@ export default async function routineRoutes(app) {
     db.prepare('DELETE FROM routine_members WHERE routine_id = ?').run(routineId);
     for (const id of ids) db.prepare('INSERT INTO routine_members (routine_id, member_id) VALUES (?, ?)').run(routineId, id);
   };
-  // Today's untouched tasks follow the change at once; ticked ones keep what they were.
+  const columns = (next) => [
+    next.title, next.icon || null, next.kind, next.kind === 'optional' ? next.claim : null, next.anyKid ? 1 : 0, next.date || null,
+    JSON.stringify(next.dayTypes), next.weekdays ? JSON.stringify(next.weekdays) : null,
+    next.showAt, next.dueAt, next.expiresAt, 'points', next.reward.amount, next.needsApproval ? 1 : 0, next.requiredFirst ? 1 : 0,
+  ];
+  // Today's untouched required tasks follow the change at once; ticked and taken ones keep what they were.
   const applyToday = (householdId, id) => {
     const today = todayFor(app, householdId);
     rematerialize(app, householdId, today);
     settleDay(app, householdId, today);
     app.events.publish('tasks.changed', { householdId, id });
   };
+  const show = (r) => publicRoutine(r, r.any_kid ? [] : membersOf(r.id));
+  const checked = (next) => {
+    next.title = next.title.trim();
+    if (next.anyKid) next.memberIds = [];
+    return problem(next);
+  };
 
   app.get('/api/v1/routines', { config: { access: 'routines.manage' } }, async (request) => ({
-    routines: db.prepare('SELECT * FROM routines WHERE household_id = ? ORDER BY show_at, title').all(request.member.household_id)
-      .map((r) => publicRoutine(r, membersOf(r.id))),
+    routines: db.prepare('SELECT * FROM routines WHERE household_id = ? ORDER BY show_at, title').all(request.member.household_id).map(show),
   }));
 
   app.post('/api/v1/routines', { config: { access: 'routines.manage' }, schema: { body: createBody } }, async (request, reply) => {
     const householdId = request.member.household_id;
-    const b = request.body;
-    const title = b.title.trim();
-    if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
-    if (!timesInOrder(b)) return reply.code(400).send({ error: 'Times must go shows, then due, then expires.' });
-    if (unknownMember(householdId, b.memberIds)) return reply.code(404).send({ error: 'No such member.' });
+    const next = {
+      kind: 'required', claim: null, anyKid: false, memberIds: [], date: null, dayTypes: [], weekdays: null, needsApproval: false, requiredFirst: true,
+      ...request.body,
+    };
+    const bad = checked(next);
+    if (bad) return reply.code(400).send({ error: bad });
+    if (unknownMember(householdId, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
     const id = randomUUID();
-    db.prepare(`INSERT INTO routines (id, household_id, title, icon, day_types, weekdays, show_at, due_at, expires_at,
-      reward_kind, reward_amount, needs_approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, householdId, title, b.icon || null, JSON.stringify(b.dayTypes), b.weekdays ? JSON.stringify(b.weekdays) : null,
-        b.showAt, b.dueAt, b.expiresAt, 'points', b.reward.amount, b.needsApproval ? 1 : 0, app.nowIso());
-    setMembers(id, b.memberIds);
-    recordAudit(app, householdId, { member: request.member, action: 'routine.created', target: { type: 'routine', id, name: title } });
+    db.prepare(`INSERT INTO routines (id, household_id, title, icon, kind, claim, any_kid, once_date, day_types, weekdays, show_at, due_at, expires_at,
+      reward_kind, reward_amount, needs_approval, required_first, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, householdId, ...columns(next), app.nowIso());
+    setMembers(id, next.memberIds);
+    recordAudit(app, householdId, { member: request.member, action: 'routine.created', target: { type: 'routine', id, name: next.title }, detail: { kind: next.kind } });
     applyToday(householdId, id);
-    const created = db.prepare('SELECT * FROM routines WHERE id = ?').get(id);
-    return reply.code(201).send({ routine: publicRoutine(created, b.memberIds) });
+    return reply.code(201).send({ routine: show(db.prepare('SELECT * FROM routines WHERE id = ?').get(id)) });
   });
 
   app.patch('/api/v1/routines/:id', { config: { access: 'routines.manage' }, schema: { body: updateBody } }, async (request, reply) => {
     const routine = find(request);
     if (!routine) return reply.code(404).send({ error: 'No such routine.' });
-    const current = publicRoutine(routine, membersOf(routine.id));
-    const next = { ...current, ...request.body };
-    next.title = next.title.trim();
-    if (!next.title) return reply.code(400).send({ error: 'The title can’t be blank.' });
-    if (!timesInOrder(next)) return reply.code(400).send({ error: 'Times must go shows, then due, then expires.' });
+    const next = { ...show(routine), ...request.body };
+    const bad = checked(next);
+    if (bad) return reply.code(400).send({ error: bad });
     if (unknownMember(routine.household_id, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
-    db.prepare(`UPDATE routines SET title = ?, icon = ?, day_types = ?, weekdays = ?, show_at = ?, due_at = ?, expires_at = ?,
-      reward_kind = ?, reward_amount = ?, needs_approval = ? WHERE id = ?`)
-      .run(next.title, next.icon || null, JSON.stringify(next.dayTypes), next.weekdays ? JSON.stringify(next.weekdays) : null,
-        next.showAt, next.dueAt, next.expiresAt, 'points', next.reward.amount, next.needsApproval ? 1 : 0, routine.id);
+    db.prepare(`UPDATE routines SET title = ?, icon = ?, kind = ?, claim = ?, any_kid = ?, once_date = ?, day_types = ?, weekdays = ?,
+      show_at = ?, due_at = ?, expires_at = ?, reward_kind = ?, reward_amount = ?, needs_approval = ?, required_first = ? WHERE id = ?`)
+      .run(...columns(next), routine.id);
     setMembers(routine.id, next.memberIds);
     recordAudit(app, routine.household_id, {
       member: request.member, action: 'routine.updated', target: { type: 'routine', id: routine.id, name: next.title },
       detail: Object.fromEntries(Object.keys(request.body).map((k) => [k, true])),
     });
     applyToday(routine.household_id, routine.id);
-    return { routine: publicRoutine(find(request), next.memberIds) };
+    return { routine: show(find(request)) };
   });
 
   app.delete('/api/v1/routines/:id', { config: { access: 'routines.manage' } }, async (request, reply) => {

@@ -18,7 +18,7 @@ export function tick(app, since) {
       .get(h.id, fromIso, toIso, fromIso, toIso, fromIso, toIso).n;
     if (created || crossed) app.events.publish('tasks.changed', { householdId: h.id });
     const missed = app.db.prepare(`SELECT t.title, m.id AS member_id, m.name FROM tasks t JOIN members m ON m.id = t.member_id
-      WHERE t.household_id = ? AND t.done_at IS NULL AND t.expires_at > ? AND t.expires_at <= ? ORDER BY m.name, t.expires_at`).all(h.id, fromIso, toIso);
+      WHERE t.household_id = ? AND t.kind = 'required' AND t.done_at IS NULL AND t.expires_at > ? AND t.expires_at <= ? ORDER BY m.name, t.expires_at`).all(h.id, fromIso, toIso);
     for (const name of new Set(missed.map((t) => t.name))) {
       const theirs = missed.filter((t) => t.name === name);
       notify(app, {
