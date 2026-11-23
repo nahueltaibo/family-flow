@@ -16,8 +16,13 @@ export function isNight(screen) {
 }
 
 /** Day is light and night is dark on the shared screen, whatever the device prefers. */
-export function applyScreenTheme(screen) {
+export function applyScreenTheme(screen, theme = 'system') {
   const root = document.documentElement;
+  if (theme !== 'system') {
+    root.dataset.theme = theme;
+    root.classList.remove('screen-night');
+    return;
+  }
   if (!screen) {
     root.removeAttribute('data-theme');
     root.classList.remove('screen-night');

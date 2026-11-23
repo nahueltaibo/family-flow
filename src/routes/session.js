@@ -50,7 +50,7 @@ export default async function sessionRoutes(app) {
     return {
       setupNeeded: false,
       household,
-      device: device ? { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status } : null,
+      device: device ? { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status, theme: device.theme } : null,
       member: member && !member.screen ? publicMember(member) : null,
       screen: isSharedScreen(device) ? { idleSeconds: SCREEN_IDLE_S, ...nightOf(db, household.id) } : null,
       ...(member?.role === 'admin' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),

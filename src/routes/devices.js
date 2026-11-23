@@ -22,11 +22,11 @@ const sharedBody = {
   additionalProperties: false,
   properties: { deviceName: { type: 'string', minLength: 1, maxLength: 40 } },
 };
-const renameBody = {
+const deviceBody = {
   type: 'object',
-  required: ['name'],
+  minProperties: 1,
   additionalProperties: false,
-  properties: { name: { type: 'string', minLength: 1, maxLength: 40 } },
+  properties: { name: { type: 'string', minLength: 1, maxLength: 40 }, theme: { enum: ['system', 'light', 'dark'] } },
 };
 const decisionBody = {
   type: 'object',
@@ -111,7 +111,7 @@ export default async function deviceRoutes(app) {
   });
 
   app.get('/api/v1/devices', { config: { access: 'devices.manage' } }, async (request) => {
-    const devices = db.prepare('SELECT id, name, created_at, last_seen_at, shared_status, shared_requested_at FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
+    const devices = db.prepare('SELECT id, name, theme, created_at, last_seen_at, shared_status, shared_requested_at FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
       .all(request.member.household_id);
     const links = db.prepare(`SELECT dm.device_id, dm.member_id, dm.status, dm.requested_at FROM device_members dm
       JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND d.revoked_at IS NULL`).all(request.member.household_id);
@@ -119,6 +119,7 @@ export default async function deviceRoutes(app) {
       devices: devices.map((d) => ({
         id: d.id,
         name: d.name,
+        theme: d.theme,
         createdAt: d.created_at,
         lastSeenAt: d.last_seen_at,
         current: d.id === request.device.id,
@@ -158,15 +159,19 @@ export default async function deviceRoutes(app) {
     return { status: approve ? 'approved' : 'rejected' };
   });
 
-  app.patch('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' }, schema: { body: renameBody } }, async (request, reply) => {
-    const device = db.prepare('SELECT id, name FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL').get(request.params.deviceId, request.member.household_id);
+  // Renames a device, or sets its theme; only an admin changes either.
+  app.patch('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' }, schema: { body: deviceBody } }, async (request, reply) => {
+    const device = db.prepare('SELECT id, name, theme FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL').get(request.params.deviceId, request.member.household_id);
     if (!device) return reply.code(404).send({ error: 'No such device.' });
-    const name = request.body.name.trim();
+    const name = request.body.name?.trim() ?? device.name;
     if (!name) return reply.code(400).send({ error: 'Give the device a name.' });
-    db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
-    recordAudit(app, request.member.household_id, { member: request.member, action: 'device.renamed', target: { type: 'device', id: device.id, name }, detail: { from: device.name } });
+    const theme = request.body.theme ?? device.theme;
+    db.prepare('UPDATE devices SET name = ?, theme = ? WHERE id = ?').run(name, theme, device.id);
+    const target = { type: 'device', id: device.id, name };
+    if (name !== device.name) recordAudit(app, request.member.household_id, { member: request.member, action: 'device.renamed', target, detail: { from: device.name } });
+    if (theme !== device.theme) recordAudit(app, request.member.household_id, { member: request.member, action: 'device.theme', target, detail: { theme } });
     changed(request.member.household_id, device.id);
-    return { id: device.id, name };
+    return { id: device.id, name, theme };
   });
 
   app.delete('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' } }, async (request, reply) => {

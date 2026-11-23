@@ -145,6 +145,16 @@ export function todayPanel(ctx) {
       h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
       h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
     ],
+    task.state === 'open' && h('button', {
+      class: 'btn',
+      type: 'button',
+      'aria-label': `Mark done: ${task.title} for ${ctx.state.members.find((m) => m.id === task.memberId)?.name ?? ''}`,
+      onclick: (event) => {
+        const who = ctx.state.members.find((m) => m.id === task.memberId)?.name ?? 'them';
+        const late = now() > Date.parse(task.dueAt) ? ' It’s past due, so it earns nothing.' : '';
+        if (confirm(`Mark “${task.title}” done for ${who}?${late}`)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
+      },
+    }, 'Mark done'),
     task.state === 'done' && task.review !== 'pending' && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo'),
     !task.routineId && h('button', {
       class: 'btn btn-ghost',
@@ -242,16 +252,11 @@ function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
     extra));
 }
 
-// A new task's title from the quick-add box, used once.
-let draftTitle = '';
-export function startTask(title) { draftTitle = title; }
-
 function taskForm(ctx) {
   const kids = ctx.state.members;
   const who = h('select', {}, kids.map((m) => h('option', { value: m.id, selected: m.role === 'kid' && m.id === kids.find((k) => k.role === 'kid')?.id }, m.name)));
   const date = h('input', { type: 'date', required: true, value: ctx.tasks.today });
-  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog', value: draftTitle.slice(0, 60) });
-  draftTitle = '';
+  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog' });
   const icon = iconPicker('🐶');
   const shows = timeInput('16:00');
   const due = timeInput('18:00');

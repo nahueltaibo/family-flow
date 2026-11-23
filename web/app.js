@@ -1,13 +1,13 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
-import { agendaCard, calendarPanel, startEvent, weatherCard, weekPane } from './calendar.js';
-import { columnCount, dealColumns, quickAdd, sectionsFor, sideNav, watchLayout } from './layout.js';
+import { agendaCard, calendarPanel, weatherCard, weekPane } from './calendar.js';
+import { columnCount, dealColumns, sectionsFor, sideNav, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
 import { bell, notificationsPage } from './notifications.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
-import { daysPanel, loadTasks, myTasksPanel, routinesPanel, startTask, todayPanel } from './tasks.js';
+import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
 const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
@@ -83,7 +83,7 @@ let focus = null;
 async function render() {
   focus?.stop();
   focus = null;
-  applyScreenTheme(state.screen);
+  applyScreenTheme(state.screen, state.device?.theme);
   document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
   if (!state.member || state.screen) document.body.classList.remove('shell');
   document.body.classList.toggle('signed-out', !state.member && !state.screen);
@@ -434,13 +434,9 @@ async function homeView() {
     h('div', { class: 'grow' },
       h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', {}, `Hi, ${me.name}`)),
-    quickAdd({
-      onTask: (text) => { startTask(text); openForm('task', 'today'); },
-      onEvent: (text) => { startEvent({ title: text }); openForm('event:new', 'calendar'); },
-    }),
     notices.button, signOut);
   const pane = layout === 'wide' && section === 'today' ? await weekPane(ctx) : null;
-  return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}${screen.form ? ' drawer-open' : ''}` },
+  return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' ? ' overlay-drawer' : ''}` },
     sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting, notifications: notices.data.unread } }),
     h('main', { class: 'shell-main' }, top,
       columns(panels, layout, { full: section === 'calendar' || section === 'activity' })),
@@ -572,6 +568,22 @@ function memberForm(member) {
 }
 
 const LINK_LABEL = { approved: 'Can use it', pending: 'Asked to use it', rejected: 'Turned off' };
+const THEMES = [['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']];
+
+function themePicker(d) {
+  const pick = h('select', { 'aria-label': `Theme on ${d.name}` }, THEMES.map(([v, l]) => h('option', { value: v, selected: (d.theme ?? 'system') === v }, l)));
+  pick.addEventListener('change', async () => {
+    pick.disabled = true;
+    try {
+      await api(`/devices/${d.id}`, { method: 'PATCH', body: { theme: pick.value } });
+      await refresh();
+    } catch (err) {
+      pick.disabled = false;
+      alert(err.message);
+    }
+  });
+  return h('label', { class: 'row small device-theme' }, 'Theme', pick);
+}
 
 /** Each device, who may use it, and the controls to rename it, turn one person off or revoke it. */
 function devicesPanel(devices) {
@@ -593,6 +605,7 @@ function devicesPanel(devices) {
           type: 'button',
           onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it, and it has to ask again.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
         }, 'Revoke device')),
+      themePicker(d),
       screen.form === `device:${d.id}` && renameForm(d),
       !screenDevice && h('div', { class: 'device-people' },
         links.map((l) => {
@@ -684,10 +697,11 @@ function describe(entry) {
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
+    case 'device.theme': return `${actor} set “${target}” to ${{ system: 'follow the device’s theme', light: 'light', dark: 'dark' }[entry.detail?.theme] ?? entry.detail?.theme}`;
     case 'device.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
     case 'task.deleted': return `${actor} deleted “${target}”`;
-    case 'task.completed': return `${actor} did “${target}”${entry.detail?.late ? ', late' : ''}`;
+    case 'task.completed': return `${actor} ${entry.detail?.for ? `marked “${target}” done for ${entry.detail.for}` : `did “${target}”`}${entry.detail?.late ? ', late' : ''}`;
     case 'task.undone': return `${actor} undid “${target}”`;
     case 'task.approved': return `${actor} approved “${target}”`;
     case 'task.rejected': return `${actor} sent back “${target}”`;
@@ -745,17 +759,10 @@ const currentLayout = watchLayout(() => {
   if (state?.member && !screen.form && !typing()) render().catch(() => {});
 });
 
-// On a computer: / jumps to the quick-add box, Esc closes the side panel.
+// On a computer, Esc closes the side panel.
 document.addEventListener('keydown', (event) => {
   if (!document.body.classList.contains('shell')) return;
-  const inField = event.target.matches?.('input, textarea, select');
-  if (event.key === '/' && !inField) {
-    const box = view.querySelector('.quick-add input');
-    if (box) {
-      event.preventDefault();
-      box.focus();
-    }
-  } else if (event.key === 'Escape' && screen.form) {
+  if (event.key === 'Escape' && screen.form) {
     screen = { name: 'picker' };
     refresh().catch(() => {});
   }

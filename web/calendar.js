@@ -13,7 +13,7 @@ const dayLabel = (date, opts = { weekday: 'short', month: 'short', day: 'numeric
 // What the calendar shows survives redraws, like a live update or the 15 s tick.
 const view = { mode: 'week', anchor: null, selected: null };
 
-// What a new event starts with, from a dragged time slot or the quick-add box.
+// What a new event starts with, from a dragged time slot or a day's name.
 let draft = null;
 export function startEvent(values) { draft = values; }
 const wide = (ctx) => ctx.layout === 'laptop' || ctx.layout === 'wide';
@@ -237,6 +237,7 @@ function gridFor(ctx, from, today, occurrences, { onSlot, hourPx }) {
     colorsOf: (o) => colorsOf(ctx, o),
     labelOf: (o) => [o.title, timeText(o, tz), who(ctx, o)].filter(Boolean).join(', '),
     timeOf: (o) => timeText(o, tz),
+    startOf: (o) => new Date(o.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }),
     dayName: (date, long) => dayLabel(date, long ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', day: 'numeric' }),
     onSlot: onSlot || null,
     onEvent: isParent(ctx) ? (o) => ctx.openForm(`event:${o.eventId}:${occurrenceDate(o)}`) : null,
@@ -253,7 +254,7 @@ export async function weekPane(ctx) {
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'This week'),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open calendar')),
     gridFor(ctx, from, today, occurrences, {
-      hourPx: 44,
+      hourPx: 60,
       onSlot: parent && ((slot) => { view.mode = 'week'; view.anchor = slot.date; view.selected = slot.date; startEvent(slot); ctx.openForm('event:new', 'calendar'); }),
     }));
 }

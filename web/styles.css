@@ -379,14 +379,6 @@ button.wg-event, button.wg-chip { cursor: pointer; }
   .topbar { position: sticky; top: 0; z-index: 2; padding: 18px 0; display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
   .topbar h1, .topbar .grow > span { font-size: 26px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .topbar .grow > span { font-size: 13px; line-height: 18px; }
-  .quick-add { position: relative; flex: 0 1 540px; min-width: 240px; min-height: var(--tap); padding: 0 6px 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); }
-  .quick-add:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .quick-add input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: transparent; }
-  .quick-add input:focus-visible { outline: none; }
-  .quick-add select { min-height: 34px; border-radius: 999px; }
-  .quick-add kbd { padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink-muted); font: 600 12px/18px Inter, sans-serif; }
-  .quick-plus { color: var(--ink-muted); font-size: 20px; }
-  .quick-note { position: absolute; left: 16px; top: 100%; margin-top: 2px; color: var(--ink-muted); }
   .columns.narrow { max-width: 760px; }
 
   .week-pane { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-width: 0 0 0 1px; border-radius: 0; }
@@ -399,8 +391,6 @@ button.wg-event, button.wg-chip { cursor: pointer; }
   /* The side panel covers the week pane, so the page takes its room. */
   .app-shell.with-pane.drawer-open { grid-template-columns: 248px minmax(0, 1fr); }
   .app-shell.drawer-open .week-pane { display: none; }
-  .app-shell.drawer-open .quick-add { min-width: 0; flex-basis: 220px; }
-  .app-shell.drawer-open .quick-add kbd { display: none; }
   .topbar .grow { min-width: 140px; }
   .topbar > .btn { white-space: nowrap; }
   .app-shell.drawer-open form.subform .times { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
@@ -417,3 +407,14 @@ h2 + .device { border-top: 0; }
 .device-add { padding-top: 6px; }
 .device-add select { min-width: 0; }
 .device > .row > .grow { flex: 1 1 180px; }
+
+.device-theme select { min-height: 36px; }
+.wg-event.short { flex-direction: row; gap: 4px; align-items: center; }
+.wg-event.short .wg-time { flex: none; }
+.wg-event.tall .wg-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Side-by-side events can get too narrow for the time; the title wins, the tooltip has the rest. */
+.wg-event { container-type: inline-size; }
+@container (max-width: 72px) { .wg-time { display: none; } }
+/* The calendar needs its width, so on that page the side panel opens over it. */
+.app-shell.drawer-open.overlay-drawer .shell-main { padding-right: 32px; }
+.app-shell.drawer-open.overlay-drawer .columns { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }

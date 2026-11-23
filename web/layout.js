@@ -1,4 +1,4 @@
-import { api, h } from './dom.js';
+import { h } from './dom.js';
 
 /** Where each layout starts, in CSS px of the window's width. Kept in step with styles.css. */
 export const BREAKPOINTS = { tablet: 640, laptop: 1024, wide: 1600 };
@@ -88,45 +88,4 @@ export function sideNav({ role, current, household, onPick, badges = {} }) {
       'aria-current': s.key === current ? 'page' : false,
       onclick: (e) => { e.preventDefault(); onPick(s.key); },
     }, icon(s.key), h('span', { class: 'grow' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null))));
-}
-
-const KINDS = [['shopping', 'Shopping'], ['todo', 'To-do'], ['task', 'Task'], ['event', 'Event']];
-let lastKind = 'shopping';
-// The live update after an add redraws the box, so its confirmation lives here.
-let lastNote = '';
-
-/**
- * One box to add anything from a keyboard. Lists add at once; a task or an
- * event opens its form with the title filled in.
- */
-export function quickAdd({ onTask, onEvent, onAdded }) {
-  const input = h('input', { 'aria-label': 'Quick add', placeholder: 'Add a task, event or shopping item', maxLength: 120, autocomplete: 'off', 'data-focus-key': 'quick-add' });
-  const kind = h('select', { 'aria-label': 'Add as' }, KINDS.map(([v, l]) => h('option', { value: v, selected: v === lastKind }, l)));
-  kind.addEventListener('change', () => { lastKind = kind.value; });
-  const note = h('span', { class: 'quick-note small', role: 'status' }, lastNote);
-  if (lastNote) setTimeout(() => { lastNote = ''; note.textContent = ''; }, 4000);
-  return h('form', {
-    class: 'quick-add',
-    onsubmit: async (e) => {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      note.textContent = '';
-      lastNote = '';
-      if (kind.value === 'task') return onTask(text);
-      if (kind.value === 'event') return onEvent(text);
-      try {
-        const { lists } = await api('/lists');
-        const list = lists.find((l) => l.kind === kind.value);
-        if (!list) throw new Error(`There’s no ${kind.value === 'todo' ? 'to-do' : 'shopping'} list yet.`);
-        await api(`/lists/${list.id}/items`, { method: 'POST', body: { text } });
-        input.value = '';
-        lastNote = `Added to ${list.name}`;
-        note.textContent = lastNote;
-        onAdded?.();
-      } catch (err) {
-        note.textContent = err.message;
-      }
-    },
-  }, h('span', { class: 'quick-plus', 'aria-hidden': 'true' }, '+'), input, kind, h('kbd', { title: 'Press / to start typing here' }, '/'), note);
 }
