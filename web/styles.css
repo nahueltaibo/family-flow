@@ -480,3 +480,32 @@ h2 + .list-link { border-top: 0; }
   .today-e > .ahead { flex: 1; min-height: 0; }
   .app-shell.drawer-open .today-top { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- Phones, tablets and kids: Today on one page, a tab bar for parents --- */
+.narrow-head { display: flex; align-items: center; gap: 10px; }
+.narrow-head .hello { font-size: 24px; line-height: 30px; }
+.narrow-head .btn { flex: none; }
+.stars-chip { color: var(--ink); font-weight: 700; }
+.back { align-self: flex-start; }
+.wear-card { flex-direction: row; align-items: center; gap: 14px; }
+.wear-icon { font-size: 44px; line-height: 48px; }
+.wear-card .block:last-child { font-weight: 600; }
+.today-card .ahead-weather { margin-bottom: 4px; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
+.tabbar button { position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; cursor: pointer; }
+.tabbar button[aria-current="page"] { color: var(--accent); }
+.tab-badge { position: absolute; top: 2px; left: 55%; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 18px; }
+body.with-tabbar .page { padding-bottom: 96px; }
+body:not(.shell) .coming-up { overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; flex: none; }
+body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
+@media (min-width: 640px) {
+  body:not(.shell) .coming-up { margin: 0; padding: 0; }
+}
+@media (min-width: 1024px) {
+  /* A kid on a landscape tablet or laptop: tasks and lists over their week. */
+  body:not(.shell) .today-e { height: calc(100vh - 200px); min-height: 560px; }
+}
+@media (max-width: 639px) {
+  .narrow-head .muted.small { display: none; }
+  .narrow-head .hello { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

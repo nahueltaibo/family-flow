@@ -99,9 +99,17 @@ export function myTasksPanel(ctx) {
         }, '✓'));
   };
 
+  const finished = visible.filter((t) => t.state === 'done');
+  const toDo = visible.filter((t) => t.state !== 'done');
+  const unfolded = openDone.has('me');
   return h('section', { class: 'panel' },
-    h('h2', {}, 'Your tasks'),
-    visible.length ? h('div', { class: 'task-grid' }, visible.map(card)) : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
+    h('h2', {}, `My tasks · ${finished.length} of ${mine.length}`),
+    finished.length > 0 && h('button', {
+      class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
+      onclick: () => { if (unfolded) openDone.delete('me'); else openDone.add('me'); ctx.rerender(); },
+    }, unfolded ? `✓ ${finished.length} done · hide` : `✓ ${finished.length} done · show`),
+    visible.length ? h('div', { class: 'task-grid' }, [...(unfolded ? finished : []), ...toDo].map(card))
+      : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
     later.length > 0 && h('p', { class: 'muted small' }, `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
     missed.length > 0 && h('p', { class: 'muted small' }, `Missed: ${missed.map((t) => t.title).join(', ')}`),
     error);
