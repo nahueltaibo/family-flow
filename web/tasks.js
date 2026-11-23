@@ -15,11 +15,7 @@ export async function loadTasks() {
   return data;
 }
 
-export function rewardText({ kind, amount }) {
-  if (kind === 'minutes') return `⏱ ${amount} min`;
-  if (kind === 'cents') return `$${(amount / 100).toFixed(2)}`;
-  return `★ ${amount}`;
-}
+export const starsText = (n) => `★ ${n}`;
 
 function clock(iso, tz) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
@@ -88,7 +84,7 @@ export function myTasksPanel(ctx) {
       h('div', { class: 'grow' },
         h('b', { class: 'task-title' }, task.title),
         h('span', { class: 'muted small block' }, status(task, tz))),
-      h('span', { class: 'reward' }, rewardText(task.reward)),
+      h('span', { class: 'reward' }, starsText(task.reward.amount)),
       done
         ? canUndoOwn(task) && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo')
         : h('button', {
@@ -151,7 +147,7 @@ export function todayPanel(ctx) {
     h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
     h('div', { class: 'grow' },
       h('b', {}, task.title),
-      h('span', { class: 'muted small block' }, `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${rewardText(task.reward)}`)),
+      h('span', { class: 'muted small block' }, `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
     task.review === 'pending' && [
       h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
       h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
@@ -240,15 +236,11 @@ function iconPicker(selected) {
   return box;
 }
 
-function rewardInputs(reward = { kind: 'points', amount: 5 }) {
-  const kind = h('select', {},
-    h('option', { value: 'points', selected: reward.kind === 'points' }, 'Points'),
-    h('option', { value: 'minutes', selected: reward.kind === 'minutes' }, 'Screen-time minutes'),
-    h('option', { value: 'cents', selected: reward.kind === 'cents' }, 'Money ($)'));
-  const amount = h('input', { type: 'number', min: 0, step: 'any', required: true, value: reward.kind === 'cents' ? reward.amount / 100 : reward.amount });
+function rewardInputs(reward = { amount: 5 }) {
+  const amount = h('input', { type: 'number', min: 0, step: 1, required: true, value: reward.amount });
   return {
-    nodes: [field('Reward', kind), field('Amount', amount)],
-    value: () => ({ kind: kind.value, amount: kind.value === 'cents' ? Math.round(Number(amount.value) * 100) : Math.round(Number(amount.value)) }),
+    nodes: [field('Stars', amount)],
+    value: () => ({ amount: Math.round(Number(amount.value)) }),
   };
 }
 
@@ -315,7 +307,7 @@ export function routinesPanel(ctx, routines) {
     const days = r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ');
     const weekdays = r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : '';
     const who = r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
-    return `${who} · ${days}${weekdays} · ${r.showAt}–${r.expiresAt}, due ${r.dueAt} · ${rewardText(r.reward)}`;
+    return `${who} · ${days}${weekdays} · ${r.showAt}–${r.expiresAt}, due ${r.dueAt} · ${starsText(r.reward.amount)}`;
   };
   return h('section', { class: 'panel' },
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Routines'), ctx.form !== 'routine:new' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('routine:new') }, 'Add a routine')),

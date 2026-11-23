@@ -406,8 +406,8 @@ const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['lists', 'Lists'], 
 
 /** A kid's stars; a tap opens their rewards. */
 async function starsChip(ctx) {
-  const { balances } = await api(`/rewards/members/${ctx.state.member.id}`).catch(() => ({ balances: { points: 0 } }));
-  return h('button', { class: 'top-chip stars-chip', type: 'button', 'aria-label': `${balances.points} stars, open rewards`, onclick: () => goSection('rewards') }, `★ ${balances.points}`);
+  const { points } = await api(`/rewards/members/${ctx.state.member.id}`).catch(() => ({ points: 0 }));
+  return h('button', { class: 'top-chip stars-chip', type: 'button', 'aria-label': `${points} stars, open rewards`, onclick: () => goSection('rewards') }, `★ ${points}`);
 }
 
 function tabBar(current, badges) {
@@ -770,7 +770,7 @@ function describe(entry) {
     case 'catalog.updated': return `${actor} changed “${target}”`;
     case 'catalog.deleted': return `${actor} removed “${target}” from the rewards`;
     case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
-    case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'points'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
+    case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'stars'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;
     case 'event.created': return `${actor} added “${target}” on ${dayName(entry.detail?.date)}`;
     case 'event.updated': return `${actor} changed “${target}”`;

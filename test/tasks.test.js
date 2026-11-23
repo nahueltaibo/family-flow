@@ -20,7 +20,7 @@ async function family(clock) {
 
 const oneOff = (memberId, extra = {}) => ({
   memberId, date: MONDAY, title: 'Feed the dog', icon: '🐶',
-  showAt: '07:30', dueAt: '08:00', expiresAt: '09:00', reward: { kind: 'points', amount: 5 }, ...extra,
+  showAt: '07:30', dueAt: '08:00', expiresAt: '09:00', reward: { amount: 5 }, ...extra,
 });
 
 const tasksOf = async (c) => (await c.get('/api/v1/tasks')).json();
@@ -106,14 +106,14 @@ test('routines make tasks on matching day types and weekdays only', async () => 
   const other = await addMemberWithDevice(app, admin, jo);
   const routine = {
     title: 'Get dressed', icon: '👕', memberIds: [kid.id, other.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'minutes', amount: 10 },
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 10 },
   };
   assert.equal((await admin.post('/api/v1/routines', routine)).statusCode, 201);
   assert.equal((await admin.post('/api/v1/routines', { ...routine, title: 'Piano', dayTypes: ['school'], weekdays: [3] })).statusCode, 201);
 
   const monday = await tasksOf(kid.device);
   assert.deepEqual(monday.tasks.map((t) => t.title).sort(), ['Get dressed', 'Get dressed']);
-  assert.equal(monday.tasks[0].reward.kind, 'minutes');
+  assert.equal(monday.tasks[0].reward.amount, 10);
   assert.equal(monday.tasks[0].showAt, '2026-11-23T12:00:00.000Z');
 
   // Robin is home sick: their school routine goes, Jo's stays, and nothing is missed.
@@ -135,12 +135,12 @@ test('editing a routine updates today’s untouched tasks and keeps ticked ones'
   const other = await addMemberWithDevice(app, admin, jo);
   const { routine } = (await admin.post('/api/v1/routines', {
     title: 'Get dressed', memberIds: [kid.id, other.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'points', amount: 5 },
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 5 },
   })).json();
   const mine = (await tasksOf(kid.device)).tasks.find((t) => t.memberId === kid.id);
   await kid.device.post(`/api/v1/tasks/${mine.id}/complete`);
 
-  await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '08:00', reward: { kind: 'points', amount: 8 } });
+  await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '08:00', reward: { amount: 8 } });
   const after = (await tasksOf(admin)).tasks;
   const ticked = after.find((t) => t.memberId === kid.id);
   const untouched = after.find((t) => t.memberId === other.id);
@@ -167,7 +167,7 @@ test('bad input and other families are refused', async () => {
   assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { date: '2026-02-30' }))).statusCode, 400);
   assert.equal((await admin.post('/api/v1/tasks', oneOff('nobody'))).statusCode, 404);
   assert.equal((await admin.post('/api/v1/routines', {
-    title: 'X', memberIds: ['nobody'], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { kind: 'points', amount: 1 },
+    title: 'X', memberIds: ['nobody'], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { amount: 1 },
   })).statusCode, 404);
   assert.equal((await admin.put(`/api/v1/days/${MONDAY}`, { types: ['party'] })).statusCode, 400);
   assert.equal((await admin.get('/api/v1/days?from=2026-11-01&to=2027-03-01')).statusCode, 400);
@@ -193,7 +193,7 @@ test('the scheduler builds today and tells pages when a task opens', async () =>
   const kid = await addMemberWithDevice(app, admin, robin);
   await admin.post('/api/v1/routines', {
     title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { kind: 'points', amount: 5 },
+    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 5 },
   });
 
   seen.length = 0;
@@ -230,7 +230,7 @@ test('a parent can tick a kid’s task, which counts as approved; a sibling can�
   const done = (await admin.post(`/api/v1/tasks/${id}/complete`)).json().task;
   assert.equal(done.state, 'done');
   assert.equal(done.review, 'approved');
-  assert.equal((await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().balances.points, 5 + 10); // reward plus the all-done bonus
+  assert.equal((await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().points, 5 + 10); // reward plus the all-done bonus
   const entry = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'task.completed');
   assert.equal(entry.detail.for, 'Robin');
   const notice = app.db.prepare("SELECT title FROM notifications WHERE member_id = ? AND kind = 'review'").get(kid.id);

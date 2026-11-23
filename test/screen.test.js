@@ -20,7 +20,7 @@ async function family() {
 }
 
 const task = (memberId) => ({
-  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '08:00', dueAt: '10:00', expiresAt: '11:00', reward: { kind: 'points', amount: 5 },
+  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '08:00', dueAt: '10:00', expiresAt: '11:00', reward: { amount: 5 },
 });
 
 test('a shared screen needs an admin, then shows the family with no PIN', async () => {
@@ -84,7 +84,7 @@ test('on the screen a PIN opens your own view, which closes after 20 s without a
   clock.ms += 15_000;
   assert.equal((await screen.post('/api/v1/session/touch')).statusCode, 204);
   clock.ms += 15_000;
-  assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).json().balances.points, 15);
+  assert.equal((await screen.get(`/api/v1/rewards/members/${kid.id}`)).json().points, 15);
 
   // Background reads alone don't hold it: 20 s after the last touch, it closes.
   clock.ms += 6_000;

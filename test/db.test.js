@@ -39,3 +39,21 @@ test('daily backup writes one snapshot per day and keeps the newest', () => {
   snapshot.close();
   db.close();
 });
+
+test('the stars migration turns minutes and cents into stars 1 to 1 and adds starter rewards', () => {
+  const db = openDatabase(path.join(tempDir(), 'ff.db'));
+  db.exec(`DELETE FROM schema_migrations WHERE name = '015_stars_only.sql';
+    INSERT INTO households (id, name, timezone, created_at) VALUES ('h1', 'Test', 'UTC', '2026-01-01');
+    INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('k1', 'h1', 'Robin', 'kid', '#7fd1ae', 'x', '2026-01-01');
+    INSERT INTO ledger (household_id, member_id, kind, amount, reason, created_at) VALUES
+      ('h1', 'k1', 'points', 40, 'task', '2026-01-02'), ('h1', 'k1', 'minutes', 45, 'task', '2026-01-02'),
+      ('h1', 'k1', 'minutes', -15, 'payout', '2026-01-03'), ('h1', 'k1', 'cents', 320, 'correction', '2026-01-03');
+    INSERT INTO tasks (id, household_id, member_id, date, title, show_at, due_at, expires_at, reward_kind, reward_amount, created_at)
+      VALUES ('t1', 'h1', 'k1', '2026-01-04', 'Read', 'a', 'b', 'c', 'minutes', 10, '2026-01-04');`);
+  migrate(db);
+  assert.deepEqual(db.prepare('SELECT kind, SUM(amount) AS n FROM ledger GROUP BY kind').all().map((r) => ({ ...r })), [{ kind: 'points', n: 390 }]);
+  assert.equal(db.prepare("SELECT reward_kind FROM tasks WHERE id = 't1'").get().reward_kind, 'points');
+  assert.deepEqual(db.prepare("SELECT title, cost FROM catalog WHERE household_id = 'h1' ORDER BY cost").all().map((r) => [r.title, r.cost]),
+    [['Screen time, 15 min', 15], ['$1 to spend', 100]]);
+  db.close();
+});

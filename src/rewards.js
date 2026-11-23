@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { dateIn, zonedToUtc } from './time.js';
 
-export const KINDS = ['points', 'minutes', 'cents'];
+/** Rewards a new family starts with, so stars buy screen time and money from day one. */
+export const STARTER_CATALOG = [['Screen time, 15 min', '📱', 15], ['$1 to spend', '💵', 100]];
 
-export function formatAmount(kind, n) {
-  if (kind === 'cents') return `${n < 0 ? '−' : ''}$${(Math.abs(n) / 100).toFixed(2)}`;
-  if (kind === 'minutes') return `${n} min`;
-  return `${n} points`;
+export function seedCatalog(app, householdId) {
+  for (const [title, icon, cost] of STARTER_CATALOG) {
+    app.db.prepare('INSERT INTO catalog (id, household_id, title, icon, cost, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(randomUUID(), householdId, title, icon, cost, app.nowIso());
+  }
 }
 const STREAK_LOOKBACK_DAYS = 400;
 
@@ -13,23 +16,20 @@ const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_4
 
 function insert(app, row) {
   app.db.prepare(`INSERT INTO ledger (household_id, member_id, kind, amount, reason, task_id, bonus_date, redemption_id, note, created_at, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    row.householdId, row.memberId, row.kind, row.amount, row.reason,
+    VALUES (?, ?, 'points', ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    row.householdId, row.memberId, row.amount, row.reason,
     row.taskId ?? null, row.bonusDate ?? null, row.redemptionId ?? null, row.note ?? null, app.nowIso(), row.by ?? null,
   );
 }
 
-export function balances(db, memberId) {
-  const rows = db.prepare('SELECT kind, SUM(amount) AS total FROM ledger WHERE member_id = ? GROUP BY kind').all(memberId);
-  const out = { points: 0, minutes: 0, cents: 0 };
-  for (const r of rows) out[r.kind] = r.total;
-  return out;
+export function balance(db, memberId) {
+  return db.prepare('SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ?').get(memberId).n;
 }
 
 /** Points not yet promised to a request waiting for a parent. */
 export function availablePoints(db, memberId) {
   const held = db.prepare("SELECT IFNULL(SUM(cost), 0) AS n FROM redemptions WHERE member_id = ? AND status = 'pending'").get(memberId).n;
-  return balances(db, memberId).points - held;
+  return balance(db, memberId) - held;
 }
 
 /** A task pays only when it was done before due and, if it needs one, approved. */
@@ -47,7 +47,7 @@ export function settleTask(app, task, by) {
   const have = app.db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(task.id).n;
   if (want === have) return false;
   insert(app, {
-    householdId: task.household_id, memberId: task.member_id, kind: task.reward_kind, amount: want - have,
+    householdId: task.household_id, memberId: task.member_id, amount: want - have,
     reason: 'task', taskId: task.id, note: task.title, by,
   });
   return true;
@@ -61,7 +61,7 @@ export function settleBonus(app, householdId, memberId, date, by) {
   // A day's bonus keeps the value it was earned at, even if the setting changes later.
   const want = tasks.length > 0 && tasks.every(earns) ? (have > 0 ? have : bonus) : 0;
   if (want === have) return false;
-  insert(app, { householdId, memberId, kind: 'points', amount: want - have, reason: 'bonus', bonusDate: date, note: 'All done on time', by });
+  insert(app, { householdId, memberId, amount: want - have, reason: 'bonus', bonusDate: date, note: 'All done on time', by });
   return true;
 }
 
@@ -102,7 +102,7 @@ export function streak(db, memberId, today) {
 export function memberRewards(app, member, today) {
   return {
     memberId: member.id,
-    balances: balances(app.db, member.id),
+    points: balance(app.db, member.id),
     availablePoints: availablePoints(app.db, member.id),
     streak: streak(app.db, member.id, today),
   };
@@ -125,13 +125,13 @@ export function weekSummary(app, householdId, start) {
     end,
     members: members.map((m) => {
       const tasks = db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date BETWEEN ? AND ?').all(m.id, start, end);
-      const earned = { points: 0, minutes: 0, cents: 0 };
-      for (const r of db.prepare(`SELECT l.kind, l.amount FROM ledger l LEFT JOIN tasks t ON t.id = l.task_id
+      let earned = 0;
+      for (const r of db.prepare(`SELECT l.amount FROM ledger l LEFT JOIN tasks t ON t.id = l.task_id
         WHERE l.member_id = ? AND ((l.reason = 'task' AND t.date BETWEEN ? AND ?) OR (l.reason = 'bonus' AND l.bonus_date BETWEEN ? AND ?))`)
-        .all(m.id, start, end, start, end)) earned[r.kind] += r.amount;
-      const spent = { points: 0, minutes: 0, cents: 0 };
-      for (const r of db.prepare("SELECT kind, amount FROM ledger WHERE member_id = ? AND reason IN ('redeem', 'payout') AND created_at >= ? AND created_at < ?")
-        .all(m.id, fromIso, toIso)) spent[r.kind] -= r.amount;
+        .all(m.id, start, end, start, end)) earned += r.amount;
+      let spent = 0;
+      for (const r of db.prepare("SELECT amount FROM ledger WHERE member_id = ? AND reason IN ('redeem', 'payout') AND created_at >= ? AND created_at < ?")
+        .all(m.id, fromIso, toIso)) spent -= r.amount;
       const bonusDays = db.prepare("SELECT COUNT(*) AS n FROM (SELECT bonus_date FROM ledger WHERE member_id = ? AND reason = 'bonus' AND bonus_date BETWEEN ? AND ? GROUP BY bonus_date HAVING SUM(amount) > 0)")
         .get(m.id, start, end).n;
       return {

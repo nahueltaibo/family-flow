@@ -10,7 +10,7 @@ export const CATALOG = {
   'GET /api/v1/agent/me': ['whoami', 'Who Claude is acting for, the family’s name and time zone, and today’s date and time. Call this first.'],
   'GET /api/v1/members': ['list_family', 'Everyone in the family, with their id, name and role (admin, parent or kid).'],
   'GET /api/v1/tasks': ['list_tasks', 'Tasks for one day (default today), with each task’s state, times and reward, and each person’s day types.'],
-  'POST /api/v1/tasks': ['add_task', 'A one-off task for one person on one day. Times are HH:MM in the family’s time zone: shows at, due at (on time until then), expires at. Reward kind is points, minutes (screen time) or cents (money).'],
+  'POST /api/v1/tasks': ['add_task', 'A one-off task for one person on one day. Times are HH:MM in the family’s time zone: shows at, due at (on time until then), expires at. The reward is a number of stars.'],
   'DELETE /api/v1/tasks/:id': ['delete_task', 'Deletes a one-off task. Tasks from a routine can’t be deleted; change the routine or the day instead.'],
   'GET /api/v1/routines': ['list_routines', 'Routines: tasks that repeat on chosen day types (school, work, weekend, holiday) and weekdays (0 is Sunday).'],
   'POST /api/v1/routines': ['add_routine', 'A routine for one or more people. Same times and reward as a task, plus dayTypes and optional weekdays.'],
@@ -31,7 +31,7 @@ export const CATALOG = {
   'PATCH /api/v1/items/:id': ['update_list_item', 'Changes an item’s name, quantity or note, or ticks it with done.'],
   'DELETE /api/v1/items/:id': ['remove_list_item', 'Removes an item from its list.'],
   'GET /api/v1/weather': ['get_weather', 'Today’s weather, what to wear, an alert if any, and the forecast by day.'],
-  'GET /api/v1/rewards/members/:id': ['get_rewards', 'One person’s balances (points, screen-time minutes, money in cents), streak and recent history.'],
+  'GET /api/v1/rewards/members/:id': ['get_rewards', 'One person’s stars, streak and recent history.'],
 };
 
 /** Collects each catalogued route's method, path and schema as it registers. */
