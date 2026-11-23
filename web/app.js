@@ -1,7 +1,7 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
-import { comingUp, weekStrip } from './ahead.js';
+import { comingUp, todayCard, wearCard, weekStrip } from './ahead.js';
 import { calendarPanel, weatherCard } from './calendar.js';
-import { MENU_OPEN_FROM, columnCount, dealColumns, sectionsFor, sideNav, watchLayout } from './layout.js';
+import { MENU_OPEN_FROM, columnCount, dealColumns, icon, sectionsFor, sideNav, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { listsPanel, listsSummary } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
@@ -318,14 +318,8 @@ let section = (() => {
 let drawerOpened = false;
 // The side menu folds to icons below MENU_OPEN_FROM; the toggle overrides that until reload.
 let menuOpen = null;
-// Without a side menu, the Notifications tab replaces the home page until Back.
-let page = 'home';
-
 function openNotifications() {
-  if (document.body.classList.contains('shell')) return goSection('notifications');
-  page = 'notifications';
-  screen = { name: 'picker' };
-  render().catch(() => {});
+  goSection('notifications');
 }
 
 function goSection(key) {
@@ -359,6 +353,7 @@ async function homeView() {
   const layout = currentLayout();
   const shell = me.role !== 'kid' && (layout === 'laptop' || layout === 'wide');
   document.body.classList.toggle('shell', shell);
+  if (shell) document.body.classList.remove('with-tabbar');
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
   const notices = await bell({ openNotifications });
   const signOut = h('button', {
@@ -382,53 +377,7 @@ async function homeView() {
     goSection,
     openNotifications,
   };
-  if (!shell && page === 'notifications') {
-    const back = h('button', { class: 'btn', type: 'button', onclick: () => { page = 'home'; render().catch(() => {}); } }, 'Back');
-    return [h('div', { class: 'row' }, back), ...await notificationsPage(ctx, notices.data)];
-  }
-  const header = h('section', { class: 'panel row home-header' },
-    avatar(me, 'avatar-lg'),
-    h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
-    notices.button, signOut);
-  const mine = myTasksPanel(ctx);
-
-  if (me.role === 'kid') {
-    const [weather, rewards, lists, calendar, email] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx), emailPanel(ctx)]);
-    // A landscape tablet or bigger: tasks lead, the rest sits beside them.
-    if (layout === 'laptop' || layout === 'wide') {
-      return [header, h('div', { class: 'kid-layout' },
-        h('div', { class: 'column' }, [mine, calendar].filter(Boolean)),
-        h('div', { class: 'column' }, [weather, rewards, lists, email].filter(Boolean)))];
-    }
-    return [header, weather, mine, rewards, lists, calendar, email].filter(Boolean);
-  }
-
-  if (!shell) {
-    const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-    const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude, email] = await Promise.all([
-      me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
-      api('/audit').then((r) => r.entries),
-      api('/routines').then((r) => r.routines),
-      api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
-      rewardsPanel(ctx),
-      weekPanel(ctx, ctx.tasks.today),
-      weatherCard(ctx),
-      calendarPanel(ctx),
-      listsPanel(ctx),
-      claudePanel(ctx),
-      emailPanel(ctx),
-    ]);
-    const panels = [];
-    if (me.role === 'admin') panels.push(requestsPanel(devices));
-    panels.push(weather);
-    // A parent's own tasks only show when they have some.
-    if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
-    panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
-    if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
-    panels.push(claude, email);
-    panels.push(activityPanel(audit));
-    return [header, columns(panels, layout)];
-  }
+  if (!shell) return narrowView(ctx, notices, signOut, layout);
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
@@ -452,7 +401,90 @@ async function homeView() {
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
 }
 
-/** What each section shows on a laptop or wider. Only that section's data is fetched. */
+const KID_SECTIONS = ['today', 'notifications', 'rewards', 'calendar', 'lists'];
+const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['lists', 'Lists'], ['rewards', 'Rewards'], ['more', 'More']];
+
+/** A kid's stars; a tap opens their rewards. */
+async function starsChip(ctx) {
+  const { balances } = await api(`/rewards/members/${ctx.state.member.id}`).catch(() => ({ balances: { points: 0 } }));
+  return h('button', { class: 'top-chip stars-chip', type: 'button', 'aria-label': `${balances.points} stars, open rewards`, onclick: () => goSection('rewards') }, `★ ${balances.points}`);
+}
+
+function tabBar(current, badges) {
+  return h('nav', { class: 'tabbar', 'aria-label': 'Sections' }, TABS.map(([key, label]) => h('button', {
+    type: 'button', 'aria-current': key === current ? 'page' : false, onclick: () => goSection(key),
+  }, icon(key === 'more' ? 'activity' : key), h('span', {}, label), badges[key] ? h('span', { class: 'tab-badge' }, String(badges[key])) : null)));
+}
+
+function moreMenu(role, signOut) {
+  const inTabs = new Set(TABS.map(([key]) => key));
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'More'),
+    sectionsFor(role).filter((s) => !inTabs.has(s.key)).map((s) => h('button', { class: 'list-link', type: 'button', onclick: () => goSection(s.key) },
+      icon(s.key), h('span', { class: 'grow' }, s.label), h('span', { 'aria-hidden': 'true' }, '›'))),
+    signOut);
+}
+
+/**
+ * Phones, tablets, and kids on any screen: Today on one page, everything
+ * else a tap away. Parents get a tab bar; kids get a Back button.
+ */
+async function narrowView(ctx, notices, signOut, layout) {
+  const me = ctx.state.member;
+  const kid = me.role === 'kid';
+  const allowed = kid ? KID_SECTIONS : [...sectionsFor(me.role).map((s) => s.key), 'more'];
+  if (!allowed.includes(section)) section = 'today';
+  const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
+  const wide = layout === 'laptop' || layout === 'wide';
+  if (kid) signOut.textContent = 'Done';
+  const head = h('header', { class: 'narrow-head' },
+    kid && avatar(me, 'avatar-lg'),
+    h('div', { class: 'grow' },
+      h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
+      h('h1', { class: 'hello' }, `Hi, ${me.name}`)),
+    !kid && waiting > 0 && h('span', { class: 'top-chip waiting-chip' }, `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`),
+    kid && await starsChip(ctx),
+    notices.button,
+    kid && signOut);
+
+  let body;
+  if (section === 'today' && kid) {
+    const [coming, lists] = await Promise.all([comingUp(ctx), listsSummary(ctx)]);
+    if (wide) {
+      body = [coming, h('div', { class: 'today-e' },
+        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx)), lists),
+        await weekStrip(ctx, { onlyFor: me.id }))];
+    } else {
+      const [wear, day] = await Promise.all([wearCard(ctx), todayCard(ctx, { title: 'My day', onlyFor: me.id, weather: false })]);
+      body = [coming, wear, myTasksPanel(ctx), day, lists];
+    }
+  } else if (section === 'today') {
+    const [coming, devices, lists, day] = await Promise.all([
+      comingUp(ctx),
+      me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
+      listsSummary(ctx),
+      todayCard(ctx, { onAdd: () => openForm('event:new', 'calendar') }),
+    ]);
+    body = [coming, requestsPanel(devices), todayPanel(ctx), lists, day];
+  } else if (section === 'notifications') {
+    body = [columns(await notificationsPage(ctx, notices.data), layout)];
+  } else if (section === 'more') {
+    body = [moreMenu(me.role, signOut)];
+  } else if (kid) {
+    const panels = section === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
+      : section === 'calendar' ? [await calendarPanel(ctx)] : [await listsPanel(ctx)];
+    body = [columns(panels, layout)];
+  } else {
+    body = [columns(await sectionPanels(section, ctx, layout), layout, { full: section === 'calendar' || section === 'activity' })];
+  }
+
+  const back = kid && section !== 'today' && h('button', { class: 'btn back', type: 'button', onclick: () => goSection('today') }, '‹ Back');
+  document.body.classList.toggle('with-tabbar', !kid);
+  return [head, back, ...body, !kid && tabBar(section === 'routines' || section === 'family' || section === 'claude' || section === 'activity' || section === 'notifications' ? 'more' : section, { today: waiting })]
+    .filter(Boolean);
+}
+
+/** What each section shows. Only that section's data is fetched. */
 async function sectionPanels(key, ctx, layout) {
   const me = ctx.state.member;
   const devices = () => (me.role === 'admin' ? api('/devices').then((r) => r.devices) : []);
