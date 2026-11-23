@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { registerCatalog } from './agent.js';
 import { registerAuth } from './auth.js';
+import { rateLimiter, registerRateLimits } from './ratelimit.js';
 import { secretBox } from './secrets.js';
 import { createEventBus } from './events.js';
 import agentRoutes from './routes/agent.js';
@@ -53,10 +54,10 @@ export function plainValidation(errors) {
 }
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32), push = null, vapidPublicKey = null } = {}) {
-  // trustProxy: a TLS proxy in front tells us the request was HTTPS, which sets Secure cookies.
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32), push = null, vapidPublicKey = null, trustProxy = false, limiter = rateLimiter({ now }) } = {}) {
+  // Only the listed proxies may say who the client is and that it came over HTTPS; anyone else could lie.
   // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
-  const app = Fastify({ logger, trustProxy: true, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger, trustProxy, ajv: { customOptions: { removeAdditional: false } } });
   app.decorate('db', db);
   app.decorate('events', events);
   app.decorate('now', now);
@@ -69,6 +70,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('vapidPublicKey', vapidPublicKey);
   app.decorate('pendingPushes', null);
   app.decorate('nowIso', () => new Date(now()).toISOString());
+  registerRateLimits(app, limiter);
   registerAuth(app);
   registerCatalog(app);
 

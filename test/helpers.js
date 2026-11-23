@@ -12,11 +12,11 @@ export const validSetup = {
   admin: { name: 'Nahuel', pin: '1234' },
 };
 
-/** A browser stand-in: keeps cookies between calls to one app. */
-export function client(app) {
+/** A browser stand-in: keeps cookies between calls to one app. Calls come from the home network unless told otherwise. */
+export function client(app, { remoteAddress = '127.0.0.1', headers = {} } = {}) {
   const jar = {};
   const call = async (method, url, payload) => {
-    const res = await app.inject({ method, url, payload, cookies: jar });
+    const res = await app.inject({ method, url, payload, cookies: jar, remoteAddress, headers });
     for (const c of res.cookies) {
       if (c.value) jar[c.name] = c.value;
       else delete jar[c.name];
@@ -40,14 +40,19 @@ export async function setUpFamily(app) {
   return { admin, adminId: res.json().admin.id };
 }
 
+/** A fresh device asks to join, and the admin types its code in for these people or as the family screen. */
+export async function joinDevice(app, admin, name, { memberIds, shared } = {}) {
+  const device = client(app);
+  const { join } = (await device.post('/api/v1/devices/join', { deviceName: name })).json();
+  const res = await admin.post('/api/v1/devices/pair', { code: join.code, ...(shared ? { shared } : { memberIds }) });
+  if (res.statusCode !== 201) throw new Error(`pair: ${res.statusCode} ${res.body}`);
+  return { device, deviceId: res.json().device.id };
+}
+
 /** Adds a member, approves a fresh device for them, and returns that device's signed-in client. */
 export async function addMemberWithDevice(app, admin, member) {
   const { member: created } = (await admin.post('/api/v1/members', member)).json();
-  const device = client(app);
-  await device.post('/api/v1/devices/request', { memberId: created.id, deviceName: `${member.name} device` });
-  const { devices } = (await admin.get('/api/v1/devices')).json();
-  const id = devices.find((d) => d.name === `${member.name} device`).id;
-  await admin.post(`/api/v1/devices/${id}/members/${created.id}`, { decision: 'approve' });
+  const { device } = await joinDevice(app, admin, `${member.name} device`, { memberIds: [created.id] });
   await device.post('/api/v1/session', { memberId: created.id, pin: member.pin });
   return { device, id: created.id };
 }

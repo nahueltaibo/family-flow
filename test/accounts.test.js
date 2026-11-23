@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS } from '../src/permissions.js';
-import { client, setUpFamily, testApp } from './helpers.js';
+import { readFileSync } from 'node:fs';
+import { rateLimiter } from '../src/ratelimit.js';
+import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const kid = { name: 'Mia', role: 'kid', color: '#7fd1ae', pin: '2468' };
 
@@ -14,21 +16,53 @@ test('setup signs the admin in on the device that ran it', async () => {
   assert.equal(session.claimable, false);
 });
 
-test('a kid gets in only after an admin approves the device', async () => {
+test('a new device sees no names until an admin types in its code', async () => {
   const { app } = testApp();
   const { admin } = await setUpFamily(app);
   const mia = (await admin.post('/api/v1/members', kid)).json().member;
 
-  const tablet = client(app);
+  const tablet = client(app, { remoteAddress: '203.0.113.7' });
+  const before = (await tablet.get('/api/v1/session')).json();
+  assert.deepEqual([before.household, before.members, before.claimable, before.join], [null, [], false, null]);
   // Unknown device: no PIN check at all, so it can't guess or lock anyone out.
   assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 401);
-  assert.equal((await tablet.post('/api/v1/devices/request', { memberId: mia.id, deviceName: 'Mia tablet' })).statusCode, 202);
-  assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 403);
+  // Picking a person by id no longer works for a new device; it joins with a code.
+  assert.equal((await tablet.post('/api/v1/devices/request', { memberId: mia.id, deviceName: 'Mia tablet' })).statusCode, 401);
+  assert.equal((await tablet.post('/api/v1/devices/join', { deviceName: 'Mia tablet', extra: 1 })).statusCode, 400);
 
-  const { devices } = (await admin.get('/api/v1/devices')).json();
-  const pending = devices.find((d) => d.name === 'Mia tablet');
-  assert.equal(pending.members[0].status, 'pending');
-  await admin.post(`/api/v1/devices/${pending.id}/members/${mia.id}`, { decision: 'approve' });
+  const asked = await tablet.post('/api/v1/devices/join', { deviceName: 'Mia tablet' });
+  assert.equal(asked.statusCode, 202);
+  const { code } = asked.json().join;
+  assert.match(code, /^\d{6}$/);
+  // Asking again keeps the same code; the device still learns nothing and has no device yet.
+  assert.equal((await tablet.post('/api/v1/devices/join', {})).json().join.code, code);
+  const waiting = (await tablet.get('/api/v1/session')).json();
+  assert.deepEqual([waiting.household, waiting.members, waiting.device, waiting.join.code, waiting.join.name], [null, [], null, code, 'Mia tablet']);
+  assert.equal((await tablet.get('/api/v1/members')).statusCode, 401);
+  assert.equal((await tablet.get('/api/v1/stream')).statusCode, 401);
+  assert.ok(!JSON.stringify((await admin.get('/api/v1/devices')).json()).includes('Mia tablet'));
+
+  // Only an admin pairs, with the right code, for people of their own family.
+  assert.equal((await tablet.post('/api/v1/devices/pair', { code, memberIds: [mia.id] })).statusCode, 401);
+  const parent = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '1357' });
+  assert.equal((await parent.device.post('/api/v1/devices/pair', { code, memberIds: [mia.id] })).statusCode, 403);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code: code === '000000' ? '000001' : '000000', memberIds: [mia.id] })).statusCode, 404);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code: '12ab56', memberIds: [mia.id] })).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code })).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code, memberIds: [mia.id], shared: true })).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code, memberIds: ['nobody'] })).statusCode, 404);
+  const paired = await admin.post('/api/v1/devices/pair', { code, memberIds: [mia.id] });
+  assert.equal(paired.statusCode, 201);
+  // A code works once.
+  assert.equal((await admin.post('/api/v1/devices/pair', { code, memberIds: [mia.id] })).statusCode, 404);
+
+  const after = (await tablet.get('/api/v1/session')).json();
+  assert.equal(after.device.name, 'Mia tablet');
+  assert.equal(after.members.find((m) => m.id === mia.id).access, 'approved');
+  assert.equal(after.join, null);
+  assert.equal((await tablet.post('/api/v1/devices/join', {})).statusCode, 409);
+  const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'device.paired');
+  assert.deepEqual([logged.target.name, logged.detail.for], ['Mia tablet', 'Mia']);
 
   assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 200);
   assert.equal((await tablet.get('/api/v1/session')).json().member.name, 'Mia');
@@ -40,8 +74,49 @@ test('a kid gets in only after an admin approves the device', async () => {
   assert.equal((await tablet.get('/api/v1/audit')).statusCode, 403);
 
   // Revoking the device signs the kid out at once.
-  assert.equal((await admin.delete(`/api/v1/devices/${pending.id}`)).statusCode, 204);
+  assert.equal((await admin.delete(`/api/v1/devices/${paired.json().device.id}`)).statusCode, 204);
   assert.equal((await tablet.get('/api/v1/members')).statusCode, 401);
+});
+
+test('a code runs out after 15 minutes, and only so many devices wait at once', async () => {
+  const clock = fakeClock();
+  const { app } = testApp({ now: clock.now, limiter: rateLimiter({ factor: 0 }) });
+  const { admin, adminId } = await setUpFamily(app);
+  const phone = client(app);
+  const { code } = (await phone.post('/api/v1/devices/join', { deviceName: 'Phone' })).json().join;
+  clock.add(16);
+  assert.equal((await phone.get('/api/v1/session')).json().join, null);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code, memberIds: [adminId] })).statusCode, 404);
+  // The same device asks again and gets a fresh code.
+  const again = (await phone.post('/api/v1/devices/join', { deviceName: 'Phone' })).json().join;
+  assert.equal((await admin.post('/api/v1/devices/pair', { code: again.code, memberIds: [adminId] })).statusCode, 201);
+
+  for (let i = 0; i < 20; i++) assert.equal((await client(app).post('/api/v1/devices/join', {})).statusCode, 202);
+  assert.equal((await client(app).post('/api/v1/devices/join', {})).statusCode, 429);
+  clock.add(16);
+  assert.equal((await client(app).post('/api/v1/devices/join', {})).statusCode, 202);
+});
+
+test('a device can’t join before setup', async () => {
+  const { app } = testApp();
+  assert.equal((await client(app).post('/api/v1/devices/join', {})).statusCode, 404);
+});
+
+test('devices nobody approved are revoked by the upgrade', async () => {
+  const { app, db } = testApp();
+  const { admin } = await setUpFamily(app);
+  const householdId = db.prepare('SELECT id FROM households').get().id;
+  const add = (id, shared) => db.prepare("INSERT INTO devices (id, household_id, name, token_hash, created_at, last_seen_at, shared_status) VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01', ?)")
+    .run(id, householdId, id, `hash-${id}`, shared);
+  add('waiting', null);
+  add('screen-waiting', 'pending');
+  add('screen', 'approved');
+  db.prepare("INSERT INTO device_members (device_id, member_id, status, requested_at) SELECT 'waiting', id, 'pending', '2026-01-01' FROM members").run();
+  db.exec(readFileSync(new URL('../src/db/migrations/018_device_join_codes.sql', import.meta.url), 'utf8').replace(/CREATE (TABLE|INDEX)[^;]+;/g, ''));
+  const live = (await admin.get('/api/v1/devices')).json().devices.map((d) => d.name);
+  // The admin's own device from setup stays, and so does the approved screen.
+  assert.equal(live.length, 2);
+  assert.ok(live.includes('screen') && !live.includes('waiting') && !live.includes('screen-waiting'));
 });
 
 test('five wrong PINs lock a member for a minute', async () => {
@@ -71,8 +146,18 @@ test('an admin with no approved device claims one with the PIN', async () => {
   // The state of a family created before devices existed.
   db.exec('DELETE FROM devices');
 
-  const phone = client(app);
-  assert.equal((await phone.get('/api/v1/session')).json().claimable, true);
+  // From the internet, even through the trusted tunnel, the claim is off and no name shows.
+  const outside = client(app, { remoteAddress: '203.0.113.7' });
+  const seen = (await outside.get('/api/v1/session')).json();
+  assert.deepEqual([seen.claimable, seen.members, seen.household], [false, [], null]);
+  assert.equal((await outside.post('/api/v1/devices/request', { memberId: adminId, deviceName: 'X', pin: '1234' })).statusCode, 401);
+  assert.equal(outside.jar.ff_device, undefined);
+
+  // From home, only the admins show, and the PIN claims the device.
+  const phone = client(app, { remoteAddress: '192.168.1.20' });
+  const home = (await phone.get('/api/v1/session')).json();
+  assert.equal(home.claimable, true);
+  assert.deepEqual(home.members.map((m) => m.role), ['admin']);
   assert.equal((await phone.post('/api/v1/devices/request', { memberId: adminId, deviceName: 'Phone', pin: '0000' })).statusCode, 401);
   assert.equal(phone.jar.ff_device, undefined);
   assert.equal((await phone.post('/api/v1/devices/request', { memberId: adminId, deviceName: 'Phone', pin: '1234' })).json().status, 'approved');
@@ -80,8 +165,37 @@ test('an admin with no approved device claims one with the PIN', async () => {
 
   // Once an admin device exists, the PIN alone no longer claims another.
   const stranger = client(app);
-  assert.equal((await stranger.post('/api/v1/devices/request', { memberId: adminId, deviceName: 'X', pin: '1234' })).json().status, 'pending');
+  assert.equal((await stranger.get('/api/v1/session')).json().members.length, 0);
+  assert.equal((await stranger.post('/api/v1/devices/request', { memberId: adminId, deviceName: 'X', pin: '1234' })).statusCode, 401);
   assert.equal((await first.get('/api/v1/members')).statusCode, 401);
+});
+
+test('behind the tunnel, the client address comes only from a trusted proxy', async () => {
+  const { app, db } = testApp({ trustProxy: ['10.71.0.2'] });
+  const { adminId } = await setUpFamily(app);
+  db.exec('DELETE FROM devices');
+  // The tunnel says the caller is on the internet: no claim, even though the tunnel itself is local.
+  const viaTunnel = client(app, { remoteAddress: '10.71.0.2', headers: { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-proto': 'https' } });
+  assert.equal((await viaTunnel.get('/api/v1/session')).json().claimable, false);
+  // A home device can't pretend to be anyone else, and a public one can't pretend to be home.
+  const spoofHome = client(app, { remoteAddress: '203.0.113.9', headers: { 'x-forwarded-for': '192.168.1.5' } });
+  assert.equal((await spoofHome.get('/api/v1/session')).json().claimable, false);
+  // The client's own fake header is kept left of the real address, which wins.
+  const sneaky = client(app, { remoteAddress: '10.71.0.2', headers: { 'x-forwarded-for': '192.168.1.5, 203.0.113.7', 'x-forwarded-proto': 'https' } });
+  assert.equal((await sneaky.get('/api/v1/session')).json().claimable, false);
+  // Cookies set through the tunnel are Secure; a direct LAN call stays plain HTTP.
+  const join = await viaTunnel.post('/api/v1/devices/join', {});
+  assert.match(join.headers['set-cookie'], /; Secure/);
+  const lan = await client(app, { remoteAddress: '192.168.1.5', headers: { 'x-forwarded-proto': 'https' } }).post('/api/v1/devices/join', {});
+  assert.doesNotMatch(lan.headers['set-cookie'], /Secure/);
+  assert.ok(adminId);
+});
+
+test('with no trusted proxy, forwarded headers are ignored', async () => {
+  const { app } = testApp();
+  await setUpFamily(app);
+  const res = await app.inject({ method: 'POST', url: '/api/v1/devices/join', payload: {}, remoteAddress: '192.168.1.5', headers: { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-proto': 'https' } });
+  assert.doesNotMatch(res.headers['set-cookie'], /Secure/);
 });
 
 test('member rules: last admin stays, and changes are logged without PINs', async () => {
@@ -104,10 +218,7 @@ test('a new PIN signs the member out of their other devices', async () => {
   const { app } = testApp();
   const { admin } = await setUpFamily(app);
   const mia = (await admin.post('/api/v1/members', kid)).json().member;
-  const tablet = client(app);
-  await tablet.post('/api/v1/devices/request', { memberId: mia.id, deviceName: 'Tablet' });
-  const { devices } = (await admin.get('/api/v1/devices')).json();
-  await admin.post(`/api/v1/devices/${devices.find((d) => d.name === 'Tablet').id}/members/${mia.id}`, { decision: 'approve' });
+  const { device: tablet } = await joinDevice(app, admin, 'Tablet', { memberIds: [mia.id] });
   await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' });
 
   await admin.patch(`/api/v1/members/${mia.id}`, { pin: '1357' });
@@ -127,10 +238,7 @@ test('an admin renames a device and turns one person off it, keeping the rest', 
   const { admin, adminId } = await setUpFamily(app);
   const mia = (await admin.post('/api/v1/members', kid)).json().member;
   const leo = (await admin.post('/api/v1/members', { ...kid, name: 'Leo', pin: '1357' })).json().member;
-  const tablet = client(app);
-  await tablet.post('/api/v1/devices/request', { memberId: mia.id, deviceName: 'Tablet' });
-  const id = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.name === 'Tablet').id;
-  await admin.post(`/api/v1/devices/${id}/members/${mia.id}`, { decision: 'approve' });
+  const { device: tablet, deviceId: id } = await joinDevice(app, admin, 'Tablet', { memberIds: [mia.id] });
   // Leo never asked: an admin can still let him use the tablet.
   assert.equal((await admin.post(`/api/v1/devices/${id}/members/${leo.id}`, { decision: 'approve' })).statusCode, 200);
   assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 200);

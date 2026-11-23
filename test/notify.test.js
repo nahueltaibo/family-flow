@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { notify } from '../src/notify.js';
 import { tick } from '../src/scheduler.js';
-import { addMemberWithDevice, client, fakeClock, setUpFamily, testApp } from './helpers.js';
+import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
 const sam = { name: 'Sam', role: 'parent', color: '#f5c26b', pin: '1111' };
@@ -56,7 +56,8 @@ test('reward requests reach parents, and device requests reach admins only', asy
   await kid.device.post('/api/v1/rewards/requests', { catalogId: item.id });
   assert.equal((await bell(parent.device)).notifications[0].title, 'Robin asks for “Pick the movie”');
 
-  await client(app).post('/api/v1/devices/request', { memberId: kid.id, deviceName: 'Kitchen tablet' });
+  const { device: tablet } = await joinDevice(app, admin, 'Kitchen tablet', { memberIds: [parent.id] });
+  await tablet.post('/api/v1/devices/request', { memberId: kid.id });
   assert.equal((await bell(admin)).notifications[0].title, '“Kitchen tablet” asks for access for Robin');
   assert.notEqual((await bell(parent.device)).notifications[0].kind, 'device');
 });

@@ -1,10 +1,31 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
-import { checkPin, createDevice } from '../auth.js';
+import { checkPin, createDevice, insertDevice, issueDeviceToken } from '../auth.js';
+import { transaction } from '../db/index.js';
 import { PIN_PATTERN } from '../pin.js';
-import { isClaimable } from './session.js';
+import { canClaim, joinView } from './session.js';
 
 const MAX_PENDING = 10;
+// Devices waiting with a code, across the server, so nobody can fill the table.
+const MAX_JOINS = 20;
+export const JOIN_TTL_MS = 15 * 60_000;
+
+const joinBody = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { deviceName: { type: 'string', minLength: 1, maxLength: 40 } },
+};
+const pairBody = {
+  type: 'object',
+  required: ['code'],
+  additionalProperties: false,
+  properties: {
+    code: { type: 'string', pattern: '^\\d{6}$' },
+    memberIds: { type: 'array', maxItems: 20, uniqueItems: true, items: { type: 'string', maxLength: 64 } },
+    shared: { type: 'boolean' },
+  },
+};
 
 const requestBody = {
   type: 'object',
@@ -39,10 +60,64 @@ export default async function deviceRoutes(app) {
   const { db } = app;
   const changed = (householdId, id) => app.events.publish('device.changed', { householdId, id });
 
-  // A device asks to be used by one member. An admin approves it, or the first admin claims it with a PIN.
-  app.post('/api/v1/devices/request', { config: { access: 'public' }, schema: { body: requestBody } }, async (request, reply) => {
+  // A new device asks to join and gets a code to show. It has no household and sees no names until an admin types the code in.
+  app.post('/api/v1/devices/join', { config: { access: 'public', rateLimit: 'join' }, schema: { body: joinBody } }, async (request, reply) => {
+    if (request.device) return reply.code(409).send({ error: 'This device is already set up.' });
+    if (!db.prepare('SELECT 1 FROM households LIMIT 1').get()) return reply.code(404).send({ error: 'Set up Family Flow first.' });
+    if (request.join) return reply.code(202).send({ join: joinView(request.join) });
+    const now = app.now();
+    const name = request.body?.deviceName?.trim() || 'New device';
+    const join = transaction(db, () => {
+      db.prepare('DELETE FROM device_joins WHERE expires_at <= ?').run(new Date(now).toISOString());
+      if (db.prepare('SELECT COUNT(*) AS n FROM device_joins').get().n >= MAX_JOINS) return null;
+      // Unique among live codes, so the code an admin types picks out one device.
+      let code;
+      do code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      while (db.prepare('SELECT 1 FROM device_joins WHERE code = ?').get(code));
+      const row = { id: randomUUID(), name, code, created_at: new Date(now).toISOString(), expires_at: new Date(now + JOIN_TTL_MS).toISOString() };
+      db.prepare('INSERT INTO device_joins (id, token_hash, name, code, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(row.id, issueDeviceToken(request, reply), row.name, row.code, row.created_at, row.expires_at);
+      return row;
+    });
+    if (!join) return reply.code(429).send({ error: 'Too many devices are waiting. Try again in a few minutes.' });
+    return reply.code(202).send({ join: joinView(join) });
+  });
+
+  // An admin types in the code a new device shows, and says who it's for: people, or the family screen.
+  app.post('/api/v1/devices/pair', { config: { access: 'devices.manage' }, schema: { body: pairBody } }, async (request, reply) => {
+    const householdId = request.member.household_id;
+    const { code, memberIds = [], shared = false } = request.body;
+    if (shared === (memberIds.length > 0)) return reply.code(400).send({ error: 'Pick who uses it, or make it the family screen.' });
+    const members = memberIds.map((id) => db.prepare('SELECT id, name FROM members WHERE id = ? AND household_id = ?').get(id, householdId));
+    if (members.some((m) => !m)) return reply.code(404).send({ error: 'No such member.' });
+    const join = db.prepare('SELECT * FROM device_joins WHERE code = ? AND expires_at > ?').get(code, app.nowIso());
+    if (!join) return reply.code(404).send({ error: 'No device is showing that code. Check it, or ask for a new one.' });
+
+    const now = app.nowIso();
+    const device = transaction(db, () => {
+      db.prepare('DELETE FROM device_joins WHERE id = ?').run(join.id);
+      const added = insertDevice(app, householdId, join.name, join.token_hash);
+      if (shared) db.prepare("UPDATE devices SET shared_status = 'approved', shared_requested_at = ? WHERE id = ?").run(now, added.id);
+      for (const m of members) {
+        db.prepare("INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, 'approved', ?, ?, ?)")
+          .run(added.id, m.id, now, now, request.member.id);
+      }
+      return added;
+    });
+    recordAudit(app, householdId, {
+      member: request.member, action: 'device.paired', target: { type: 'device', id: device.id, name: device.name },
+      detail: { for: shared ? 'the family screen' : members.map((m) => m.name).join(', ') },
+    });
+    changed(householdId, device.id);
+    return reply.code(201).send({ device: { id: device.id, name: device.name } });
+  });
+
+  // An approved device asks for one more member. With no device, only the first admin's claim from home works.
+  app.post('/api/v1/devices/request', { config: { access: 'public', rateLimit: 'join' }, schema: { body: requestBody } }, async (request, reply) => {
     const { memberId, pin } = request.body;
     const member = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
+    const claiming = Boolean(!request.device && member?.role === 'admin' && pin && canClaim(db, request, member.household_id));
+    if (!request.device && !claiming) return reply.code(401).send({ error: 'This device isn’t known yet. Ask to join with a code.' });
     if (!member || (request.device && request.device.household_id !== member.household_id)) {
       return reply.code(404).send({ error: 'No such member.' });
     }
@@ -52,7 +127,6 @@ export default async function deviceRoutes(app) {
     const existing = request.device && db.prepare('SELECT status FROM device_members WHERE device_id = ? AND member_id = ?').get(request.device.id, member.id);
     if (existing?.status === 'approved') return { status: 'approved' };
 
-    const claiming = member.role === 'admin' && pin && isClaimable(db, householdId);
     if (claiming) {
       const result = await checkPin(app, member, pin);
       if (!result.ok) return reply.code(result.status).send(result.body);
@@ -75,19 +149,16 @@ export default async function deviceRoutes(app) {
     return reply.code(claiming ? 200 : 202).send({ status });
   });
 
-  // A device asks to be the family's shared screen. Only one family per server for now.
-  app.post('/api/v1/devices/request-shared', { config: { access: 'public' }, schema: { body: sharedBody } }, async (request, reply) => {
-    const household = request.device
-      ? db.prepare('SELECT id FROM households WHERE id = ?').get(request.device.household_id)
-      : db.prepare('SELECT id FROM households ORDER BY created_at LIMIT 1').get();
-    if (!household) return reply.code(404).send({ error: 'Set up Family Flow first.' });
-    if (request.device?.shared_status === 'approved') return { status: 'approved' };
+  // An approved device asks to become the family's shared screen. A new one joins with a code instead.
+  app.post('/api/v1/devices/request-shared', { config: { access: 'device', rateLimit: 'join' }, schema: { body: sharedBody } }, async (request, reply) => {
+    const household = { id: request.device.household_id };
+    if (request.device.shared_status === 'approved') return { status: 'approved' };
     const pending = db.prepare(`SELECT (SELECT COUNT(*) FROM device_members dm JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND dm.status = 'pending')
       + (SELECT COUNT(*) FROM devices WHERE household_id = ? AND shared_status = 'pending' AND revoked_at IS NULL) AS n`).get(household.id, household.id).n;
-    if (request.device?.shared_status !== 'pending' && pending >= MAX_PENDING) {
+    if (request.device.shared_status !== 'pending' && pending >= MAX_PENDING) {
       return reply.code(429).send({ error: 'Too many requests are waiting. Ask an admin to clear them.' });
     }
-    const device = request.device ?? createDevice(app, request, reply, household.id, request.body.deviceName.trim());
+    const { device } = request;
     db.prepare("UPDATE devices SET shared_status = 'pending', shared_requested_at = ? WHERE id = ?").run(app.nowIso(), device.id);
     recordAudit(app, household.id, { device, action: 'screen.requested', target: { type: 'device', id: device.id, name: device.name } });
     notify(app, { householdId: household.id, to: 'admins', kind: 'device', title: `“${device.name}” wants to be the family screen`, body: 'Approve or reject it in Family Flow.' });

@@ -99,16 +99,26 @@ export const test = base.extend({
       devicePage.on('dialog', (d) => d.accept());
       return devicePage;
     };
+    // The new device asks to join, and the admin types in the code it shows.
+    const pair = async (devicePage, deviceName, approval) => {
+      const { join } = await call(devicePage.request, 'POST', '/devices/join', { deviceName });
+      await call(page.request, 'POST', '/devices/pair', { code: join.code, ...approval });
+    };
     const as = async (member, { signIn = true, ...options } = {}) => {
       const devicePage = await blank(options);
-      await call(devicePage.request, 'POST', '/devices/request', { memberId: member.id, deviceName: `${member.name} tablet` });
-      const { device } = await call(devicePage.request, 'GET', '/session');
-      await call(page.request, 'POST', `/devices/${device.id}/members/${member.id}`, { decision: 'approve' });
+      await pair(devicePage, `${member.name} tablet`, { memberIds: [member.id] });
       if (signIn) await call(devicePage.request, 'POST', '/session', { memberId: member.id, pin: member.pin });
       await devicePage.goto('/');
       return devicePage;
     };
-    await use({ blank, as });
+    /** A device the admin approved as the family screen. */
+    const screen = async (name, options = {}) => {
+      const devicePage = await blank(options);
+      await pair(devicePage, name, { shared: true });
+      await devicePage.goto('/');
+      return devicePage;
+    };
+    await use({ blank, as, screen });
     for (const context of opened) await context.close();
   },
 });

@@ -35,14 +35,24 @@ function setCookie(request, reply, name, value, maxAge) {
 
 export const publicMember = (m) => ({ id: m.id, name: m.name, role: m.role, color: m.color, avatar: m.avatar, birthday: m.birthday ?? null });
 
-export function createDevice(app, request, reply, householdId, name) {
+/** Sets a new device cookie and returns its token's hash. */
+export function issueDeviceToken(request, reply) {
   const token = newToken();
+  setCookie(request, reply, DEVICE_COOKIE, token, DEVICE_MAX_AGE_S);
+  return hashToken(token);
+}
+
+/** Adds a device the household trusts. Only setup, a claim or an admin's code approval may call this. */
+export function insertDevice(app, householdId, name, tokenHash) {
   const now = app.nowIso();
   const device = { id: randomUUID(), household_id: householdId, name };
   app.db.prepare('INSERT INTO devices (id, household_id, name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(device.id, householdId, name, hashToken(token), now, now);
-  setCookie(request, reply, DEVICE_COOKIE, token, DEVICE_MAX_AGE_S);
+    .run(device.id, householdId, name, tokenHash, now, now);
   return device;
+}
+
+export function createDevice(app, request, reply, householdId, name) {
+  return insertDevice(app, householdId, name, issueDeviceToken(request, reply));
 }
 
 export function startSession(app, request, reply, deviceId, memberId, { idleSeconds = null } = {}) {
@@ -98,7 +108,11 @@ function resolveIdentity(app, request) {
   const deviceToken = cookies[DEVICE_COOKIE];
   if (!deviceToken) return;
   const device = app.db.prepare('SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(deviceToken));
-  if (!device) return;
+  if (!device) {
+    // Not approved yet: it may be waiting with a code, and knows nothing else.
+    request.join = app.db.prepare('SELECT * FROM device_joins WHERE token_hash = ? AND expires_at > ?').get(hashToken(deviceToken), app.nowIso()) ?? null;
+    return;
+  }
   request.device = device;
   if (app.now() - Date.parse(device.last_seen_at) > TOUCH_EVERY_MS) {
     app.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(app.nowIso(), device.id);
@@ -132,6 +146,7 @@ function resolveIdentity(app, request) {
 /** Resolves who is calling, and enforces each route's access level. */
 export function registerAuth(app) {
   app.decorateRequest('device', null);
+  app.decorateRequest('join', null);
   app.decorateRequest('member', null);
   app.decorateRequest('sessionId', null);
 

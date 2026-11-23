@@ -1,4 +1,4 @@
-import { addTask, enterPin, ensureMember, expect, test } from './fixtures.js';
+import { addTask, enterPin, ensureMember, expect, openSection, test } from './fixtures.js';
 
 test('the family screen ticks a kid’s task with their PIN', async ({ page, admin, devices }) => {
   const rosa = await ensureMember(admin, { name: 'Rosa', pin: '8642' });
@@ -6,15 +6,20 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
 
   const screen = await devices.blank();
   await screen.goto('/');
-  await screen.getByText('Use this as the family screen').click();
-  await screen.getByLabel('Name for this screen').fill('Kitchen screen');
-  await screen.getByRole('button', { name: 'Ask an admin' }).click();
-  await expect(screen.getByRole('heading', { name: 'Waiting for an admin' })).toBeVisible();
+  await screen.getByLabel('Name for this device').fill('Kitchen screen');
+  await screen.getByRole('button', { name: 'Ask to join' }).click();
+  const code = (await screen.locator('.join-code').textContent()).replace(/\s/g, '');
 
   await page.goto('/');
-  const waiting = page.locator('section', { has: page.getByRole('heading', { name: 'Waiting for you' }) });
-  await waiting.locator('.item', { hasText: '“Kitchen screen” wants to be the family screen' }).getByRole('button', { name: 'Approve' }).click();
-  await expect(waiting).toHaveCount(0);
+  await openSection(page, 'Family and devices');
+  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
+  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
+  const pairForm = devicesPanel.locator('form.subform');
+  await pairForm.getByLabel('Code on the new device').fill(code);
+  await pairForm.getByRole('checkbox', { name: /The family screen/ }).check();
+  await expect(pairForm.getByRole('checkbox', { name: 'Rosa' })).toBeDisabled();
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  await expect(devicesPanel.locator('.device', { hasText: 'Kitchen screen' })).toContainText('Family screen');
 
   const rosaOnScreen = screen.locator('.kitchen-person', { hasText: 'Rosa' });
   const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, by / });

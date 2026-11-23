@@ -62,7 +62,7 @@ export default async function screenRoutes(app) {
     return member;
   }
 
-  app.post('/api/v1/screen/tasks/:id', { config: { access: 'device' }, schema: { body: actBody } }, async (request, reply) => {
+  app.post('/api/v1/screen/tasks/:id', { config: { access: 'device', rateLimit: 'signin' }, schema: { body: actBody } }, async (request, reply) => {
     const task = isSharedScreen(request.device) && db.prepare('SELECT * FROM tasks WHERE id = ? AND household_id = ?').get(request.params.id, request.device.household_id);
     if (isSharedScreen(request.device) && !task) return reply.code(404).send({ error: 'No such task.' });
     const member = await whoActs(request, reply);
@@ -73,7 +73,7 @@ export default async function screenRoutes(app) {
   });
 
   // Taking a job from the screen works like ticking: the kid's PIN names who takes it.
-  app.post('/api/v1/screen/jobs/:id', { config: { access: 'device' }, schema: { body: takeBody } }, async (request, reply) => {
+  app.post('/api/v1/screen/jobs/:id', { config: { access: 'device', rateLimit: 'signin' }, schema: { body: takeBody } }, async (request, reply) => {
     const routine = isSharedScreen(request.device)
       && db.prepare("SELECT * FROM routines WHERE id = ? AND household_id = ? AND kind = 'optional'").get(request.params.id, request.device.household_id);
     if (isSharedScreen(request.device) && !routine) return reply.code(404).send({ error: 'No such job today.' });

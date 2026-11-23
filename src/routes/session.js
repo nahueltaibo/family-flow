@@ -1,5 +1,6 @@
 import { recordAudit } from '../audit.js';
 import { checkPin, endSession, isSharedScreen, publicMember, SCREEN_IDLE_S, startSession } from '../auth.js';
+import { isLocalAddress } from '../net.js';
 import { PIN_PATTERN } from '../pin.js';
 
 const signInBody = {
@@ -21,6 +22,14 @@ export function isClaimable(db, householdId) {
     WHERE m.household_id = ? AND m.role = 'admin' AND dm.status = 'approved' AND d.revoked_at IS NULL`).get(householdId).n === 0;
 }
 
+/**
+ * The PIN-only claim is a recovery for an admin locked out of every device. It works only from the
+ * home network or Tailscale, so nobody on the internet can see an admin's name or guess their PIN.
+ */
+export const canClaim = (db, request, householdId) => isLocalAddress(request.ip) && isClaimable(db, householdId);
+
+export const joinView = (join) => (join ? { code: join.code, name: join.name, expiresAt: join.expires_at } : null);
+
 const nightOf = (db, householdId) => {
   const h = db.prepare('SELECT night_start, night_end, timezone FROM households WHERE id = ?').get(householdId);
   return { nightStart: h.night_start, nightEnd: h.night_end, timezone: h.timezone };
@@ -35,31 +44,36 @@ export default async function sessionRoutes(app) {
     if (households.length === 0) return { setupNeeded: true };
 
     const { device, member } = request;
-    // An unknown device may list members only while the server hosts a single family.
-    const household = device
-      ? db.prepare('SELECT id, name, timezone FROM households WHERE id = ?').get(device.household_id)
-      : households.length === 1 ? households[0] : null;
-    if (!household) return { setupNeeded: false, household: null, device: null, member: null, members: [], claimable: false };
+    if (!device) {
+      // A device no admin approved learns no names: it asks to join and shows a code.
+      // The one exception is the claim, from home, while a single family has no admin device.
+      const claim = households.length === 1 && canClaim(db, request, households[0].id) ? households[0] : null;
+      const admins = claim ? db.prepare("SELECT * FROM members WHERE household_id = ? AND role = 'admin' ORDER BY created_at").all(claim.id) : [];
+      return {
+        setupNeeded: false, household: claim, device: null, member: null,
+        members: admins.map((m) => ({ ...publicMember(m), access: 'none' })), claimable: Boolean(claim), join: joinView(request.join),
+      };
+    }
+    const household = db.prepare('SELECT id, name, timezone FROM households WHERE id = ?').get(device.household_id);
 
-    const links = new Map(
-      device ? db.prepare('SELECT member_id, status FROM device_members WHERE device_id = ?').all(device.id).map((l) => [l.member_id, l.status]) : [],
-    );
+    const links = new Map(db.prepare('SELECT member_id, status FROM device_members WHERE device_id = ?').all(device.id).map((l) => [l.member_id, l.status]));
     const members = db.prepare('SELECT * FROM members WHERE household_id = ? ORDER BY created_at').all(household.id)
       .map((m) => ({ ...publicMember(m), access: links.get(m.id) ?? 'none' }));
 
     return {
       setupNeeded: false,
       household,
-      device: device ? { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status, theme: device.theme } : null,
+      device: { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status, theme: device.theme },
       member: member && !member.screen ? publicMember(member) : null,
       screen: isSharedScreen(device) ? { idleSeconds: SCREEN_IDLE_S, ...nightOf(db, household.id) } : null,
       ...(member?.role === 'admin' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
       members,
-      claimable: isClaimable(db, household.id),
+      claimable: canClaim(db, request, household.id),
+      join: null,
     };
   });
 
-  app.post('/api/v1/session', { config: { access: 'device' }, schema: { body: signInBody } }, async (request, reply) => {
+  app.post('/api/v1/session', { config: { access: 'device', rateLimit: 'signin' }, schema: { body: signInBody } }, async (request, reply) => {
     const { memberId, pin } = request.body;
     const { device } = request;
     const member = db.prepare('SELECT * FROM members WHERE id = ? AND household_id = ?').get(memberId, device.household_id);
