@@ -237,6 +237,7 @@ function gridFor(ctx, from, today, occurrences, { onSlot, hourPx }) {
     colorsOf: (o) => colorsOf(ctx, o),
     labelOf: (o) => [o.title, timeText(o, tz), who(ctx, o)].filter(Boolean).join(', '),
     timeOf: (o) => timeText(o, tz),
+    startOf: (o) => new Date(o.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }),
     dayName: (date, long) => dayLabel(date, long ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', day: 'numeric' }),
     onSlot: onSlot || null,
     onEvent: isParent(ctx) ? (o) => ctx.openForm(`event:${o.eventId}:${occurrenceDate(o)}`) : null,
@@ -253,7 +254,7 @@ export async function weekPane(ctx) {
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'This week'),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open calendar')),
     gridFor(ctx, from, today, occurrences, {
-      hourPx: 44,
+      hourPx: 60,
       onSlot: parent && ((slot) => { view.mode = 'week'; view.anchor = slot.date; view.selected = slot.date; startEvent(slot); ctx.openForm('event:new', 'calendar'); }),
     }));
 }

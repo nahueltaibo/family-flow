@@ -59,7 +59,7 @@ const hhmm = (minutes) => `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes %
  * A week as a time grid. Parents drag down a day to pick a time for a new
  * event, or press a day's name for the keyboard.
  */
-export function weekGrid({ from, today, occurrences, tz, hourPx = 48, colorsOf, labelOf, timeOf, onSlot, onEvent, dayName }) {
+export function weekGrid({ from, today, occurrences, tz, hourPx = 80, colorsOf, labelOf, timeOf, startOf, onSlot, onEvent, dayName }) {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const days = dates.map((date) => ({ date, ...placeDay(occurrences, date, tz) }));
   const [startHour, endHour] = hourRange(days);
@@ -67,10 +67,10 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 48, colorsOf, 
   const y = (minutes) => ((minutes - startHour * 60) / 60) * hourPx;
   const now = localTime(new Date().toISOString(), tz);
 
-  // Under about 40 px there's room for one line: the start time, then the title.
-  const block = (o, style, { cls = 'wg-event', short = false, start = null } = {}) => {
+  // Under about 34 px there's room for one line: the start time, then the title.
+  const block = (o, style, { cls = 'wg-event', short = false, tall = false, start = null } = {}) => {
     const clickable = Boolean(onEvent) && o.source === 'family';
-    const props = { class: `${cls}${short ? ' short' : ''}`, style: `${style};background:${colorsOf(o)[0]}`, title: labelOf(o) };
+    const props = { class: `${cls}${short ? ' short' : ''}${tall ? ' tall' : ''}`, style: `${style};background:${colorsOf(o)[0]}`, title: labelOf(o) };
     if (clickable) Object.assign(props, { type: 'button', 'aria-label': `Edit ${labelOf(o)}`, onclick: (e) => { e.stopPropagation(); onEvent(o); } });
     const body = cls !== 'wg-event' ? [h('span', { class: 'wg-title' }, o.title)]
       : short ? [h('span', { class: 'wg-time' }, start), h('span', { class: 'wg-title' }, o.title)]
@@ -82,7 +82,7 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 48, colorsOf, 
     const col = h('div', { class: `wg-col${day.date === today ? ' today' : ''}`, style: `height:${height}px` },
       day.timed.map((p) => {
         const tall = Math.max(24, y(p.to) - y(p.from) - 2);
-        return block(p.o, `top:${y(p.from)}px;height:${tall}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`, { short: tall < 40, start: hhmm(p.from) });
+        return block(p.o, `top:${y(p.from)}px;height:${tall}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`, { short: tall < 34, tall: tall >= 56, start: startOf ? startOf(p.o) : hhmm(p.from) });
       }),
       day.date === now.date && now.minutes >= startHour * 60 && now.minutes <= endHour * 60 && h('span', { class: 'wg-now', style: `top:${y(now.minutes)}px`, 'aria-hidden': 'true' }));
     if (onSlot) {
