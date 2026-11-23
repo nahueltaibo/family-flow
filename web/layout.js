@@ -50,6 +50,7 @@ const PATHS = {
   family: 'M9 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2',
   claude: 'M4 6h16v10H9l-5 4zM8 10h8M8 13h5',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
+  notifications: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4',
 };
 
 export function icon(name) {
@@ -68,6 +69,7 @@ export function icon(name) {
 export function sectionsFor(role) {
   return [
     ['today', 'Today'],
+    ['notifications', 'Notifications'],
     ['calendar', 'Calendar'],
     ['routines', 'Routines'],
     ['rewards', 'Rewards'],

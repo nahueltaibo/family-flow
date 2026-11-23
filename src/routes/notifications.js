@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { assertPublicHost } from '../calendar.js';
 import { recordAudit } from '../audit.js';
+import { sweepNotifications } from '../notify.js';
 
 const subscriptionBody = {
   type: 'object', required: ['endpoint', 'keys'], additionalProperties: false,
@@ -15,16 +16,25 @@ const subscriptionBody = {
 };
 const endpointQuery = { type: 'object', required: ['endpoint'], additionalProperties: false, properties: { endpoint: { type: 'string', maxLength: 1000 } } };
 const prefsBody = { type: 'object', required: ['summaryEmail'], additionalProperties: false, properties: { summaryEmail: { type: 'boolean' } } };
+const listQuery = { type: 'object', additionalProperties: false, properties: { archived: { type: 'boolean' } } };
 const timeBody = { type: 'object', required: ['time'], additionalProperties: false, properties: { time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' } } };
 
 export default async function notificationRoutes(app) {
   const { db } = app;
 
-  app.get('/api/v1/notifications', { config: { access: 'session.own' } }, async (request) => {
-    const rows = db.prepare('SELECT * FROM notifications WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50').all(request.member.id);
+  const publicNotice = (n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, at: n.created_at, read: Boolean(n.read_at), archivedAt: n.archived_at });
+
+  // New notices by default; ?archived=true gives the archive instead.
+  app.get('/api/v1/notifications', { config: { access: 'session.own' }, schema: { querystring: listQuery } }, async (request) => {
+    sweepNotifications(app);
+    const id = request.member.id;
+    const archived = request.query.archived === true;
+    const rows = db.prepare(`SELECT * FROM notifications WHERE member_id = ? AND archived_at IS ${archived ? 'NOT NULL' : 'NULL'}
+      ORDER BY created_at DESC, rowid DESC LIMIT 200`).all(id);
     return {
-      unread: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND read_at IS NULL').get(request.member.id).n,
-      notifications: rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, at: n.created_at, read: Boolean(n.read_at) })),
+      unread: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND read_at IS NULL AND archived_at IS NULL').get(id).n,
+      archivedCount: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND archived_at IS NOT NULL').get(id).n,
+      notifications: rows.map(publicNotice),
       summaryEmail: Boolean(db.prepare('SELECT summary_email FROM members WHERE id = ?').get(request.member.id).summary_email),
       summaryTime: db.prepare('SELECT summary_time FROM households WHERE id = ?').get(request.member.household_id).summary_time,
     };
@@ -33,6 +43,14 @@ export default async function notificationRoutes(app) {
   app.post('/api/v1/notifications/read', { config: { access: 'session.own' } }, async (request) => {
     db.prepare('UPDATE notifications SET read_at = ? WHERE member_id = ? AND read_at IS NULL').run(app.nowIso(), request.member.id);
     return { unread: 0 };
+  });
+
+  app.post('/api/v1/notifications/:id/archive', { config: { access: 'session.own' } }, async (request, reply) => {
+    const now = app.nowIso();
+    const { changes } = db.prepare('UPDATE notifications SET archived_at = ?, read_at = IFNULL(read_at, ?) WHERE id = ? AND member_id = ? AND archived_at IS NULL')
+      .run(now, now, request.params.id, request.member.id);
+    if (!changes) return reply.code(404).send({ error: 'No such notification.' });
+    return { archivedAt: now };
   });
 
   app.put('/api/v1/notifications/preferences', { config: { access: 'session.own' }, schema: { body: prefsBody } }, async (request) => {

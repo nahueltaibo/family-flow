@@ -223,7 +223,7 @@ A shared screen, like the kitchen frame, is a device approved for the whole fami
 
 ## Notifications
 
-The bell next to your name counts what's new for you. Opening it marks everything read.
+The bell counts what's new for you and opens the Notifications tab, which is also in the side menu on a laptop. Opening the tab marks everything read. Each notice moves to the archive a day after it arrives, or sooner with Archive, and the archive keeps it for 30 days before deleting it.
 
 - **Parents hear about:** a task waiting for approval, a reward request, and tasks a kid missed (one notice per kid per pass). Admins also hear about devices asking for access.
 - **Kids hear about:** their task approved or sent back, and their reward request decided.

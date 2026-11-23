@@ -1,5 +1,5 @@
 import { dateIn } from './time.js';
-import { notify } from './notify.js';
+import { notify, sweepNotifications } from './notify.js';
 import { sendSummaries } from './summary.js';
 import { materialize } from './tasks.js';
 
@@ -29,6 +29,7 @@ export function tick(app, since) {
     }
     sendSummaries(app, h.id);
   }
+  sweepNotifications(app);
   return now;
 }
 
