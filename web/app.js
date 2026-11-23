@@ -1,12 +1,13 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
-import { calendarPanel, weatherCard } from './calendar.js';
+import { agendaCard, calendarPanel, startEvent, weatherCard, weekPane } from './calendar.js';
+import { columnCount, dealColumns, quickAdd, sectionsFor, sideNav, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
 import { bell, notificationsPanel } from './notifications.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
-import { daysPanel, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
+import { daysPanel, loadTasks, myTasksPanel, routinesPanel, startTask, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
 const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
@@ -21,6 +22,13 @@ function show(...nodes) {
   const key = document.activeElement?.dataset?.focusKey;
   view.replaceChildren(...nodes);
   if (key) view.querySelector(`[data-focus-key="${CSS.escape(key)}"]`)?.focus();
+  // A form that just opened as a side panel takes the keyboard.
+  if (drawerOpened) {
+    drawerOpened = false;
+    if (document.body.classList.contains('shell')) {
+      view.querySelector('form.subform')?.querySelector('input:not([type=checkbox]):not([type=radio]), select, textarea')?.focus();
+    }
+  }
 }
 const errorLine = () => h('p', { class: 'error', role: 'alert', hidden: true });
 function fail(line, err) {
@@ -77,6 +85,8 @@ async function render() {
   focus = null;
   applyScreenTheme(state.screen);
   document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
+  if (!state.member || state.screen) document.body.classList.remove('shell');
+  document.body.classList.toggle('signed-out', !state.member && !state.screen);
   if (state.setupNeeded) return show(setupView());
   if (state.screen && state.member) return show(...await focusView());
   if (state.member) return show(...await homeView());
@@ -296,63 +306,161 @@ function requestView(member) {
 
 // --- Signed in ---------------------------------------------------------------
 
+// The section a parent last opened on a laptop, kept per browser as a convenience.
+let section = (() => {
+  try {
+    return localStorage.getItem('ff.section') || 'today';
+  } catch {
+    return 'today';
+  }
+})();
+let drawerOpened = false;
+
+function goSection(key) {
+  section = key;
+  try {
+    localStorage.setItem('ff.section', key);
+  } catch {
+    // A private window keeps no storage; the section just resets next time.
+  }
+  screen = { name: 'picker' };
+  render().catch(() => {});
+}
+
+function openForm(form, toSection) {
+  if (toSection) section = toSection;
+  screen = { name: 'picker', form };
+  drawerOpened = true;
+  render().catch(() => {});
+}
+
+/** Panels dealt into as many columns as the layout and their number allow. */
+function columns(panels, layout, { full = false } = {}) {
+  const list = panels.filter(Boolean);
+  const count = columnCount(layout, list.length);
+  return h('div', { class: `columns${count === 1 && !full ? ' narrow' : ''}`, style: `--cols:${count}` },
+    dealColumns(list, count).map((c) => h('div', { class: 'column' }, c)));
+}
+
 async function homeView() {
   const me = state.member;
+  const layout = currentLayout();
+  const shell = me.role !== 'kid' && (layout === 'laptop' || layout === 'wide');
+  document.body.classList.toggle('shell', shell);
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
   const notices = await bell({ rerender });
-  const header = h('section', { class: 'panel row home-header' },
-    avatar(me, 'avatar-lg'),
-    h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
-    notices.button,
-    h('button', {
-      class: 'btn',
-      type: 'button',
-      onclick: async () => {
-        await api('/session', { method: 'DELETE' });
-        screen = { name: 'picker' };
-        await refresh();
-      },
-    }, 'Sign out'));
+  const signOut = h('button', {
+    class: 'btn',
+    type: 'button',
+    onclick: async () => {
+      await api('/session', { method: 'DELETE' });
+      screen = { name: 'picker' };
+      await refresh();
+    },
+  }, 'Sign out');
   const ctx = {
     state,
+    layout,
     tasks: await loadTasks(),
     form: screen.form,
-    openForm: (form) => { screen = { name: 'picker', form }; render(); },
+    openForm,
     closeForm: () => { screen = { name: 'picker' }; },
     rerender,
     refresh,
+    goSection,
   };
   const noticeList = await notificationsPanel(ctx, notices.data);
+  const header = h('section', { class: 'panel row home-header' },
+    avatar(me, 'avatar-lg'),
+    h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
+    notices.button, signOut);
   const mine = myTasksPanel(ctx);
+
   if (me.role === 'kid') {
     const [weather, rewards, lists, calendar, email] = await Promise.all([weatherCard(ctx), myRewardsPanel(ctx), listsPanel(ctx), calendarPanel(ctx), emailPanel(ctx)]);
+    // A landscape tablet or bigger: tasks lead, the rest sits beside them.
+    if (layout === 'laptop' || layout === 'wide') {
+      return [header, h('div', { class: 'kid-layout' },
+        h('div', { class: 'column' }, [noticeList, mine, calendar].filter(Boolean)),
+        h('div', { class: 'column' }, [weather, rewards, lists, email].filter(Boolean)))];
+    }
     return [header, noticeList, weather, mine, rewards, lists, calendar, email].filter(Boolean);
   }
 
-  const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
-  const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude, email] = await Promise.all([
-    me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
-    api('/audit').then((r) => r.entries),
-    api('/routines').then((r) => r.routines),
-    api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
-    rewardsPanel(ctx),
-    weekPanel(ctx, ctx.tasks.today),
-    weatherCard(ctx),
-    calendarPanel(ctx),
-    listsPanel(ctx),
-    claudePanel(ctx),
-    emailPanel(ctx),
-  ]);
-  const panels = [header, noticeList];
-  if (me.role === 'admin') panels.push(requestsPanel(devices));
-  panels.push(weather);
-  // A parent's own tasks only show when they have some.
-  if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
-  panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
-  if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
-  panels.push(claude, email);
-  panels.push(activityPanel(audit));
-  return panels.filter(Boolean);
+  if (!shell) {
+    const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
+    const [devices, audit, routines, days, rewards, week, weather, calendar, lists, claude, email] = await Promise.all([
+      me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
+      api('/audit').then((r) => r.entries),
+      api('/routines').then((r) => r.routines),
+      api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days),
+      rewardsPanel(ctx),
+      weekPanel(ctx, ctx.tasks.today),
+      weatherCard(ctx),
+      calendarPanel(ctx),
+      listsPanel(ctx),
+      claudePanel(ctx),
+      emailPanel(ctx),
+    ]);
+    const panels = [];
+    if (me.role === 'admin') panels.push(requestsPanel(devices));
+    panels.push(weather);
+    // A parent's own tasks only show when they have some.
+    if (ctx.tasks.tasks.some((t) => t.memberId === me.id)) panels.push(mine);
+    panels.push(todayPanel(ctx), lists, calendar, rewards, week, routinesPanel(ctx, routines), daysPanel(ctx, days));
+    if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
+    panels.push(claude, email);
+    panels.push(activityPanel(audit));
+    return [header, noticeList, columns(panels, layout)].filter(Boolean);
+  }
+
+  if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
+  const panels = await sectionPanels(section, ctx, layout);
+  const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
+  const top = h('header', { class: 'topbar' },
+    h('div', { class: 'grow' },
+      h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
+      h('h1', {}, `Hi, ${me.name}`)),
+    quickAdd({
+      onTask: (text) => { startTask(text); openForm('task', 'today'); },
+      onEvent: (text) => { startEvent({ title: text }); openForm('event:new', 'calendar'); },
+    }),
+    notices.button, signOut);
+  const pane = layout === 'wide' && section === 'today' ? await weekPane(ctx) : null;
+  return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}` },
+    sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting } }),
+    h('main', { class: 'shell-main' }, top, noticeList,
+      columns(panels, layout, { full: section === 'calendar' || section === 'activity' })),
+    pane)];
+}
+
+/** What each section shows on a laptop or wider. Only that section's data is fetched. */
+async function sectionPanels(key, ctx, layout) {
+  const me = ctx.state.member;
+  const devices = () => (me.role === 'admin' ? api('/devices').then((r) => r.devices) : []);
+  switch (key) {
+    case 'calendar': return [await calendarPanel(ctx)];
+    case 'routines': {
+      const until = new Date(Date.parse(`${ctx.tasks.today}T12:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
+      const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${ctx.tasks.today}&to=${until}`).then((r) => r.days)]);
+      return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
+    }
+    case 'rewards': return Promise.all([rewardsPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
+    case 'lists': return [await listsPanel(ctx)];
+    case 'family': {
+      const list = await devices();
+      return [requestsPanel(list), familyPanel(), devicesPanel(list)];
+    }
+    case 'claude': return Promise.all([claudePanel(ctx), emailPanel(ctx)]);
+    case 'activity': return [activityPanel((await api('/audit')).entries)];
+    default: {
+      const [list, weather, lists, agenda] = await Promise.all([
+        devices(), weatherCard(ctx), listsPanel(ctx), layout === 'wide' ? null : agendaCard(ctx),
+      ]);
+      const mine = ctx.tasks.tasks.some((t) => t.memberId === me.id) ? myTasksPanel(ctx) : null;
+      return [requestsPanel(list), todayPanel(ctx), agenda, lists, weather, mine];
+    }
+  }
 }
 
 const memberName = (id) => state.members.find((m) => m.id === id)?.name ?? 'Someone';
@@ -567,6 +675,26 @@ function activityPanel(entries) {
       h('span', { class: 'grow' }, describe(e)),
       h('span', { class: 'muted small nowrap' }, timeAgo(e.at)))));
 }
+
+const currentLayout = watchLayout(() => {
+  if (state?.member && !screen.form && !typing()) render().catch(() => {});
+});
+
+// On a computer: / jumps to the quick-add box, Esc closes the side panel.
+document.addEventListener('keydown', (event) => {
+  if (!document.body.classList.contains('shell')) return;
+  const inField = event.target.matches?.('input, textarea, select');
+  if (event.key === '/' && !inField) {
+    const box = view.querySelector('.quick-add input');
+    if (box) {
+      event.preventDefault();
+      box.focus();
+    }
+  } else if (event.key === 'Escape' && screen.form) {
+    screen = { name: 'picker' };
+    refresh().catch(() => {});
+  }
+});
 
 refresh().catch((err) => show(h('section', { class: 'panel' },
   h('p', { class: 'error' }, err.message),

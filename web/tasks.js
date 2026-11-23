@@ -101,7 +101,7 @@ export function myTasksPanel(ctx) {
 
   return h('section', { class: 'panel' },
     h('h2', {}, 'Your tasks'),
-    visible.length ? visible.map(card) : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
+    visible.length ? h('div', { class: 'task-grid' }, visible.map(card)) : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
     later.length > 0 && h('p', { class: 'muted small' }, `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
     missed.length > 0 && h('p', { class: 'muted small' }, `Missed: ${missed.map((t) => t.title).join(', ')}`),
     error);
@@ -242,11 +242,16 @@ function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
     extra));
 }
 
+// A new task's title from the quick-add box, used once.
+let draftTitle = '';
+export function startTask(title) { draftTitle = title; }
+
 function taskForm(ctx) {
   const kids = ctx.state.members;
   const who = h('select', {}, kids.map((m) => h('option', { value: m.id, selected: m.role === 'kid' && m.id === kids.find((k) => k.role === 'kid')?.id }, m.name)));
   const date = h('input', { type: 'date', required: true, value: ctx.tasks.today });
-  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog' });
+  const title = h('input', { required: true, maxLength: 60, placeholder: 'Feed the dog', value: draftTitle.slice(0, 60) });
+  draftTitle = '';
   const icon = iconPicker('🐶');
   const shows = timeInput('16:00');
   const due = timeInput('18:00');

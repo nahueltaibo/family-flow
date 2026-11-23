@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { columnCount, dealColumns, layoutOf, sectionsFor } from '../web/layout.js';
+import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
+
+test('each width gets its layout, and columns never outnumber panels', () => {
+  assert.deepEqual([320, 639, 640, 800, 1023, 1024, 1440, 1599, 1600, 3440].map(layoutOf),
+    ['phone', 'phone', 'tablet', 'tablet', 'tablet', 'laptop', 'laptop', 'laptop', 'wide', 'wide']);
+  assert.equal(columnCount('phone', 9), 1);
+  assert.equal(columnCount('tablet', 9), 2);
+  assert.equal(columnCount('laptop', 9), 3);
+  assert.equal(columnCount('wide', 9), 4);
+  assert.equal(columnCount('wide', 2), 2);
+  assert.equal(columnCount('laptop', 0), 1);
+});
+
+test('panels are dealt left to right, keeping their order in each column', () => {
+  assert.deepEqual(dealColumns(['a', 'b', 'c', 'd', 'e'], 3), [['a', 'd'], ['b', 'e'], ['c']]);
+  assert.deepEqual(dealColumns(['a'], 1), [['a']]);
+});
+
+test('only admins see the family and devices section', () => {
+  const keys = (role) => sectionsFor(role).map((s) => s.key);
+  assert.ok(keys('admin').includes('family'));
+  assert.ok(!keys('parent').includes('family'));
+  assert.equal(keys('parent')[0], 'today');
+});
+
+const tz = 'America/Toronto';
+const at = (local) => new Date(`${local}-05:00`).toISOString();
+const event = (title, start, end, extra = {}) => ({
+  title, allDay: false, source: 'family', startDate: start.slice(0, 10), endDate: end.slice(0, 10), start: at(start), end: at(end), memberIds: [], ...extra,
+});
+
+test('local time follows the family’s time zone', () => {
+  assert.deepEqual(localTime('2026-11-23T13:15:00Z', tz), { date: '2026-11-23', minutes: 8 * 60 + 15 });
+  assert.deepEqual(localTime('2026-11-24T03:30:00Z', tz), { date: '2026-11-23', minutes: 22 * 60 + 30 });
+});
+
+test('a day’s events sit side by side only where they overlap', () => {
+  const day = placeDay([
+    event('Drop-off', '2026-11-23T08:15', '2026-11-23T08:45'),
+    event('Dentist', '2026-11-23T12:30', '2026-11-23T13:30'),
+    event('Lunch', '2026-11-23T13:00', '2026-11-23T14:00'),
+    event('Call', '2026-11-23T13:15', '2026-11-23T13:45'),
+    { title: 'Holiday', allDay: true, startDate: '2026-11-23', endDate: '2026-11-23', memberIds: [] },
+    event('Tomorrow', '2026-11-24T09:00', '2026-11-24T10:00'),
+  ], '2026-11-23', tz);
+  assert.deepEqual(day.allDay.map((o) => o.title), ['Holiday']);
+  const by = Object.fromEntries(day.timed.map((p) => [p.o.title, p]));
+  assert.deepEqual([by['Drop-off'].from, by['Drop-off'].to, by['Drop-off'].lanes], [495, 525, 1]);
+  assert.deepEqual(['Dentist', 'Lunch', 'Call'].map((t) => [by[t].lane, by[t].lanes]), [[0, 3], [1, 3], [2, 3]]);
+  assert.ok(!by.Tomorrow);
+});
+
+test('an event past midnight fills the rest of the first day and the start of the next', () => {
+  const overnight = [event('Sleepover', '2026-11-23T20:00', '2026-11-24T09:00')];
+  const first = placeDay(overnight, '2026-11-23', tz).timed[0];
+  const second = placeDay(overnight, '2026-11-24', tz).timed[0];
+  assert.deepEqual([first.from, first.to], [20 * 60, 24 * 60]);
+  assert.deepEqual([second.from, second.to], [0, 9 * 60]);
+});
+
+test('the week’s hours stretch to fit early and late events', () => {
+  const days = [placeDay([event('Swim', '2026-11-23T06:30', '2026-11-23T07:30'), event('Show', '2026-11-23T21:00', '2026-11-23T22:15')], '2026-11-23', tz)];
+  assert.deepEqual(hourRange(days), [6, 23]);
+  assert.deepEqual(hourRange([{ timed: [], allDay: [] }]), [7, 21]);
+});
