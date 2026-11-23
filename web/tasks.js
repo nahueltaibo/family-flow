@@ -20,17 +20,16 @@ export const starsText = (n) => `★ ${n}`;
 const STATE_PATHS = {
   done: 'M5 12.5l4.5 4.5L19 7.5',
   waiting: 'M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3',
-  late: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7v5l3 2',
   later: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7v5l3 2',
   missed: 'M6 6l12 12M18 6L6 18',
 };
 
-/** The state a task's icon shows, or null for an open task that isn't late yet. */
-export function stateOf(task, at = now()) {
+/** The state a task's icon shows, or null for an open task. */
+export function stateOf(task) {
   if (task.state === 'missed') return 'missed';
   if (task.state === 'upcoming') return 'later';
   if (task.state === 'done') return task.review === 'pending' ? 'waiting' : 'done';
-  return at >= Date.parse(task.dueAt) ? 'late' : null;
+  return null;
 }
 
 /** A state's icon beside its words. The icon is decoration: the words still say the state. */
@@ -65,10 +64,9 @@ function status(task, tz) {
   if (task.state === 'done') {
     if (task.review === 'pending') return 'Done · waiting for a parent';
     if (task.review === 'approved') return 'Done · approved';
-    return task.late ? 'Done late · no reward' : 'Done on time';
+    return 'Done';
   }
-  if (now() < Date.parse(task.dueAt)) return `Due in ${minutesUntil(task.dueAt)}`;
-  return `Late · no reward · closes ${clock(task.expiresAt, tz)}`;
+  return `Closes in ${minutesUntil(task.expiresAt)}`;
 }
 
 const canUndoOwn = (task) => task.doneAt && task.review !== 'approved' && now() - Date.parse(task.doneAt) <= UNDO_MS;
@@ -110,8 +108,7 @@ export function myTasksPanel(ctx) {
 
   const card = (task) => {
     const done = task.state === 'done';
-    const late = !done && now() >= Date.parse(task.dueAt);
-    return h('div', { class: `task-card${done ? ' done' : ''}${late ? ' late' : ''}` },
+    return h('div', { class: `task-card${done ? ' done' : ''}` },
       h('span', { class: 'task-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
       h('div', { class: 'grow' },
         h('b', { class: 'task-title' }, task.title),
@@ -145,7 +142,7 @@ export function myTasksPanel(ctx) {
 
 // --- Parents: today across the family ----------------------------------------
 
-/** One person's day at a glance. Upcoming tasks count toward the total, not as late. */
+/** One person's day at a glance. Upcoming tasks count toward the total. */
 export function summarize(all) {
   // A job adds stars but never counts against the day.
   const tasks = all.filter((t) => t.kind !== 'optional');
@@ -155,7 +152,6 @@ export function summarize(all) {
     done,
     waiting: all.filter((t) => t.review === 'pending').length,
     missed: tasks.filter((t) => t.state === 'missed').length,
-    late: tasks.filter((t) => t.state === 'open' && now() >= Date.parse(t.dueAt)).length,
   };
 }
 
@@ -163,7 +159,6 @@ function summaryLine(s) {
   return [
     `${s.done} of ${s.total} done`,
     s.waiting && `${s.waiting} waiting for you`,
-    s.late && `${s.late} late`,
     s.missed && `${s.missed} missed`,
   ].filter(Boolean).join(' · ');
 }
@@ -192,8 +187,7 @@ export function todayPanel(ctx) {
       'aria-label': `Mark done: ${task.title} for ${ctx.state.members.find((m) => m.id === task.memberId)?.name ?? ''}`,
       onclick: (event) => {
         const who = ctx.state.members.find((m) => m.id === task.memberId)?.name ?? 'them';
-        const late = now() > Date.parse(task.dueAt) ? ' It’s past due, so it earns nothing.' : '';
-        if (confirm(`Mark “${task.title}” done for ${who}?${late}`)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
+        if (confirm(`Mark “${task.title}” done for ${who}?`)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
       },
     }, 'Mark done'),
     task.state === 'done' && task.review !== 'pending' && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo'),
@@ -356,7 +350,6 @@ function taskForm(ctx, routine, { once = false } = {}) {
   const dayTypes = toggles(Object.entries(DAY_TYPE_LABEL), routine?.dayTypes?.length ? routine.dayTypes : ['school'], { multi: true, label: 'Day types' });
   const weekdays = checks('Only on', [1, 2, 3, 4, 5, 6, 0].map((d) => [String(d), WEEKDAYS[d]]), (routine?.weekdays ?? []).map(String));
   const shows = timeInput(routine?.showAt ?? (once ? '16:00' : '07:30'));
-  const due = timeInput(routine?.dueAt ?? (once ? '18:00' : '08:00'));
   const expires = timeInput(routine?.expiresAt ?? (once ? '19:00' : '09:00'));
   const approval = h('input', { type: 'checkbox', checked: routine?.needsApproval ?? false });
   const first = h('input', { type: 'checkbox', checked: routine?.requiredFirst ?? true });
@@ -385,7 +378,7 @@ function taskForm(ctx, routine, { once = false } = {}) {
       field('Kind', kind),
       field('Who', who), claimField,
       field('When', when), dateField, repeatFields,
-      h('div', { class: 'times' }, field('Shows at', shows), field('Due', due), field('Gone at', expires)),
+      h('div', { class: 'times two' }, field('Shows at', shows), field('Gone at', expires)),
       h('label', { class: 'check' }, approval,
         h('span', {}, h('b', {}, 'Needs your OK'), h('span', { class: 'muted small block' }, 'Stars land after you check it.'))),
       firstLine,
@@ -400,7 +393,7 @@ function taskForm(ctx, routine, { once = false } = {}) {
         kind: optional ? 'optional' : 'required', claim: optional ? claim.querySelector('input:checked').value : null,
         anyKid: picked.includes('any'), memberIds: picked.filter((v) => v !== 'any'),
         date: isOnce ? date.value : null, dayTypes: isOnce ? [] : dayTypes.values(), weekdays: !isOnce && days.length ? days : null,
-        showAt: shows.value, dueAt: due.value, expiresAt: expires.value,
+        showAt: shows.value, expiresAt: expires.value,
         needsApproval: approval.checked, requiredFirst: optional ? first.checked : true,
       };
       if (!body.anyKid && !body.memberIds.length) throw new Error('Pick who it’s for.');
@@ -429,7 +422,7 @@ export function routinesPanel(ctx, routines) {
     const when = r.date ? `Once, ${new Date(`${r.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}`
       : `${r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ')}${r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : ''}`;
     const who = r.anyKid ? 'Any kid' : r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
-    return [who, r.kind === 'optional' && CLAIM_LABEL[r.claim], when, `${r.showAt}–${r.expiresAt}, due ${r.dueAt}`, starsText(r.reward.amount),
+    return [who, r.kind === 'optional' && CLAIM_LABEL[r.claim], when, `${r.showAt}–${r.expiresAt}`, starsText(r.reward.amount),
       r.needsApproval && 'needs your OK'].filter(Boolean).join(' · ');
   };
   // A one-off from a past day has done its job.

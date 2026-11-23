@@ -20,7 +20,7 @@ async function family(clock) {
 
 const oneOff = (memberId, extra = {}) => ({
   memberId, date: MONDAY, title: 'Feed the dog', icon: '🐶',
-  showAt: '07:30', dueAt: '08:00', expiresAt: '09:00', reward: { amount: 5 }, ...extra,
+  showAt: '07:30', expiresAt: '09:00', reward: { amount: 5 }, ...extra,
 });
 
 const tasksOf = async (c) => (await c.get('/api/v1/tasks')).json();
@@ -45,7 +45,8 @@ test('a one-off task opens and is ticked on time', async () => {
   assert.equal((await tasksOf(kid.device)).tasks[0].state, 'open');
   const done = (await kid.device.post(`/api/v1/tasks/${id}/complete`)).json().task;
   assert.equal(done.state, 'done');
-  assert.equal(done.late, false);
+  assert.equal(done.dueAt, undefined);
+  assert.equal(done.late, undefined);
   assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 409);
 
   // Kids can't make or delete tasks.
@@ -53,14 +54,16 @@ test('a one-off task opens and is ticked on time', async () => {
   assert.equal((await kid.device.delete(`/api/v1/tasks/${id}`)).statusCode, 403);
 });
 
-test('after due it is late, after expiry it is missed', async () => {
+test('a task stays open until Gone at, then it is missed', async () => {
   const clock = fakeClock();
-  const { admin, kid } = await family(clock);
+  const { app, admin, kid } = await family(clock);
   const a = (await admin.post('/api/v1/tasks', oneOff(kid.id))).json().task.id;
   const b = (await admin.post('/api/v1/tasks', oneOff(kid.id, { title: 'Brush teeth' }))).json().task.id;
 
-  clock.set('2026-11-23T13:30:00Z'); // 08:30, after due
-  assert.equal((await kid.device.post(`/api/v1/tasks/${a}/complete`)).json().task.late, true);
+  clock.set('2026-11-23T13:59:00Z'); // 08:59, a minute before Gone at
+  assert.equal((await tasksOf(kid.device)).tasks.find((t) => t.id === a).state, 'open');
+  assert.equal((await kid.device.post(`/api/v1/tasks/${a}/complete`)).json().task.state, 'done');
+  assert.equal(app.db.prepare('SELECT done_late FROM tasks WHERE id = ?').get(a).done_late, 0);
 
   clock.set('2026-11-23T14:00:00Z'); // 09:00, expired
   assert.equal((await kid.device.post(`/api/v1/tasks/${b}/complete`)).statusCode, 409);
@@ -106,7 +109,7 @@ test('routines make tasks on matching day types and weekdays only', async () => 
   const other = await addMemberWithDevice(app, admin, jo);
   const routine = {
     title: 'Get dressed', icon: '👕', memberIds: [kid.id, other.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 10 },
+    showAt: '07:00', expiresAt: '08:45', reward: { amount: 10 },
   };
   assert.equal((await admin.post('/api/v1/routines', routine)).statusCode, 201);
   assert.equal((await admin.post('/api/v1/routines', { ...routine, title: 'Piano', dayTypes: ['school'], weekdays: [3] })).statusCode, 201);
@@ -135,19 +138,19 @@ test('editing a routine updates today’s untouched tasks and keeps ticked ones'
   const other = await addMemberWithDevice(app, admin, jo);
   const { routine } = (await admin.post('/api/v1/routines', {
     title: 'Get dressed', memberIds: [kid.id, other.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 5 },
+    showAt: '07:00', expiresAt: '08:45', reward: { amount: 5 },
   })).json();
   const mine = (await tasksOf(kid.device)).tasks.find((t) => t.memberId === kid.id);
   await kid.device.post(`/api/v1/tasks/${mine.id}/complete`);
 
-  await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '08:00', reward: { amount: 8 } });
+  await admin.patch(`/api/v1/routines/${routine.id}`, { expiresAt: '09:00', reward: { amount: 8 } });
   const after = (await tasksOf(admin)).tasks;
   const ticked = after.find((t) => t.memberId === kid.id);
   const untouched = after.find((t) => t.memberId === other.id);
   assert.equal(ticked.id, mine.id);
   assert.equal(ticked.reward.amount, 5);
   assert.equal(untouched.reward.amount, 8);
-  assert.equal(untouched.dueAt, '2026-11-23T13:00:00.000Z');
+  assert.equal(untouched.expiresAt, '2026-11-23T14:00:00.000Z');
 
   // A routine task can't be deleted by hand; it would come straight back.
   assert.equal((await admin.delete(`/api/v1/tasks/${untouched.id}`)).statusCode, 409);
@@ -163,11 +166,16 @@ test('bad input and other families are refused', async () => {
     const k = await addMemberWithDevice(made.app, fam.admin, robin);
     return { ...made, ...fam, kid: k };
   })();
-  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { dueAt: '07:00' }))).statusCode, 400);
+  const backwards = await admin.post('/api/v1/tasks', oneOff(kid.id, { expiresAt: '07:00' }));
+  assert.equal(backwards.statusCode, 400);
+  assert.equal(backwards.json().error, 'Shows at can’t be after Gone at.');
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { showAt: undefined }))).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { expiresAt: undefined }))).statusCode, 400);
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { title: 'X', surprise: 1 }))).statusCode, 400);
   assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { date: '2026-02-30' }))).statusCode, 400);
   assert.equal((await admin.post('/api/v1/tasks', oneOff('nobody'))).statusCode, 404);
   assert.equal((await admin.post('/api/v1/routines', {
-    title: 'X', memberIds: ['nobody'], dayTypes: ['school'], showAt: '07:00', dueAt: '07:30', expiresAt: '08:00', reward: { amount: 1 },
+    title: 'X', memberIds: ['nobody'], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:00', reward: { amount: 1 },
   })).statusCode, 404);
   assert.equal((await admin.put(`/api/v1/days/${MONDAY}`, { types: ['party'] })).statusCode, 400);
   assert.equal((await admin.get('/api/v1/days?from=2026-11-01&to=2027-03-01')).statusCode, 400);
@@ -193,7 +201,7 @@ test('the scheduler builds today and tells pages when a task opens', async () =>
   const kid = await addMemberWithDevice(app, admin, robin);
   await admin.post('/api/v1/routines', {
     title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'],
-    showAt: '07:00', dueAt: '07:45', expiresAt: '08:45', reward: { amount: 5 },
+    showAt: '07:00', expiresAt: '08:45', reward: { amount: 5 },
   });
 
   seen.length = 0;
@@ -235,4 +243,36 @@ test('a parent can tick a kid’s task, which counts as approved; a sibling can�
   assert.equal(entry.detail.for, 'Robin');
   const notice = app.db.prepare("SELECT title FROM notifications WHERE member_id = ? AND kind = 'review'").get(kid.id);
   assert.match(notice.title, /marked “.*” done/);
+});
+
+test('an older page that still sends a due time saves, and the due time is ignored', async () => {
+  const clock = fakeClock('2026-11-23T12:10:00Z'); // 07:10
+  const { app, admin, kid } = await family(clock);
+  const task = await admin.post('/api/v1/tasks', oneOff(kid.id, { dueAt: '07:15' }));
+  assert.equal(task.statusCode, 201);
+  assert.equal(task.json().task.dueAt, undefined);
+  // A bad old due time doesn't matter either: the field is dropped before it's checked.
+  assert.equal((await admin.post('/api/v1/tasks', oneOff(kid.id, { dueAt: 'soon' }))).statusCode, 201);
+
+  const made = await admin.post('/api/v1/routines', {
+    title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:15', expiresAt: '08:45', reward: { amount: 5 },
+  });
+  assert.equal(made.statusCode, 201);
+  const { routine } = made.json();
+  assert.equal(routine.dueAt, undefined);
+  assert.equal((await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '07:20', title: 'Get dressed fast' })).statusCode, 200);
+  // A patch with only the old field has nothing left to change.
+  assert.equal((await admin.patch(`/api/v1/routines/${routine.id}`, { dueAt: '07:20' })).statusCode, 400);
+  const row = app.db.prepare('SELECT due_at, expires_at FROM routines WHERE id = ?').get(routine.id);
+  assert.equal(row.due_at, row.expires_at);
+
+  clock.set('2026-11-23T13:30:00Z'); // 08:30, past the old due time
+  const mine = (await tasksOf(kid.device)).tasks.find((t) => t.routineId === routine.id);
+  assert.equal(mine.state, 'open');
+  assert.equal((await kid.device.post(`/api/v1/tasks/${mine.id}/complete`)).json().task.state, 'done');
+  assert.equal(app.db.prepare("SELECT SUM(amount) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(mine.id).n, 5);
+  // Kids still can't make routines, old field or not.
+  assert.equal((await kid.device.post('/api/v1/routines', {
+    title: 'X', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:15', expiresAt: '08:45', reward: { amount: 5 },
+  })).statusCode, 403);
 });

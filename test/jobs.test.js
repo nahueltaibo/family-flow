@@ -19,10 +19,10 @@ async function family(clock = fakeClock('2026-11-23T20:00:00Z')) {
 
 const job = (extra = {}) => ({
   title: 'Wash the car', icon: '🚗', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school', 'weekend'],
-  showAt: '14:00', dueAt: '18:00', expiresAt: '20:00', reward: { amount: 40 }, ...extra,
+  showAt: '14:00', expiresAt: '20:00', reward: { amount: 40 }, ...extra,
 });
 const chore = (memberIds, extra = {}) => ({
-  title: 'Homework', memberIds, dayTypes: ['school'], showAt: '15:00', dueAt: '17:00', expiresAt: '19:00', reward: { amount: 5 }, ...extra,
+  title: 'Homework', memberIds, dayTypes: ['school'], showAt: '15:00', expiresAt: '19:00', reward: { amount: 5 }, ...extra,
 });
 const addJob = async (admin, extra) => {
   const res = await admin.post('/api/v1/routines', job(extra));
@@ -75,7 +75,8 @@ test('one kid takes a "one" job, holds one at a time, and "each" jobs need no ta
   assert.equal(taken.statusCode, 201);
   const held = taken.json().task;
   assert.equal(held.kind, 'optional');
-  assert.equal(held.dueAt, '2026-11-23T23:00:00.000Z'); // its due time, 18:00
+  assert.equal(held.expiresAt, '2026-11-24T01:00:00.000Z'); // its Gone at, 20:00
+  assert.equal(held.dueAt, undefined);
 
   // Ivy sees it taken; Milo can't hold a second one.
   assert.equal(await statusOf(i.device, i.id, car.id), 'taken');
@@ -101,23 +102,24 @@ test('one kid takes a "one" job, holds one at a time, and "each" jobs need no ta
   assert.equal(await statusOf(m.device, m.id, car.id), 'done');
 });
 
-test('a hold ends at the due time, and the job goes back on the board at no cost', async () => {
+test('a hold lasts until Gone at, then the job is gone for today and pays nothing', async () => {
   const { admin, clock, milo: m, ivy: i } = await family();
   const car = await addJob(admin);
   await m.device.post(`/api/v1/jobs/${car.id}/take`);
-  clock.set('2026-11-23T23:01:00Z'); // 18:01, past due
 
-  assert.equal(await statusOf(i.device, i.id, car.id), 'open');
-  assert.equal((await board(m.device, m.id)).holding, null);
-  const late = (await i.device.post(`/api/v1/jobs/${car.id}/take`)).json().task;
-  assert.equal(late.dueAt, '2026-11-24T01:00:00.000Z'); // taken after due, held until it expires at 20:00
-  assert.equal((await i.device.post(`/api/v1/tasks/${late.id}/complete`)).json().task.late, false);
-  assert.equal(await stars(admin, m.id), 0);
-  assert.equal(await stars(admin, i.id), 40);
+  // Long past what used to be the due time, Milo still holds it.
+  clock.set('2026-11-24T00:59:00Z'); // 19:59
+  assert.equal(await statusOf(i.device, i.id, car.id), 'taken');
+  assert.equal((await i.device.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 409);
+  assert.ok((await board(m.device, m.id)).holding);
 
-  // Once it expires it's gone for today.
+  // At Gone at the hold ends and the job leaves the board, with no stars either way.
   clock.set('2026-11-24T01:00:00Z');
   assert.equal(await statusOf(m.device, m.id, car.id), undefined);
+  assert.equal(await statusOf(i.device, i.id, car.id), undefined);
+  assert.equal((await board(m.device, m.id)).holding, null);
+  assert.equal(await stars(admin, m.id), 0);
+  assert.equal(await stars(admin, i.id), 0);
 });
 
 test('a held job goes back on the board when its taker or a parent gives it back', async () => {

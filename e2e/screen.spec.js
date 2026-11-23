@@ -22,7 +22,7 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(devicesPanel.locator('.device', { hasText: 'Kitchen screen' })).toContainText('Family screen');
 
   const rosaOnScreen = screen.locator('.kitchen-person', { hasText: 'Rosa' });
-  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, by / });
+  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
   await expect(row).toHaveCSS('border-radius', '14px');
   expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(56);
   await row.click();

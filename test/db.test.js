@@ -118,3 +118,20 @@ test('the stars migration turns minutes and cents into stars 1 to 1 and adds sta
     [['Screen time, 15 min', 15], ['$1 to spend', 100]]);
   db.close();
 });
+
+test('the no-due-time migration moves every due time to Gone at and keeps past late ticks unpaid', () => {
+  const db = openDatabase(path.join(tempDir(), 'ff.db'));
+  db.exec(`DELETE FROM schema_migrations WHERE name = '019_no_due_time.sql';
+    INSERT INTO households (id, name, timezone, created_at) VALUES ('h1', 'Test', 'UTC', '2026-01-01');
+    INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('k1', 'h1', 'Robin', 'kid', '#7fd1ae', 'x', '2026-01-01');
+    INSERT INTO routines (id, household_id, title, day_types, show_at, due_at, expires_at, reward_kind, reward_amount, created_at)
+      VALUES ('r1', 'h1', 'Get dressed', '["school"]', '07:00', '07:45', '08:45', 'points', 5, '2026-01-01');
+    INSERT INTO tasks (id, household_id, member_id, date, title, show_at, due_at, expires_at, reward_kind, reward_amount, done_at, done_late, created_at) VALUES
+      ('open', 'h1', 'k1', '2026-01-04', 'Read', '2026-01-04T07:00:00Z', '2026-01-04T07:45:00Z', '2026-01-04T08:45:00Z', 'points', 5, NULL, NULL, '2026-01-04'),
+      ('late', 'h1', 'k1', '2026-01-03', 'Read', '2026-01-03T07:00:00Z', '2026-01-03T07:45:00Z', '2026-01-03T08:45:00Z', 'points', 5, '2026-01-03T08:00:00Z', 1, '2026-01-03');`);
+  migrate(db);
+  assert.equal(db.prepare("SELECT due_at FROM routines WHERE id = 'r1'").get().due_at, '08:45');
+  assert.deepEqual(db.prepare('SELECT id, due_at, done_late FROM tasks ORDER BY id').all().map((r) => [r.id, r.due_at, r.done_late]),
+    [['late', '2026-01-03T08:45:00Z', 1], ['open', '2026-01-04T08:45:00Z', null]]);
+  db.close();
+});

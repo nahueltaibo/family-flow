@@ -32,7 +32,7 @@ export function availablePoints(db, memberId) {
   return balance(db, memberId) - held;
 }
 
-/** A task pays only when it was done before due and, if it needs one, approved. */
+/** A task pays once done and, if it needs one, approved. Only tasks from before due times went away can be done late. */
 function earns(task) {
   if (!task.done_at || task.done_late) return false;
   return task.needs_approval ? task.review === 'approved' : true;
@@ -64,7 +64,7 @@ export function settleBonus(app, householdId, memberId, date, by) {
   // A day's bonus keeps the value it was earned at, even if the setting changes later.
   const want = tasks.length > 0 && tasks.every(earns) ? (have > 0 ? have : bonus) : 0;
   if (want === have) return false;
-  insert(app, { householdId, memberId, amount: want - have, reason: 'bonus', bonusDate: date, note: 'All done on time', by });
+  insert(app, { householdId, memberId, amount: want - have, reason: 'bonus', bonusDate: date, note: 'All done', by });
   return true;
 }
 
@@ -128,7 +128,7 @@ export function weekSummary(app, householdId, start) {
     end,
     members: members.map((m) => {
       const all = db.prepare('SELECT * FROM tasks WHERE member_id = ? AND date BETWEEN ? AND ?').all(m.id, start, end);
-      // Jobs add to what was earned, but a job not done is never late or missed.
+      // Jobs add to what was earned, but a job not done is never missed.
       const tasks = all.filter((t) => t.kind === 'required');
       const jobs = all.filter((t) => t.kind === 'optional' && earns(t)).length;
       let earned = 0;
@@ -145,10 +145,9 @@ export function weekSummary(app, householdId, start) {
       return {
         memberId: m.id,
         tasks: tasks.length,
-        onTime: tasks.filter(earns).length,
+        done: tasks.filter(earns).length,
         waiting: all.filter((t) => t.review === 'pending').length,
         jobs,
-        late: tasks.filter((t) => t.done_at && t.done_late).length,
         missed: tasks.filter((t) => !t.done_at && Date.parse(t.expires_at) <= now).length,
         allDoneDays: bonusDays,
         earned,

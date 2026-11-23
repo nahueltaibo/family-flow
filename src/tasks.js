@@ -62,7 +62,7 @@ export function materialize(app, householdId, date) {
   for (const { routine: r, memberId } of plannedRoutines(db, householdId, date)) {
     const at = (time) => new Date(zonedToUtc(date, time, timezone)).toISOString();
     created += Number(insert.run(randomUUID(), householdId, memberId, r.id, date, r.title, r.icon,
-      at(r.show_at), at(r.due_at), at(r.expires_at), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
+      at(r.show_at), at(r.expires_at), at(r.expires_at), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
   }
   return created;
 }
@@ -92,7 +92,6 @@ export function publicTask(task, now) {
     title: task.title,
     icon: task.icon,
     showAt: task.show_at,
-    dueAt: task.due_at,
     expiresAt: task.expires_at,
     reward: { amount: task.reward_amount },
     needsApproval: Boolean(task.needs_approval),
@@ -100,7 +99,6 @@ export function publicTask(task, now) {
     claim: task.claim ?? null,
     state: taskState(task, now),
     doneAt: task.done_at,
-    late: task.done_at ? Boolean(task.done_late) : null,
     review: task.review,
   };
 }

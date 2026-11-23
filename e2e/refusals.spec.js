@@ -16,12 +16,12 @@ test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   await expect(kid.getByRole('heading', { name: 'Tasks', exact: true })).toHaveCount(0);
 
   // And the API refuses what the page doesn't show.
-  const task = { memberId: otis.id, date: await today(admin), title: 'Free stars', showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: 99 } };
+  const task = { memberId: otis.id, date: await today(admin), title: 'Free stars', showAt: '00:00', expiresAt: '23:59', reward: { amount: 99 } };
   expect((await kid.request.post('/api/v1/tasks', { data: task })).status()).toBe(403);
   expect((await kid.request.post('/api/v1/rewards/ledger', { data: { memberId: otis.id, amount: 99 } })).status()).toBe(403);
   expect((await kid.request.get('/api/v1/devices')).status()).toBe(403);
   expect((await kid.request.post('/api/v1/rewards/penalties', { data: { memberId: otis.id, title: 'Nothing', cost: 1 } })).status()).toBe(403);
-  expect((await kid.request.post('/api/v1/routines', { data: { title: 'Free job', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'], showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: 99 } } })).status()).toBe(403);
+  expect((await kid.request.post('/api/v1/routines', { data: { title: 'Free job', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'], showAt: '00:00', expiresAt: '23:59', reward: { amount: 99 } } })).status()).toBe(403);
 });
 
 test('empty forms don’t submit', async ({ page }) => {

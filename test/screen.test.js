@@ -15,7 +15,7 @@ async function family() {
 }
 
 const task = (memberId) => ({
-  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '08:00', dueAt: '10:00', expiresAt: '11:00', reward: { amount: 5 },
+  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '08:00', expiresAt: '11:00', reward: { amount: 5 },
 });
 
 test('a shared screen needs an admin, then shows the family with no PIN', async () => {

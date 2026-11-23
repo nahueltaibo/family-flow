@@ -42,7 +42,7 @@ export async function today(request) {
 export async function addTask(request, member, title, { needsApproval = false, stars = 5 } = {}) {
   const { task } = await call(request, 'POST', '/tasks', {
     memberId: member.id, date: await today(request), title, icon: '⭐',
-    showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: stars }, needsApproval,
+    showAt: '00:00', expiresAt: '23:59', reward: { amount: stars }, needsApproval,
   });
   return task;
 }
@@ -59,7 +59,7 @@ export async function pickOnly(form, name) {
 export async function addJob(request, members, title, { claim = 'one', stars = 20, requiredFirst = true, needsApproval = false } = {}) {
   const { routine } = await call(request, 'POST', '/routines', {
     title, icon: '🧰', kind: 'optional', claim, memberIds: members.map((m) => m.id), date: await today(request),
-    showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: stars }, requiredFirst, needsApproval,
+    showAt: '00:00', expiresAt: '23:59', reward: { amount: stars }, requiredFirst, needsApproval,
   });
   return routine;
 }

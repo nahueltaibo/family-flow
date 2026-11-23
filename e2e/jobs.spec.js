@@ -23,7 +23,6 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await expect(form.getByRole('checkbox', { name: /Required tasks first/ })).toBeChecked();
   await form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Once' }).click();
   await form.getByLabel('Shows at').fill('00:00');
-  await form.getByLabel('Due', { exact: true }).fill('23:58');
   await form.getByLabel('Gone at').fill('23:59');
   await form.getByRole('button', { name: 'Save task' }).click();
   await expect(form).toBeHidden();
@@ -48,7 +47,8 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
 
   const yours = board(kid).locator('.job-held');
   await expect(yours).toContainText('Wash the car');
-  await expect(yours).toContainText('or it goes back on the board');
+  // The hold lasts until the job's Gone at.
+  await expect(yours).toContainText('Finish by 11:59 PM, or it goes back on the board');
   await yours.getByRole('button', { name: 'Done: Wash the car' }).click();
   await expect(board(kid).locator('.job-line', { hasText: 'Wash the car' })).toContainText('★ 40');
   // 5 for the room, 10 all-done bonus, 40 for the car.
@@ -99,7 +99,7 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
   await expect(pad).toBeHidden();
 
   // The taken job is one of Bea's rows now, ticked the same way.
-  const row = card.getByRole('button', { name: /^Water the plants, by / });
+  const row = card.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
   await row.click();
   await expect(card.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
 });

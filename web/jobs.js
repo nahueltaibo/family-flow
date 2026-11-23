@@ -75,7 +75,7 @@ export async function jobBoardPage(ctx, loaded) {
 
   const held = (job) => h('div', { class: 'job-held' },
     h('div', { class: 'row' }, h('b', { class: 'grow job-title' }, `${job.icon || '🧰'} ${job.title}`), h('span', { class: 'reward' }, starsText(job.reward.amount))),
-    h('span', { class: 'muted small' }, `Taken at ${clock(job.task.showAt, tz)}. Finish by ${clock(job.task.dueAt, tz)}, or it goes back on the board.`),
+    h('span', { class: 'muted small' }, `Taken at ${clock(job.task.showAt, tz)}. Finish by ${clock(job.task.expiresAt, tz)}, or it goes back on the board.`),
     h('div', { class: 'row' },
       h('button', {
         class: 'btn btn-primary btn-wide grow', type: 'button', 'aria-label': `Done: ${job.title}`,

@@ -8,7 +8,7 @@ function entryText(e) {
   const sign = e.amount >= 0 ? '+' : '−';
   const what = {
     task: e.amount >= 0 ? e.note : `${e.note} (taken back)`,
-    bonus: e.amount >= 0 ? 'All done on time' : 'All-done bonus taken back',
+    bonus: e.amount >= 0 ? 'All done' : 'All-done bonus taken back',
     redeem: `Spent on ${e.note}`,
     payout: e.note ? `Used: ${e.note}` : 'Used',
     correction: e.note ? `Correction: ${e.note}` : 'Correction',
@@ -125,7 +125,7 @@ export async function rewardsPanel(ctx) {
         h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`catalog:${item.id}`) }, 'Edit')))),
       ctx.form === 'catalog:new' ? catalogForm(ctx, null) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('catalog:new') }, 'Add something')),
     ctx.form === 'bonus' ? bonusForm(ctx, overview.bonusPoints) : h('div', { class: 'item' },
-      h('span', { class: 'grow small' }, `All-done bonus: ★ ${overview.bonusPoints} when every task of a day is done on time`),
+      h('span', { class: 'grow small' }, `All-done bonus: ★ ${overview.bonusPoints} when every task of a day is done`),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('bonus') }, 'Change')));
 }
 
@@ -344,7 +344,7 @@ export async function weekPanel(ctx, today) {
         h('div', { class: 'grow' },
           h('b', {}, m.name),
           h('span', { class: 'small block' }, [
-            `${s.onTime} on time`, s.waiting && `${s.waiting} waiting for you`, `${s.late} late`, `${s.missed} missed of ${s.tasks}`,
+            `${s.done} done`, s.waiting && `${s.waiting} waiting for you`, `${s.missed} missed of ${s.tasks}`,
             `${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`,
           ].filter(Boolean).join(' · ')),
           h('span', { class: 'muted small block' }, [`Earned ${starsText(s.earned)}`, s.jobs && `${s.jobs} ${s.jobs === 1 ? 'job' : 'jobs'}`, `spent ${starsText(s.spent)}`,

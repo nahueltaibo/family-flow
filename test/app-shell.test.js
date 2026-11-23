@@ -37,18 +37,16 @@ test('the worker caches only files that exist, and never the API', async () => {
   assert.match(source, /pathname\.startsWith\('\/api\/'\)\) return;/);
 });
 
-test('the Today summary counts done, waiting, late and missed', () => {
-  const past = new Date(Date.now() - 60_000).toISOString();
-  const future = new Date(Date.now() + 3_600_000).toISOString();
-  const task = (state, extra = {}) => ({ state, dueAt: future, review: null, ...extra });
+test('the Today summary counts done, waiting and missed', () => {
+  const task = (state, extra = {}) => ({ state, review: null, ...extra });
   const s = summarize([
     task('done'),
     task('done', { review: 'pending' }),
-    task('open', { dueAt: past }),
     task('open'),
     task('missed'),
     task('upcoming'),
+    task('open', { kind: 'optional' }),
   ]);
-  assert.deepEqual(s, { total: 6, done: 2, waiting: 1, missed: 1, late: 1 });
-  assert.deepEqual(summarize([]), { total: 0, done: 0, waiting: 0, missed: 0, late: 0 });
+  assert.deepEqual(s, { total: 5, done: 2, waiting: 1, missed: 1 });
+  assert.deepEqual(summarize([]), { total: 0, done: 0, waiting: 0, missed: 0 });
 });

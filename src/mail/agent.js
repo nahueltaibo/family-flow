@@ -28,7 +28,7 @@ Lists (id, name, kind):
 {thread}
 Use the people's ids in memberIds and memberId. "I", "me" and "my" mean the sender.
 Events: keep titles short, like a calendar entry; put details worth keeping in notes. Leave out times for all-day events. Only events with a date; skip anything already past.
-Tasks are things one person must do by a time on a day; show at is when it appears, due at is when it's on time until, expires at is when it's gone. Rewards are stars. A task that repeats is a routine. An optional routine (kind optional) is a job kids may pick for extra stars, not something they must do.
+Tasks are things one person must do on a day; show at is when it appears, expires at is when it's gone, and it's missed if not done by then. Rewards are stars. A task that repeats is a routine. An optional routine (kind optional) is a job kids may pick for extra stars, not something they must do.
 List items: one add_list_item per item, with text like "2 avocados".
 Use set_day_type for days off: a PA or PD day is ["holiday"] for each kid it affects, a sick day is [] for one person. For a run of days, like a school break, give until (the last day) instead of one action per day; weekends in it stay as they are.
 If nothing in the email belongs in the app, return no actions and say why in note.
@@ -69,7 +69,7 @@ function describe(name, args, body, ctx) {
       const when = e.allDay ? `${e.startDate}${e.endDate !== e.startDate ? ` to ${e.endDate}` : ''}` : `${e.startDate} ${e.startTime}–${e.endTime}`;
       return `Event: ${e.title}, ${when} (${people(e.memberIds)})${e.repeat ? ', repeats' : ''}`;
     }
-    case 'add_task': return `Task: ${body.task.title} for ${who(body.task.memberId)}, ${args.date}, due ${args.dueAt}`;
+    case 'add_task': return `Task: ${body.task.title} for ${who(body.task.memberId)}, ${args.date}, until ${args.expiresAt}`;
     case 'add_routine': return `${body.routine.kind === 'optional' ? 'Job' : 'Routine'}: ${body.routine.title} for ${body.routine.anyKid ? 'any kid' : people(body.routine.memberIds)}`;
     case 'add_list_item': return `${body.merged ? 'Updated on' : 'Added to'} ${ctx.lists.find((l) => l.id === args.id)?.name ?? 'a list'}: ${[body.item.quantity, body.item.name].filter(Boolean).join(' ')}`;
     case 'set_day_type': return `Day: ${args.until ? `${args.date} to ${args.until}` : args.date} set to ${args.types.length ? args.types.join(', ') : 'nothing'} for ${args.memberId ? who(args.memberId) : 'everyone'}`;

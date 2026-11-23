@@ -254,7 +254,7 @@ export async function familyView(ctx, openPin) {
   const taskRow = (t, m) => {
     const label = h('span', { class: 'grow' }, `${t.icon ?? ''} ${t.title}`.trim());
     const meta = t.state === 'done' ? (t.review === 'pending' ? 'waiting for OK' : 'done')
-      : t.state === 'upcoming' ? `from ${time(t.showAt)}` : t.state === 'missed' ? 'missed' : `by ${time(t.dueAt)}`;
+      : t.state === 'upcoming' ? `from ${time(t.showAt)}` : t.state === 'missed' ? 'missed' : `until ${time(t.expiresAt)}`;
     return pressable(
       () => {
         if (t.state === 'open') actAs(view, t, m, 'complete', `${m.name}, your PIN to tick it`);
