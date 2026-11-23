@@ -67,16 +67,23 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 48, colorsOf, 
   const y = (minutes) => ((minutes - startHour * 60) / 60) * hourPx;
   const now = localTime(new Date().toISOString(), tz);
 
-  const block = (o, style, cls = 'wg-event') => {
+  // Under about 40 px there's room for one line: the start time, then the title.
+  const block = (o, style, { cls = 'wg-event', short = false, start = null } = {}) => {
     const clickable = Boolean(onEvent) && o.source === 'family';
-    const props = { class: cls, style: `${style};background:${colorsOf(o)[0]}`, title: labelOf(o) };
+    const props = { class: `${cls}${short ? ' short' : ''}`, style: `${style};background:${colorsOf(o)[0]}`, title: labelOf(o) };
     if (clickable) Object.assign(props, { type: 'button', 'aria-label': `Edit ${labelOf(o)}`, onclick: (e) => { e.stopPropagation(); onEvent(o); } });
-    return h(clickable ? 'button' : 'div', props, h('span', { class: 'wg-title' }, o.title), cls === 'wg-event' && h('span', { class: 'wg-time' }, timeOf(o)));
+    const body = cls !== 'wg-event' ? [h('span', { class: 'wg-title' }, o.title)]
+      : short ? [h('span', { class: 'wg-time' }, start), h('span', { class: 'wg-title' }, o.title)]
+        : [h('span', { class: 'wg-title' }, o.title), h('span', { class: 'wg-time' }, timeOf(o))];
+    return h(clickable ? 'button' : 'div', props, body);
   };
 
   const column = (day) => {
     const col = h('div', { class: `wg-col${day.date === today ? ' today' : ''}`, style: `height:${height}px` },
-      day.timed.map((p) => block(p.o, `top:${y(p.from)}px;height:${Math.max(22, y(p.to) - y(p.from) - 2)}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`)),
+      day.timed.map((p) => {
+        const tall = Math.max(24, y(p.to) - y(p.from) - 2);
+        return block(p.o, `top:${y(p.from)}px;height:${tall}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`, { short: tall < 40, start: hhmm(p.from) });
+      }),
       day.date === now.date && now.minutes >= startHour * 60 && now.minutes <= endHour * 60 && h('span', { class: 'wg-now', style: `top:${y(now.minutes)}px`, 'aria-hidden': 'true' }));
     if (onSlot) {
       col.classList.add('drag');
@@ -126,7 +133,7 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 48, colorsOf, 
       ? h('button', { class: `wg-head wg-day${d.date === today ? ' today' : ''}`, type: 'button', 'aria-label': `Add an event on ${dayName(d.date, true)}`, onclick: () => onSlot({ date: d.date, startTime: '09:00', endTime: '10:00' }) }, dayName(d.date))
       : h('div', { class: `wg-head wg-day${d.date === today ? ' today' : ''}` }, dayName(d.date)))),
     h('div', { class: 'wg-hours wg-allday-label small muted' }, 'All day'),
-    days.map((d) => h('div', { class: 'wg-allday' }, d.allDay.map((o) => block(o, '', 'wg-chip')))),
+    days.map((d) => h('div', { class: 'wg-allday' }, d.allDay.map((o) => block(o, '', { cls: 'wg-chip' })))),
     h('div', { class: 'wg-hours', style: `height:${height}px` },
       Array.from({ length: endHour - startHour }, (_, i) => h('span', { style: `height:${hourPx}px` }, `${startHour + i}:00`))),
     days.map(column));

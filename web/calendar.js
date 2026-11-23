@@ -13,7 +13,7 @@ const dayLabel = (date, opts = { weekday: 'short', month: 'short', day: 'numeric
 // What the calendar shows survives redraws, like a live update or the 15 s tick.
 const view = { mode: 'week', anchor: null, selected: null };
 
-// What a new event starts with, from a dragged time slot or the quick-add box.
+// What a new event starts with, from a dragged time slot or a day's name.
 let draft = null;
 export function startEvent(values) { draft = values; }
 const wide = (ctx) => ctx.layout === 'laptop' || ctx.layout === 'wide';

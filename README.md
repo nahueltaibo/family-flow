@@ -73,14 +73,15 @@ flowchart TD
 | `DELETE /api/v1/session` | signed in | Sign out |
 | `POST /api/v1/devices/request` | open | Ask for access for one person, or claim the first admin device |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
-| `POST /api/v1/devices/:id/members/:memberId` | admin | Approve or reject |
+| `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
+| `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
 | `GET /api/v1/members` | signed in | The family |
 | `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
 | `GET /api/v1/audit` | admin, parent | Activity log |
 | `GET /api/v1/tasks?date=` | signed in | A day's tasks with their state, and each person's day types |
 | `POST /api/v1/tasks`, `DELETE /api/v1/tasks/:id` | parent | Add or delete a one-off task |
-| `POST /api/v1/tasks/:id/complete` | the task's owner | Tick it |
+| `POST /api/v1/tasks/:id/complete` | the task's owner, or a parent | Tick it; a parent's tick also approves it |
 | `POST /api/v1/tasks/:id/undo` | owner for 10 s, parent any time | Take a tick back |
 | `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Routines |

@@ -31,7 +31,7 @@ test('household times convert across daylight saving', () => {
   assert.equal(dateIn('America/Toronto', Date.parse('2026-11-23T03:00:00Z')), '2026-11-22');
 });
 
-test('a one-off task opens, is ticked on time, and only by its owner', async () => {
+test('a one-off task opens and is ticked on time', async () => {
   const clock = fakeClock();
   const { admin, kid } = await family(clock);
   const res = await admin.post('/api/v1/tasks', oneOff(kid.id));
@@ -43,7 +43,6 @@ test('a one-off task opens, is ticked on time, and only by its owner', async () 
 
   clock.set('2026-11-23T12:45:00Z'); // 07:45
   assert.equal((await tasksOf(kid.device)).tasks[0].state, 'open');
-  assert.equal((await admin.post(`/api/v1/tasks/${id}/complete`)).statusCode, 403);
   const done = (await kid.device.post(`/api/v1/tasks/${id}/complete`)).json().task;
   assert.equal(done.state, 'done');
   assert.equal(done.late, false);
@@ -218,4 +217,22 @@ test('once a parent approves, the kid can no longer undo', async () => {
   await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' });
   assert.equal((await kid.device.post(`/api/v1/tasks/${id}/undo`)).statusCode, 403);
   assert.equal((await admin.post(`/api/v1/tasks/${id}/undo`)).statusCode, 200);
+});
+
+test('a parent can tick a kid’s task, which counts as approved; a sibling can’t', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z'); // 07:45
+  const { app, admin } = await family(clock);
+  const kid = (await admin.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin');
+  const sibling = await addMemberWithDevice(app, admin, jo);
+  const { id } = (await admin.post('/api/v1/tasks', oneOff(kid.id, { needsApproval: true }))).json().task;
+
+  assert.equal((await sibling.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 403);
+  const done = (await admin.post(`/api/v1/tasks/${id}/complete`)).json().task;
+  assert.equal(done.state, 'done');
+  assert.equal(done.review, 'approved');
+  assert.equal((await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().balances.points, 5 + 10); // reward plus the all-done bonus
+  const entry = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'task.completed');
+  assert.equal(entry.detail.for, 'Robin');
+  const notice = app.db.prepare("SELECT title FROM notifications WHERE member_id = ? AND kind = 'review'").get(kid.id);
+  assert.match(notice.title, /marked “.*” done/);
 });

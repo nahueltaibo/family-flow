@@ -135,7 +135,11 @@ test('an admin renames a device and turns one person off it, keeping the rest', 
   assert.equal((await admin.post(`/api/v1/devices/${id}/members/${leo.id}`, { decision: 'approve' })).statusCode, 200);
   assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 200);
 
-  assert.deepEqual((await admin.patch(`/api/v1/devices/${id}`, { name: '  Kids tablet ' })).json(), { id, name: 'Kids tablet' });
+  assert.deepEqual((await admin.patch(`/api/v1/devices/${id}`, { name: '  Kids tablet ' })).json(), { id, name: 'Kids tablet', theme: 'system' });
+  assert.equal((await admin.patch(`/api/v1/devices/${id}`, { theme: 'dark' })).json().theme, 'dark');
+  assert.equal((await admin.patch(`/api/v1/devices/${id}`, { theme: 'pink' })).statusCode, 400);
+  assert.equal((await admin.patch(`/api/v1/devices/${id}`, {})).statusCode, 400);
+  assert.equal((await tablet.get('/api/v1/session')).json().device.theme, 'dark');
   assert.equal((await admin.patch(`/api/v1/devices/${id}`, { name: '   ' })).statusCode, 400);
   assert.equal((await admin.patch('/api/v1/devices/nope', { name: 'X' })).statusCode, 404);
   assert.equal((await tablet.patch(`/api/v1/devices/${id}`, { name: 'Mine' })).statusCode, 403);
