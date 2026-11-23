@@ -5,7 +5,7 @@ import { claudePanel } from './claude.js';
 import { listsPanel } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
-import { bell, notificationsPanel } from './notifications.js';
+import { bell, notificationsPage } from './notifications.js';
 import { myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, loadTasks, myTasksPanel, routinesPanel, startTask, todayPanel } from './tasks.js';
 
@@ -315,6 +315,15 @@ let section = (() => {
   }
 })();
 let drawerOpened = false;
+// Without a side menu, the Notifications tab replaces the home page until Back.
+let page = 'home';
+
+function openNotifications() {
+  if (document.body.classList.contains('shell')) return goSection('notifications');
+  page = 'notifications';
+  screen = { name: 'picker' };
+  render().catch(() => {});
+}
 
 function goSection(key) {
   section = key;
@@ -348,7 +357,7 @@ async function homeView() {
   const shell = me.role !== 'kid' && (layout === 'laptop' || layout === 'wide');
   document.body.classList.toggle('shell', shell);
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
-  const notices = await bell({ rerender });
+  const notices = await bell({ openNotifications });
   const signOut = h('button', {
     class: 'btn',
     type: 'button',
@@ -368,8 +377,12 @@ async function homeView() {
     rerender,
     refresh,
     goSection,
+    openNotifications,
   };
-  const noticeList = await notificationsPanel(ctx, notices.data);
+  if (!shell && page === 'notifications') {
+    const back = h('button', { class: 'btn', type: 'button', onclick: () => { page = 'home'; render().catch(() => {}); } }, 'Back');
+    return [h('div', { class: 'row' }, back), ...await notificationsPage(ctx, notices.data)];
+  }
   const header = h('section', { class: 'panel row home-header' },
     avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' }, h('h2', {}, `Hi, ${me.name}`), h('span', { class: 'muted small' }, `${ROLE_LABEL[me.role]} · ${state.household.name}`)),
@@ -381,10 +394,10 @@ async function homeView() {
     // A landscape tablet or bigger: tasks lead, the rest sits beside them.
     if (layout === 'laptop' || layout === 'wide') {
       return [header, h('div', { class: 'kid-layout' },
-        h('div', { class: 'column' }, [noticeList, mine, calendar].filter(Boolean)),
+        h('div', { class: 'column' }, [mine, calendar].filter(Boolean)),
         h('div', { class: 'column' }, [weather, rewards, lists, email].filter(Boolean)))];
     }
-    return [header, noticeList, weather, mine, rewards, lists, calendar, email].filter(Boolean);
+    return [header, weather, mine, rewards, lists, calendar, email].filter(Boolean);
   }
 
   if (!shell) {
@@ -411,11 +424,11 @@ async function homeView() {
     if (me.role === 'admin') panels.push(familyPanel(), devicesPanel(devices));
     panels.push(claude, email);
     panels.push(activityPanel(audit));
-    return [header, noticeList, columns(panels, layout)].filter(Boolean);
+    return [header, columns(panels, layout)];
   }
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
-  const panels = await sectionPanels(section, ctx, layout);
+  const panels = section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout);
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const top = h('header', { class: 'topbar' },
     h('div', { class: 'grow' },
@@ -428,8 +441,8 @@ async function homeView() {
     notices.button, signOut);
   const pane = layout === 'wide' && section === 'today' ? await weekPane(ctx) : null;
   return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}${screen.form ? ' drawer-open' : ''}` },
-    sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting } }),
-    h('main', { class: 'shell-main' }, top, noticeList,
+    sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting, notifications: notices.data.unread } }),
+    h('main', { class: 'shell-main' }, top,
       columns(panels, layout, { full: section === 'calendar' || section === 'activity' })),
     pane)];
 }

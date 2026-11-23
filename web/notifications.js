@@ -1,6 +1,5 @@
 import { api, h, timeAgo } from './dom.js';
 
-let open = false;
 const pushSupported = () => window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 function keyBytes(base64url) {
@@ -28,29 +27,33 @@ async function turnOffPush(sub) {
   await sub.unsubscribe();
 }
 
-/** The bell in the header: a count of unread notices that opens the list. */
+/** The bell: how many notices are new. Pressing it opens the Notifications tab. */
 export async function bell(ctx) {
   const data = await api('/notifications');
-  // A notice that lands while the list is open is seen at once.
-  if (open && data.unread) {
-    await api('/notifications/read', { method: 'POST' }).catch(() => {});
-    data.unread = 0;
-  }
   const button = h('button', {
-    class: 'btn bell', type: 'button', 'aria-expanded': String(open), 'aria-label': data.unread ? `Notifications, ${data.unread} new` : 'Notifications',
-    onclick: () => {
-      open = !open;
-      ctx.rerender();
-    },
+    class: 'btn bell', type: 'button', 'aria-label': data.unread ? `Notifications, ${data.unread} new` : 'Notifications',
+    onclick: () => ctx.openNotifications(),
   }, '🔔', data.unread ? h('span', { class: 'bell-count' }, String(data.unread)) : null);
   return { button, data };
 }
 
-/** The open list, with phone notifications and the evening summary settings. */
-export async function notificationsPanel(ctx, data) {
-  if (!open) return null;
+// The archive is fetched only while it's open, and stays open across redraws.
+let archiveOpen = false;
+
+const noticeRow = (n, extra) => h('div', { class: `item notice${n.read ? '' : ' unread'}` },
+  h('div', { class: 'grow' },
+    h('div', {}, n.title),
+    n.body ? h('div', { class: 'muted small notice-body' }, n.body) : null),
+  h('span', { class: 'muted small nowrap' }, timeAgo(n.at)),
+  extra);
+
+/**
+ * The Notifications tab: what's new, the archive, and the settings for phone
+ * notices and the evening summary. Opening it marks everything read.
+ */
+export async function notificationsPage(ctx, data) {
+  if (data.unread) await api('/notifications/read', { method: 'POST' }).catch(() => {});
   const me = ctx.state.member;
-  const parent = me.role !== 'kid';
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const run = (fn) => async (e) => {
     e?.preventDefault();
@@ -64,13 +67,19 @@ export async function notificationsPanel(ctx, data) {
     }
   };
 
-  const list = data.notifications.length
-    ? data.notifications.map((n) => h('div', { class: `item notice${n.read ? '' : ' unread'}` },
-      h('div', { class: 'grow' },
-        h('div', {}, n.title),
-        n.body ? h('div', { class: 'muted small notice-body' }, n.body) : null),
-      h('span', { class: 'muted small' }, timeAgo(n.at))))
-    : h('p', { class: 'muted' }, 'Nothing yet.');
+  const archive = (n) => h('button', { class: 'btn btn-ghost', type: 'button', 'aria-label': `Archive: ${n.title}`, onclick: run(() => api(`/notifications/${n.id}/archive`, { method: 'POST' })) }, 'Archive');
+  const archived = archiveOpen ? (await api('/notifications?archived=true')).notifications : [];
+  const latest = h('section', { class: 'panel', 'aria-label': 'New notifications' },
+    h('h2', {}, 'Notifications'),
+    data.notifications.length ? data.notifications.map((n) => noticeRow(n, archive(n))) : h('p', { class: 'muted' }, 'Nothing new.'),
+    h('p', { class: 'muted small' }, 'Notices move to the archive after a day, and the archive keeps them for 30 days.'),
+    data.archivedCount > 0 && h('details', {
+      class: 'history', open: archiveOpen,
+      ontoggle: (e) => { if (e.currentTarget.open !== archiveOpen) { archiveOpen = e.currentTarget.open; ctx.rerender(); } },
+    },
+    h('summary', {}, `Archived (${data.archivedCount})`),
+    archived.map((n) => noticeRow(n))),
+    error);
 
   const settings = [];
   if (pushSupported()) {
@@ -81,7 +90,7 @@ export async function notificationsPanel(ctx, data) {
   } else {
     settings.push(h('p', { class: 'muted small' }, 'This browser can’t get notifications here. They need the app opened over https.'));
   }
-  if (parent) {
+  if (me.role !== 'kid') {
     const box = h('input', { type: 'checkbox', checked: data.summaryEmail, onchange: run(() => api('/notifications/preferences', { method: 'PUT', body: { summaryEmail: box.checked } })) });
     settings.push(h('label', { class: 'row small' }, box, 'Email me the evening summary (to a confirmed address)'));
   }
@@ -91,7 +100,5 @@ export async function notificationsPanel(ctx, data) {
       h('label', { class: 'grow small' }, 'Evening summary at ', time),
       h('button', { class: 'btn', type: 'submit' }, 'Save')));
   }
-
-  return h('section', { class: 'panel', 'aria-label': 'Notifications' },
-    h('h2', {}, 'Notifications'), list, h('div', { class: 'notice-settings' }, settings), error);
+  return [latest, h('section', { class: 'panel', 'aria-label': 'Notification settings' }, h('h2', {}, 'Settings'), h('div', { class: 'notice-settings' }, settings))];
 }

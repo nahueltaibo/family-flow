@@ -122,3 +122,37 @@ test('the evening summary goes once to each parent, by bell and confirmed email'
   await admin.put('/api/v1/notifications/preferences', { summaryEmail: false });
   assert.equal((await bell(admin)).summaryEmail, false);
 });
+
+test('notices move to the archive after a day and are gone a month later', async () => {
+  const { app, clock, admin, kid, parent } = await family();
+  await admin.post('/api/v1/notifications/read');
+  const item = (await admin.post('/api/v1/rewards/catalog', { title: 'Cake', cost: 5 })).json().item;
+  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id)}/complete`);
+  await kid.device.post('/api/v1/rewards/requests', { catalogId: item.id });
+  const fresh = await bell(admin);
+  assert.equal(fresh.unread, 1);
+  assert.equal(fresh.archivedCount, 0);
+
+  // Archiving by hand marks it read too; someone else's notice can't be archived.
+  const other = (await bell(parent.device)).notifications[0].id;
+  assert.equal((await admin.post(`/api/v1/notifications/${other}/archive`)).statusCode, 404);
+  const mine = fresh.notifications[0].id;
+  assert.equal((await admin.post(`/api/v1/notifications/${mine}/archive`)).statusCode, 200);
+  assert.equal((await admin.post(`/api/v1/notifications/${mine}/archive`)).statusCode, 404);
+  const after = await bell(admin);
+  assert.deepEqual([after.unread, after.archivedCount], [0, 1]);
+  assert.ok(!after.notifications.some((n) => n.id === mine));
+  assert.equal((await admin.get('/api/v1/notifications?archived=true')).json().notifications[0].id, mine);
+
+  // A day later the parent's untouched notice is archived on its own, unread count and all.
+  clock.add(24 * 60 + 1);
+  const later = await bell(parent.device);
+  assert.equal(later.unread, 0);
+  assert.ok(later.archivedCount >= 1);
+  assert.ok((await parent.device.get('/api/v1/notifications?archived=true')).json().notifications.some((n) => n.id === other));
+
+  // The scheduler does the same, and 30 days in the archive deletes them.
+  clock.add(30 * 24 * 60);
+  tick(app, clock.now() - 30_000);
+  assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM notifications').get().n, 0);
+});

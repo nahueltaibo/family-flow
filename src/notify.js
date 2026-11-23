@@ -4,6 +4,23 @@ import path from 'node:path';
 import * as webpush from 'web-push';
 
 const MAX_KEPT = 200;
+export const ARCHIVE_AFTER_MS = 24 * 3600_000;
+export const DELETE_AFTER_MS = 30 * 24 * 3600_000;
+
+/**
+ * Moves notices older than a day to the archive and deletes archived ones a
+ * month after that. Safe to run any number of times.
+ */
+export function sweepNotifications(app) {
+  const now = app.now();
+  const archiveBefore = new Date(now - ARCHIVE_AFTER_MS).toISOString();
+  const deleteBefore = new Date(now - ARCHIVE_AFTER_MS - DELETE_AFTER_MS).toISOString();
+  const touched = app.db.prepare('SELECT DISTINCT household_id FROM notifications WHERE archived_at IS NULL AND created_at <= ?').all(archiveBefore);
+  app.db.prepare('UPDATE notifications SET archived_at = ? WHERE archived_at IS NULL AND created_at <= ?').run(app.nowIso(), archiveBefore);
+  app.db.prepare('DELETE FROM notifications WHERE created_at <= ?').run(deleteBefore);
+  for (const { household_id: householdId } of touched) app.events.publish('notifications.changed', { householdId });
+  return touched.length;
+}
 
 /**
  * The server's VAPID keys for Web Push, from FF_VAPID_PUBLIC_KEY and
