@@ -114,13 +114,13 @@ export async function jobBoardPage(ctx) {
 /** The way in from a kid's Today: what's open, or the job they hold. */
 export async function jobsEntry(ctx) {
   const me = ctx.state.member;
-  const board = await loadBoard(me.id).catch(() => null);
-  if (!board || !board.jobs.length) return null;
+  // Always shown, so a kid knows where jobs appear even on a day with none.
+  const board = await loadBoard(me.id).catch(() => ({ jobs: [] }));
   const mine = board.jobs.find((j) => j.status === 'mine');
   const open = board.jobs.filter((j) => j.status === 'open').length;
   const line = mine ? `You’re on “${mine.title}” for ${starsText(mine.reward.amount)}`
     : board.jobs.some((j) => j.status === 'locked') ? 'Finish your tasks to open it'
-      : open ? `${open} ${open === 1 ? 'job' : 'jobs'} for extra stars` : 'Nothing to take right now';
+      : open ? `${open} ${open === 1 ? 'job' : 'jobs'} for extra stars` : board.jobs.length ? 'Nothing to take right now' : 'No jobs today';
   return h('section', { class: 'panel job-entry' },
     h('button', { class: 'list-link', type: 'button', onclick: () => ctx.goSection('jobs') },
       h('span', { class: 'job-icon', 'aria-hidden': 'true' }, '🧰'),

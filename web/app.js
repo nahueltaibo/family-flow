@@ -177,7 +177,8 @@ async function focusView() {
     refresh,
   };
   focus = focusBar(ctx, state.screen.idleSeconds, close);
-  return [focus.node, myTasksPanel(ctx), await myRewardsPanel(ctx)];
+  // No sections here, so the board sits on the page itself.
+  return [focus.node, myTasksPanel(ctx), ...await jobBoardPage(ctx), await myRewardsPanel(ctx)];
 }
 
 function sharedOffer() {

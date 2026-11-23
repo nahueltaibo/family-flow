@@ -107,3 +107,28 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
   await row.click();
   await expect(card.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
 });
+
+test('a kid with no jobs today still sees where the job board is', async ({ admin, devices }) => {
+  const cora = await ensureMember(admin, { name: 'Cora', pin: '6284' });
+  const kid = await devices.as(cora);
+  const entry = kid.locator('.job-entry');
+  await expect(entry).toContainText('No jobs today');
+  await entry.getByRole('button', { name: /Job board/ }).click();
+  await expect(board(kid)).toContainText('No jobs today.');
+});
+
+test('a kid’s own view on the family screen shows their job board', async ({ page, admin, devices }) => {
+  const otto = await ensureMember(admin, { name: 'Otto', pin: '4917' });
+  await addJob(admin, [otto], 'Feed the cat', { stars: 15 });
+
+  const screen = await devices.blank();
+  await call(screen.request, 'POST', '/devices/request-shared', { deviceName: 'Porch screen' });
+  const { device } = await call(screen.request, 'GET', '/session');
+  await call(page.request, 'POST', `/devices/${device.id}/shared`, { decision: 'approve' });
+  await screen.goto('/');
+
+  await screen.getByRole('button', { name: 'Otto: open your own page with your PIN' }).click();
+  await enterPin(screen, '4917');
+  await board(screen).getByRole('button', { name: 'I’ll do it: Feed the cat' }).click();
+  await expect(board(screen).locator('.job-held')).toContainText('Feed the cat');
+});
