@@ -172,7 +172,7 @@ function manageSection(ctx, lists, current) {
       },
     }, `Delete “${current.name}”`),
     h('form', {
-      class: 'subform',
+      class: 'subform keep-inline',
       onsubmit: async (e) => {
         e.preventDefault();
         try {

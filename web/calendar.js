@@ -1,4 +1,5 @@
 import { api, h, timeAgo } from './dom.js';
+import { weekGrid } from './weekgrid.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -11,6 +12,11 @@ const dayLabel = (date, opts = { weekday: 'short', month: 'short', day: 'numeric
 
 // What the calendar shows survives redraws, like a live update or the 15 s tick.
 const view = { mode: 'week', anchor: null, selected: null };
+
+// What a new event starts with, from a dragged time slot or the quick-add box.
+let draft = null;
+export function startEvent(values) { draft = values; }
+const wide = (ctx) => ctx.layout === 'laptop' || ctx.layout === 'wide';
 
 let fieldCount = 0;
 function field(label, input) {
@@ -176,7 +182,9 @@ export async function calendarPanel(ctx) {
   };
 
   let body;
-  if (view.mode === 'week') {
+  if (view.mode === 'week' && wide(ctx)) {
+    body = gridFor(ctx, from, today, occurrences, { onSlot: parent && ((slot) => { startEvent(slot); ctx.openForm('event:new'); }) });
+  } else if (view.mode === 'week') {
     body = h('div', { class: 'week' }, Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((date) => {
       const items = onDay(occurrences, date);
       return h('div', { class: 'week-day' }, dayHead(date),
@@ -214,16 +222,66 @@ export async function calendarPanel(ctx) {
     parent && await feedsSection(ctx));
 }
 
+const occurrenceDate = (o) => o.occurrenceDate ?? o.startDate;
+
+function colorsOf(ctx, o) {
+  if (o.source === 'feed') return [o.color];
+  const colors = o.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.color).filter(Boolean);
+  return colors.length ? colors : ['var(--accent-soft, #dceef1)'];
+}
+
+function gridFor(ctx, from, today, occurrences, { onSlot, hourPx }) {
+  const tz = ctx.state.household.timezone;
+  return weekGrid({
+    from, today, occurrences, tz, hourPx,
+    colorsOf: (o) => colorsOf(ctx, o),
+    labelOf: (o) => [o.title, timeText(o, tz), who(ctx, o)].filter(Boolean).join(', '),
+    timeOf: (o) => timeText(o, tz),
+    dayName: (date, long) => dayLabel(date, long ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', day: 'numeric' }),
+    onSlot: onSlot || null,
+    onEvent: isParent(ctx) ? (o) => ctx.openForm(`event:${o.eventId}:${occurrenceDate(o)}`) : null,
+  });
+}
+
+/** This week beside Today on a wide screen. Picking a slot opens the Calendar with the form. */
+export async function weekPane(ctx) {
+  const today = ctx.tasks.today;
+  const from = mondayOf(today);
+  const { occurrences } = await api(`/events?from=${from}&to=${addDays(from, 6)}`);
+  const parent = isParent(ctx);
+  return h('section', { class: 'panel week-pane', 'aria-label': 'This week' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'This week'),
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open calendar')),
+    gridFor(ctx, from, today, occurrences, {
+      hourPx: 44,
+      onSlot: parent && ((slot) => { view.mode = 'week'; view.anchor = slot.date; view.selected = slot.date; startEvent(slot); ctx.openForm('event:new', 'calendar'); }),
+    }));
+}
+
+/** Today's events in a short list, for the laptop's Today page. */
+export async function agendaCard(ctx) {
+  const today = ctx.tasks.today;
+  const { occurrences } = await api(`/events?from=${today}&to=${today}`);
+  const items = onDay(occurrences, today);
+  return h('section', { class: 'panel' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today’s events'),
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open the week')),
+    items.length ? items.map((o) => eventRow({ ...ctx, openForm: (f) => ctx.openForm(f, 'calendar') }, o, today)) : h('p', { class: 'muted' }, 'Nothing planned today.'));
+}
+
 function eventForm(ctx, event, date) {
   const error = errorLine();
-  const title = h('input', { required: true, maxLength: 80, value: event?.title ?? '', placeholder: 'Swim lesson' });
+  const start = event ? null : draft;
+  draft = null;
+  date = start?.date ?? date;
+  const title = h('input', { required: true, maxLength: 80, value: event?.title ?? start?.title ?? '', placeholder: 'Swim lesson', 'data-focus-key': 'event-title' });
   const people = h('div', { class: 'checks', role: 'group', 'aria-label': 'Who' },
     ctx.state.members.map((m) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: m.id, checked: event?.memberIds.includes(m.id) ?? false }), m.name)));
   const allDay = h('input', { type: 'checkbox', checked: event?.allDay ?? false });
   const startDate = h('input', { type: 'date', required: true, value: event?.startDate ?? date });
-  const startTime = h('input', { type: 'time', value: event?.startTime ?? '16:00' });
+  const startTime = h('input', { type: 'time', value: event?.startTime ?? start?.startTime ?? '16:00' });
   const endDate = h('input', { type: 'date', required: true, value: event?.endDate ?? date });
-  const endTime = h('input', { type: 'time', value: event?.endTime ?? '17:00' });
+  const endTime = h('input', { type: 'time', value: event?.endTime ?? start?.endTime ?? '17:00' });
   const freq = h('select', {}, [['', 'Doesn’t repeat'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']]
     .map(([v, l]) => h('option', { value: v, selected: (event?.repeat?.freq ?? '') === v }, l)));
   const byday = h('div', { class: 'checks', role: 'group', 'aria-label': 'On' },
