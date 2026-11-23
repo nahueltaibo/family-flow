@@ -1,4 +1,4 @@
-import { addTask, ensureMember, expect, openSection, test } from './fixtures.js';
+import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
 
 let milo;
 test.beforeEach(async ({ admin }) => {
@@ -87,4 +87,29 @@ test('a parent adds a routine and it shows up in today’s tasks', async ({ page
 
   await openSection(page, 'Today');
   await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Brush teeth');
+});
+
+test('late, later and missed tasks show their icon in the state colour', async ({ page, admin, devices }) => {
+  // The run's family lives where it's about noon, so these times are past, future and past.
+  const juno = await ensureMember(admin, { name: 'Juno', pin: '3141' });
+  const date = await today(admin);
+  const add = (title, showAt, dueAt, expiresAt) => call(admin, 'POST', '/tasks', {
+    memberId: juno.id, date, title, icon: '⭐', showAt, dueAt, expiresAt, reward: { amount: 1 }, needsApproval: false,
+  });
+  await add('Make the bed', '00:00', '01:00', '23:59');
+  await add('Practise piano', '23:00', '23:30', '23:59');
+  await add('Feed the cat', '00:00', '01:00', '02:00');
+
+  const kid = await devices.as(juno);
+  const late = kid.locator('.task-card', { hasText: 'Make the bed' }).locator('.state-line');
+  await expect(late).toContainText('Late · no reward');
+  await expect(late.locator('.state-icon.state-late')).toBeVisible();
+  await expect(late).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(kid.locator('.state-line.is-later')).toContainText('Practise piano');
+  await expect(kid.locator('.state-line.is-missed')).toContainText('Feed the cat');
+  await expect(kid.locator('.state-line.is-missed')).toHaveCSS('color', 'rgb(179, 38, 30)');
+
+  await page.goto('/');
+  const row = page.locator('.person-tasks', { hasText: 'Juno' }).locator('.item', { hasText: 'Make the bed' });
+  await expect(row.locator('.state-icon.state-late')).toBeVisible();
 });

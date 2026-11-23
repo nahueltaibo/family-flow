@@ -329,9 +329,10 @@ code { font: 13px/18px ui-monospace, Consolas, monospace; }
 .mail { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .mail h3 { margin: 0; font: 600 17px/24px Outfit, Inter, sans-serif; }
 .struck { text-decoration: line-through; color: var(--ink-muted); }
-/* Task states: an icon in the state's colour beside the words that name it. */
-.state-line { display: flex; align-items: center; gap: 6px; margin: 0; }
-.state-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* Task states: an icon in the state's colour beside the words that name it.
+   Pinned to the first line, so a wrapped status keeps its icon beside its start. */
+.state-line { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.state-icon { width: 20px; height: 20px; flex: none; margin-top: -1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .state-done { color: var(--good); }
 .state-waiting { color: var(--warning); }
 .state-later { color: var(--ink-muted); }
