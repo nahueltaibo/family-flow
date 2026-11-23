@@ -27,7 +27,10 @@ It serves http://localhost:8071. The first visit shows the setup form, which cre
 ```bash
 npm test
 npm run check
+npm run e2e
 ```
+
+`npm run e2e` drives the app in Chromium against its own throwaway server; [AGENTS.md](AGENTS.md#end-to-end-tests) covers it.
 
 ## How it fits together
 
