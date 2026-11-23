@@ -1,8 +1,8 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
-import { agendaCard, calendarPanel, weatherCard, weekPane } from './calendar.js';
+import { agendaCard, calendarPanel, weatherCard, weatherChip, weekPane } from './calendar.js';
 import { columnCount, dealColumns, sectionsFor, sideNav, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
-import { listsPanel } from './lists.js';
+import { listsPanel, listsSummary } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
 import { bell, notificationsPage } from './notifications.js';
@@ -428,18 +428,21 @@ async function homeView() {
   }
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
-  const panels = section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout);
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
+  const content = section === 'today' ? await todayPage(ctx, layout)
+    : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
+      layout, { full: section === 'calendar' || section === 'activity' });
   const top = h('header', { class: 'topbar' },
     h('div', { class: 'grow' },
       h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', {}, `Hi, ${me.name}`)),
+    section === 'today' && await weatherChip(ctx),
+    section === 'today' && waiting > 0 && h('span', { class: 'top-chip waiting-chip' }, `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`),
     notices.button, signOut);
   const pane = layout === 'wide' && section === 'today' ? await weekPane(ctx) : null;
   return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' ? ' overlay-drawer' : ''}` },
     sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting, notifications: notices.data.unread } }),
-    h('main', { class: 'shell-main' }, top,
-      columns(panels, layout, { full: section === 'calendar' || section === 'activity' })),
+    h('main', { class: 'shell-main' }, top, content),
     pane)];
 }
 
@@ -457,19 +460,30 @@ async function sectionPanels(key, ctx, layout) {
     case 'rewards': return Promise.all([rewardsPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
     case 'lists': return [await listsPanel(ctx)];
     case 'family': {
-      const list = await devices();
-      return [requestsPanel(list), familyPanel(), devicesPanel(list)];
+      const [list, weather] = await Promise.all([devices(), weatherCard(ctx)]);
+      return [requestsPanel(list), familyPanel(), devicesPanel(list), weather];
     }
     case 'claude': return Promise.all([claudePanel(ctx), emailPanel(ctx)]);
     case 'activity': return [activityPanel((await api('/audit')).entries)];
-    default: {
-      const [list, weather, lists, agenda] = await Promise.all([
-        devices(), weatherCard(ctx), listsPanel(ctx), layout === 'wide' ? null : agendaCard(ctx),
-      ]);
-      const mine = ctx.tasks.tasks.some((t) => t.memberId === me.id) ? myTasksPanel(ctx) : null;
-      return [requestsPanel(list), todayPanel(ctx), agenda, lists, weather, mine];
-    }
+    default: return [];
   }
+}
+
+/**
+ * Today on a laptop: the kids' day takes two thirds, a rail holds what's next
+ * and the lists. Weather lives in the header.
+ */
+async function todayPage(ctx, layout) {
+  const me = ctx.state.member;
+  const [devices, lists, agenda] = await Promise.all([
+    me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
+    listsSummary(ctx),
+    layout === 'wide' ? null : agendaCard(ctx),
+  ]);
+  const mine = ctx.tasks.tasks.some((t) => t.memberId === me.id) ? myTasksPanel(ctx) : null;
+  return h('div', { class: 'today-a' },
+    h('div', { class: 'column' }, todayPanel(ctx)),
+    h('div', { class: 'column today-rail' }, [requestsPanel(devices), mine, agenda, lists].filter(Boolean)));
 }
 
 const memberName = (id) => state.members.find((m) => m.id === id)?.name ?? 'Someone';

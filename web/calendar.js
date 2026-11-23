@@ -54,6 +54,20 @@ export async function weatherCard(ctx) {
       : h('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => ctx.openForm('location') }, 'Change town')));
 }
 
+/** The weather in one line for the laptop header. An admin's tap opens the town setting. */
+export async function weatherChip(ctx) {
+  const weather = await api('/weather').catch(() => ({}));
+  const day = weather.days?.[ctx.tasks.today];
+  const admin = ctx.state.member.role === 'admin';
+  const go = () => ctx.goSection('family');
+  if (!day) return admin ? h('button', { class: 'top-chip', type: 'button', onclick: go }, 'Set your town for the weather') : null;
+  const text = `${WEATHER_ICON[day.kind]} ${day.hi}° / ${day.lo}°${weather.wear ? ` · ${weather.wear.title}` : ''}`;
+  const chip = admin
+    ? h('button', { class: 'top-chip', type: 'button', title: `${day.text} · ${weather.location}. Change the town in Family and devices.`, onclick: go }, text)
+    : h('span', { class: 'top-chip', title: `${day.text} · ${weather.location}` }, text);
+  return [chip, weather.alert && h('span', { class: 'top-chip alert-chip', title: weather.alert.detail }, weather.alert.title)];
+}
+
 function locationForm(ctx) {
   const query = h('input', { required: true, minLength: 2, maxLength: 80, placeholder: 'Toronto', autocomplete: 'address-level2' });
   const results = h('div');
@@ -266,7 +280,8 @@ export async function agendaCard(ctx) {
   const items = onDay(occurrences, today);
   return h('section', { class: 'panel' },
     h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Today’s events'),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open the week')),
+      isParent(ctx) && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('event:new', 'calendar') }, 'Add an event'),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => ctx.goSection('calendar') }, 'Open the week')),
     items.length ? items.map((o) => eventRow({ ...ctx, openForm: (f) => ctx.openForm(f, 'calendar') }, o, today)) : h('p', { class: 'muted' }, 'Nothing planned today.'));
 }
 
