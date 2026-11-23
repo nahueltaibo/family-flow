@@ -381,7 +381,7 @@ async function homeView() {
   };
   if (!shell && page === 'notifications') {
     const back = h('button', { class: 'btn', type: 'button', onclick: () => { page = 'home'; render().catch(() => {}); } }, 'Back');
-    return [h('section', { class: 'panel row home-header' }, back, h('h2', { class: 'grow' }, 'Notifications')), ...await notificationsPage(ctx, notices.data)];
+    return [h('div', { class: 'row' }, back), ...await notificationsPage(ctx, notices.data)];
   }
   const header = h('section', { class: 'panel row home-header' },
     avatar(me, 'avatar-lg'),
