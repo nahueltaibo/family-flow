@@ -30,8 +30,8 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
 
   const kid = await devices.as(milo);
   const done = kid.getByRole('button', { name: 'Done: Feed the fish' });
-  // Kid targets are 56px; stars are gold on pale gold.
-  expect(await done.boundingBox()).toMatchObject({ width: 56, height: 56 });
+  // Kids get the same 44px tap size as everyone; stars are gold on pale gold.
+  expect(await done.boundingBox()).toMatchObject({ width: 44, height: 44 });
   const stars = kid.locator('.task-card', { hasText: 'Feed the fish' }).locator('.reward');
   await expect(stars).toHaveCSS('color', 'rgb(150, 96, 15)');
   await expect(stars).toHaveCSS('background-color', 'rgb(251, 239, 214)');
