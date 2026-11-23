@@ -409,3 +409,11 @@ button.wg-event, button.wg-chip { cursor: pointer; }
 @media (min-width: 1600px) {
   .app-shell.drawer-open .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.device { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
+h2 + .device { border-top: 0; }
+.device-people { padding-left: 12px; border-left: 2px solid var(--line); }
+.device-people .item { padding: 6px 0; }
+.device-add { padding-top: 6px; }
+.device-add select { min-width: 0; }
+.device > .row > .grow { flex: 1 1 180px; }

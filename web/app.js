@@ -558,25 +558,76 @@ function memberForm(member) {
     }, 'Remove')));
 }
 
+const LINK_LABEL = { approved: 'Can use it', pending: 'Asked to use it', rejected: 'Turned off' };
+
+/** Each device, who may use it, and the controls to rename it, turn one person off or revoke it. */
 function devicesPanel(devices) {
+  const decide = (d, memberId, decision) => act(() => api(`/devices/${d.id}/members/${memberId}`, { method: 'POST', body: { decision } }));
+  const card = (d) => {
+    const screenDevice = d.shared === 'approved';
+    const links = d.members.filter((l) => state.members.some((m) => m.id === l.memberId));
+    const others = state.members.filter((m) => !links.some((l) => l.memberId === m.id && l.status === 'approved'));
+    const pick = h('select', { 'aria-label': `Who else may use ${d.name}` }, others.map((m) => h('option', { value: m.id }, m.name)));
+    return h('div', { class: 'device' },
+      h('div', { class: 'row' },
+        h('div', { class: 'grow' },
+          h('b', {}, d.name),
+          h('span', { class: 'muted small block' }, `${screenDevice ? 'Family screen · ' : ''}seen ${timeAgo(d.lastSeenAt)}`)),
+        d.current && h('span', { class: 'chip' }, 'This device'),
+        h('button', { class: 'btn', type: 'button', onclick: () => openForm(`device:${d.id}`) }, 'Rename'),
+        !d.current && h('button', {
+          class: 'btn btn-danger',
+          type: 'button',
+          onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it, and it has to ask again.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
+        }, 'Revoke device')),
+      screen.form === `device:${d.id}` && renameForm(d),
+      !screenDevice && h('div', { class: 'device-people' },
+        links.map((l) => {
+          const me = d.current && l.memberId === state.member.id;
+          const who = state.members.find((m) => m.id === l.memberId);
+          return h('div', { class: 'item' },
+            avatar(who),
+            h('div', { class: 'grow' }, h('b', {}, who.name), h('span', { class: 'muted small block' }, me ? 'You, right now' : LINK_LABEL[l.status])),
+            l.status !== 'approved' && h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(d, l.memberId, 'approve') }, l.status === 'pending' ? 'Approve' : 'Allow again'),
+            l.status !== 'rejected' && !me && h('button', {
+              class: 'btn', type: 'button', 'aria-label': `Turn off ${who.name} on ${d.name}`,
+              onclick: (event) => (l.status === 'pending' || confirm(`Turn off ${who.name} on “${d.name}”? They’re signed out there; everyone else keeps it.`)) && decide(d, l.memberId, 'reject')(event),
+            }, l.status === 'pending' ? 'Reject' : 'Turn off'));
+        }),
+        others.length > 0 && h('div', { class: 'row device-add' },
+          h('span', { class: 'muted small' }, 'Let someone else use it:'), pick,
+          h('button', { class: 'btn', type: 'button', onclick: (event) => decide(d, pick.value, 'approve')(event) }, 'Allow'))));
+  };
   return h('section', { class: 'panel' },
     h('h2', {}, 'Devices'),
-    devices.map((d) => {
-      const people = d.shared === 'approved' ? 'Family screen' : d.members.filter((l) => l.status === 'approved').map((l) => memberName(l.memberId)).join(', ') || 'nobody yet';
-      return h('div', { class: 'item' },
-        h('div', { class: 'grow' }, h('b', {}, d.name), h('span', { class: 'muted small block' }, `${people} · seen ${timeAgo(d.lastSeenAt)}`)),
-        d.current
-          ? h('span', { class: 'chip' }, 'This device')
-          : h('button', {
-            class: 'btn btn-danger',
-            type: 'button',
-            onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
-          }, 'Revoke'));
-    }),
+    devices.map(card),
     devices.some((d) => d.shared === 'approved') && nightForm());
 }
 
-/** When the family screen goes dark for the night. */
+function renameForm(device) {
+  const name = h('input', { required: true, maxLength: 40, value: device.name });
+  const error = errorLine();
+  const close = () => { screen = { name: 'picker' }; return refresh(); };
+  return h('form', {
+    class: 'subform',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      try {
+        await api(`/devices/${device.id}`, { method: 'PATCH', body: { name: name.value } });
+        await close();
+      } catch (err) {
+        fail(error, err);
+      }
+    },
+  },
+  h('b', {}, 'Rename device'),
+  field('Name', name), error,
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save'),
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
+}
+
 function nightForm() {
   const start = h('input', { type: 'time', required: true, value: state.nightStart ?? '20:30' });
   const end = h('input', { type: 'time', required: true, value: state.nightEnd ?? '06:30' });
@@ -620,6 +671,7 @@ function describe(entry) {
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
+    case 'device.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
     case 'task.deleted': return `${actor} deleted “${target}”`;
     case 'task.completed': return `${actor} did “${target}”${entry.detail?.late ? ', late' : ''}`;

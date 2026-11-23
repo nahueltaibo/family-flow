@@ -113,3 +113,9 @@ test('the admin sets the screen’s night hours; revoking the screen signs every
   assert.equal((await screen.get('/api/v1/tasks')).statusCode, 401);
   assert.equal((await screen.get('/api/v1/session')).json().device, null);
 });
+
+test('the family screen takes no per-person grants', async () => {
+  const { admin, kid, kitchenId } = await family();
+  const res = await admin.post(`/api/v1/devices/${kitchenId}/members/${kid.id}`, { decision: 'approve' });
+  assert.equal(res.statusCode, 409);
+});
