@@ -3,6 +3,11 @@ import { dateIn } from './time.js';
 
 export const CREDENTIAL_PREFIX = { subscription: 'sk-ant-oat', api_key: 'sk-ant-api' };
 
+// A token copied from a wrapped terminal line picks up breaks or spaces, and
+// Claude Code then ignores it and reports "Not logged in". Tokens hold none.
+export const cleanSecret = (s) => s.replace(/\s+/g, '');
+export const SECRET_CHARS = /^[A-Za-z0-9_-]+$/;
+
 const monthOf = (app, householdId) => {
   const { timezone } = app.db.prepare('SELECT timezone FROM households WHERE id = ?').get(householdId);
   return dateIn(timezone, app.now()).slice(0, 7);
@@ -12,7 +17,7 @@ const monthOf = (app, householdId) => {
 export function credentialFor(app, householdId) {
   const h = app.db.prepare('SELECT ai_credential_kind, ai_credential_enc FROM households WHERE id = ?').get(householdId);
   if (!h?.ai_credential_enc) return null;
-  return { kind: h.ai_credential_kind, secret: app.secrets.decrypt(h.ai_credential_enc) };
+  return { kind: h.ai_credential_kind, secret: cleanSecret(app.secrets.decrypt(h.ai_credential_enc)) };
 }
 
 export function recordUsage(app, { householdId, memberId = null, source, refId = null, answer, credential }) {

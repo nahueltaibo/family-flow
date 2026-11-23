@@ -1,4 +1,4 @@
-import { CREDENTIAL_PREFIX, monthUsage } from '../ai.js';
+import { CREDENTIAL_PREFIX, SECRET_CHARS, cleanSecret, monthUsage } from '../ai.js';
 import { recordAudit } from '../audit.js';
 
 const monthQuery = { type: 'object', additionalProperties: false, properties: { month: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' } } };
@@ -34,9 +34,12 @@ export default async function aiRoutes(app) {
   // The secret goes in encrypted and never comes back out; only its last 4 characters show.
   app.put('/api/v1/ai/credential', { config: { access: 'ai.manage' }, schema: { body: credentialBody } }, async (request, reply) => {
     const { kind } = request.body;
-    const secret = request.body.secret.trim();
+    const secret = cleanSecret(request.body.secret);
     if (!secret.startsWith(CREDENTIAL_PREFIX[kind])) {
       return reply.code(400).send({ error: kind === 'subscription' ? 'A subscription token starts with sk-ant-oat. Make one with “claude setup-token”.' : 'An API key starts with sk-ant-api.' });
+    }
+    if (!SECRET_CHARS.test(secret)) {
+      return reply.code(400).send({ error: 'That has characters a token can’t contain. Copy it again, as one line.' });
     }
     db.prepare('UPDATE households SET ai_credential_kind = ?, ai_credential_enc = ?, ai_credential_hint = ?, ai_credential_set_at = ? WHERE id = ?')
       .run(kind, app.secrets.encrypt(secret), secret.slice(-4), app.nowIso(), request.member.household_id);
