@@ -427,7 +427,7 @@ async function homeView() {
     }),
     notices.button, signOut);
   const pane = layout === 'wide' && section === 'today' ? await weekPane(ctx) : null;
-  return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}` },
+  return [h('div', { class: `app-shell${pane ? ' with-pane' : ''}${screen.form ? ' drawer-open' : ''}` },
     sideNav({ role: me.role, current: section, household: state.household.name, onPick: goSection, badges: { today: waiting } }),
     h('main', { class: 'shell-main' }, top, noticeList,
       columns(panels, layout, { full: section === 'calendar' || section === 'activity' })),

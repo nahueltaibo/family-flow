@@ -358,6 +358,7 @@ button.wg-event, button.wg-chip { cursor: pointer; }
 }
 
 @media (min-width: 1024px) {
+  .page { max-width: 1400px; }
   .kid-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
   .task-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 
@@ -375,9 +376,10 @@ button.wg-event, button.wg-chip { cursor: pointer; }
   .side-nav .chip { margin: 0; }
 
   .shell-main { min-width: 0; max-width: 2200px; padding: 0 32px 32px; display: flex; flex-direction: column; gap: 20px; }
-  .topbar { position: sticky; top: 0; z-index: 2; padding: 18px 0; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--surface); border-bottom: 1px solid var(--line); }
-  .topbar h1 { font-size: 26px; line-height: 32px; }
-  .quick-add { position: relative; flex: 0 1 540px; min-height: var(--tap); padding: 0 6px 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); }
+  .topbar { position: sticky; top: 0; z-index: 2; padding: 18px 0; display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .topbar h1, .topbar .grow > span { font-size: 26px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .grow > span { font-size: 13px; line-height: 18px; }
+  .quick-add { position: relative; flex: 0 1 540px; min-width: 240px; min-height: var(--tap); padding: 0 6px 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); }
   .quick-add:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   .quick-add input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: transparent; }
   .quick-add input:focus-visible { outline: none; }
@@ -390,6 +392,20 @@ button.wg-event, button.wg-chip { cursor: pointer; }
   .week-pane { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-width: 0 0 0 1px; border-radius: 0; }
 
   /* Forms open as a side panel, so the page stays in view while typing. */
-  .app-shell form.subform { position: fixed; top: 0; right: 0; bottom: 0; z-index: 4; width: min(440px, 100vw); overflow-y: auto; padding: 24px; background: var(--surface-raised); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 12%); }
-  .app-shell:has(form.subform) .shell-main { padding-right: 472px; }
+  .app-shell.drawer-open form.subform:not(.keep-inline) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 4; width: min(440px, 100vw); overflow-y: auto; padding: 24px; background: var(--surface-raised); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 12%); }
+  .app-shell.drawer-open .shell-main { padding-right: 472px; }
+  /* The page beside an open side panel is narrower, so its columns fold. */
+  .app-shell.drawer-open .columns { grid-template-columns: minmax(0, 1fr); }
+  /* The side panel covers the week pane, so the page takes its room. */
+  .app-shell.with-pane.drawer-open { grid-template-columns: 248px minmax(0, 1fr); }
+  .app-shell.drawer-open .week-pane { display: none; }
+  .app-shell.drawer-open .quick-add { min-width: 0; flex-basis: 220px; }
+  .app-shell.drawer-open .quick-add kbd { display: none; }
+  .topbar .grow { min-width: 140px; }
+  .topbar > .btn { white-space: nowrap; }
+  .app-shell.drawer-open form.subform .times { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+
+@media (min-width: 1600px) {
+  .app-shell.drawer-open .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
