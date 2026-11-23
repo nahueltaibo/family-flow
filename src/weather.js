@@ -35,6 +35,8 @@ export async function searchPlaces(fetchImpl, query) {
   const body = await res.json();
   return (body.results ?? []).map((p) => ({
     name: [p.name, p.admin1, p.country].filter(Boolean).join(', '),
+    countryCode: p.country_code ?? null,
+    admin1: p.admin1 ?? null,
     latitude: p.latitude,
     longitude: p.longitude,
     timezone: p.timezone,

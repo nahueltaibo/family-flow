@@ -127,7 +127,8 @@ test('a calendar link shows its events, refreshes, and keeps them when the link 
   const { app, admin, kid, clock } = await family({ net });
   const res = await admin.post('/api/v1/feeds', { name: 'School', url: 'webcal://school.example.com/cal.ics', color: '#f2a65a' });
   assert.equal(res.statusCode, 201);
-  assert.equal(res.json().feed.url, 'https://school.example.com/cal.ics');
+  assert.equal(res.json().feed.host, 'school.example.com');
+  assert.equal(res.json().feed.url, undefined);
   const feedId = res.json().feed.id;
 
   const shown = await week(kid.device);

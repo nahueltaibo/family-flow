@@ -397,7 +397,8 @@ export function dayCell(day, members) {
     .map((o) => ({ ...o, member: members.find((m) => m.id === o.memberId) })).filter((o) => o.member);
   const kind = dayKind(shared?.types ?? day.defaultTypes);
   const note = shared?.note ?? (personal.length === 1 ? personal[0].note : null);
-  const label = [`${day.date}: ${KIND_LABEL[kind]}`, note, ...personal.map((o) => `changed for ${o.member.name}`)].filter(Boolean).join(', ');
+  const from = shared?.fromCalendar ?? (personal.length === 1 ? personal[0].fromCalendar : null);
+  const label = [`${day.date}: ${KIND_LABEL[kind]}`, note, from && `from ${from}`, ...personal.map((o) => `changed for ${o.member.name}`)].filter(Boolean).join(', ');
   return { kind, text: note || KIND_LABEL[kind], label, everyone: Boolean(shared), personal };
 }
 

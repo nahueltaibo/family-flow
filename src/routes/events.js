@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import ICAL from 'ical.js';
 import { recordAudit } from '../audit.js';
-import { downloadFeed, expandEvent, feedOccurrences, normalizeFeedUrl, refreshFeed } from '../calendar.js';
+import { downloadFeed, expandEvent, feedOccurrences, normalizeFeedUrl, refreshFeed, removeFeed, setHolidayRegion, syncFeedDays } from '../calendar.js';
+import { REGIONS, regionName } from '../holidays.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN } from '../time.js';
 
 const MAX_RANGE_DAYS = 62;
@@ -39,15 +40,25 @@ const rangeQuery = {
   properties: { from: { type: 'string', pattern: DATE_PATTERN }, to: { type: 'string', pattern: DATE_PATTERN } },
 };
 const deleteQuery = { type: 'object', additionalProperties: false, properties: { date: { type: 'string', pattern: DATE_PATTERN } } };
-const feedBody = {
-  type: 'object', required: ['name', 'url'], additionalProperties: false,
-  properties: {
-    name: { type: 'string', minLength: 1, maxLength: 60 },
-    url: { type: 'string', minLength: 8, maxLength: 2000 },
-    memberId: { type: ['string', 'null'], maxLength: 64 },
-    color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+const feedFields = {
+  name: { type: 'string', minLength: 1, maxLength: 60 },
+  url: { type: 'string', minLength: 8, maxLength: 2000 },
+  memberId: { type: ['string', 'null'], maxLength: 64 },
+  color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+  onlyMe: { type: 'boolean' },
+  marksDaysOff: { type: 'boolean' },
+  // Whose days a feed that marks days off changes, and by what.
+  affects: {
+    type: 'array', maxItems: 20,
+    items: {
+      type: 'object', required: ['memberId'], additionalProperties: false,
+      properties: { memberId: { type: 'string', maxLength: 64 }, paDays: { type: 'boolean' }, breaks: { type: 'boolean' } },
+    },
   },
 };
+const feedBody = { type: 'object', required: ['name', 'url'], additionalProperties: false, properties: feedFields };
+const feedPatchBody = { type: 'object', minProperties: 1, additionalProperties: false, properties: { ...feedFields, enabled: { type: 'boolean' } } };
+const holidaysBody = { type: 'object', required: ['region'], additionalProperties: false, properties: { region: { type: ['string', 'null'], maxLength: 8 } } };
 
 export function toRrule(repeat) {
   if (!repeat) return null;
@@ -110,7 +121,7 @@ export default async function eventRoutes(app) {
     const tz = tzOf(householdId);
     const own = db.prepare('SELECT * FROM events WHERE household_id = ? AND start_date <= ?').all(householdId, to)
       .flatMap((e) => expandEvent(e, membersOf(e.id), from, to, tz));
-    const occurrences = [...own, ...feedOccurrences(db, householdId, from, to, tz)]
+    const occurrences = [...own, ...feedOccurrences(db, householdId, from, to, tz, request.member.id)]
       .sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? '') || a.title.localeCompare(b.title));
     return { from, to, occurrences };
   });
@@ -179,53 +190,130 @@ export default async function eventRoutes(app) {
 
   // --- Calendar feeds -------------------------------------------------------------
 
-  const publicFeed = (f) => ({
-    id: f.id, name: f.name, url: f.url, memberId: f.member_id, color: f.color,
+  const affectsOf = (feedId) => db.prepare('SELECT * FROM feed_members WHERE feed_id = ?').all(feedId)
+    .map((m) => ({ memberId: m.member_id, paDays: Boolean(m.pa_days), breaks: Boolean(m.breaks) }));
+  // The person who added a link owns it. Links from before owners existed belong to the admins.
+  const owns = (f, member) => (f.added_by ? f.added_by === member.id : member.role === 'admin');
+  const canSwitch = (f, member) => owns(f, member) || member.role === 'admin';
+  // Another person's "only me" calendar is theirs alone; an admin still sees it's there, to turn it off.
+  const visible = (f, member) => !f.only_me || canSwitch(f, member);
+  // The link never leaves the server again: it's the key to someone's calendar.
+  const publicFeed = (f, member) => ({
+    id: f.id, name: f.name, host: new URL(f.url).host, memberId: f.member_id, color: f.color,
+    addedBy: f.added_by, mine: owns(f, member), canSwitch: canSwitch(f, member),
+    onlyMe: Boolean(f.only_me), enabled: Boolean(f.enabled), marksDaysOff: Boolean(f.marks_days_off), affects: affectsOf(f.id),
     lastFetchedAt: f.last_fetched_at, lastOkAt: f.last_ok_at, error: f.last_error,
     count: db.prepare('SELECT COUNT(*) AS n FROM feed_events WHERE feed_id = ?').get(f.id).n,
   });
+  const findFeed = (request) => {
+    const f = db.prepare("SELECT * FROM feeds WHERE id = ? AND household_id = ? AND kind = 'link'").get(request.params.id, request.member.household_id);
+    return f && visible(f, request.member) ? f : null;
+  };
+  const setAffects = (feedId, affects) => {
+    db.prepare('DELETE FROM feed_members WHERE feed_id = ?').run(feedId);
+    const insert = db.prepare('INSERT INTO feed_members (feed_id, member_id, pa_days, breaks) VALUES (?, ?, ?, ?)');
+    for (const a of affects) insert.run(feedId, a.memberId, a.paDays === false ? 0 : 1, a.breaks === false ? 0 : 1);
+  };
+  const fresh = (id) => db.prepare('SELECT * FROM feeds WHERE id = ?').get(id);
+  const peopleIn = (b) => [b.memberId, ...(b.affects ?? []).map((a) => a.memberId)].filter(Boolean);
 
   app.get('/api/v1/feeds', { config: { access: 'feeds.manage' } }, async (request) => ({
-    feeds: db.prepare('SELECT * FROM feeds WHERE household_id = ? ORDER BY created_at').all(request.member.household_id).map(publicFeed),
+    feeds: db.prepare("SELECT * FROM feeds WHERE household_id = ? AND kind = 'link' ORDER BY created_at").all(request.member.household_id)
+      .filter((f) => visible(f, request.member)).map((f) => publicFeed(f, request.member)),
   }));
 
   // Checks the link works before saving it, so a typo fails here and not silently later.
   app.post('/api/v1/feeds', { config: { access: 'feeds.manage' }, schema: { body: feedBody } }, async (request, reply) => {
     const householdId = request.member.household_id;
-    const url = normalizeFeedUrl(request.body.url);
+    const b = request.body;
+    const url = normalizeFeedUrl(b.url);
     if (!url) return reply.code(400).send({ error: 'That isn’t a web address.' });
-    const memberId = request.body.memberId ?? null;
-    if (memberId && unknownMember(householdId, [memberId])) return reply.code(404).send({ error: 'No such member.' });
+    if (unknownMember(householdId, peopleIn(b))) return reply.code(404).send({ error: 'No such member.' });
     try {
       await downloadFeed(app, url.href);
     } catch (err) {
       return reply.code(400).send({ error: err.message });
     }
     const id = randomUUID();
-    const name = request.body.name.trim() || 'Calendar';
-    db.prepare('INSERT INTO feeds (id, household_id, name, url, member_id, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, householdId, name, url.href, memberId, request.body.color ?? '#9aa6aa', app.nowIso());
-    const feed = db.prepare('SELECT * FROM feeds WHERE id = ?').get(id);
-    await refreshFeed(app, feed);
+    const name = b.name.trim() || 'Calendar';
+    db.prepare(`INSERT INTO feeds (id, household_id, name, url, member_id, color, created_at, added_by, only_me, marks_days_off)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, householdId, name, url.href, b.memberId ?? null, b.color ?? '#9aa6aa', app.nowIso(),
+      request.member.id, b.onlyMe ? 1 : 0, b.marksDaysOff ? 1 : 0);
+    setAffects(id, b.affects ?? []);
+    await refreshFeed(app, fresh(id));
     recordAudit(app, householdId, { member: request.member, action: 'feed.added', target: { type: 'feed', id, name } });
-    return reply.code(201).send({ feed: publicFeed(db.prepare('SELECT * FROM feeds WHERE id = ?').get(id)) });
+    return reply.code(201).send({ feed: publicFeed(fresh(id), request.member) });
+  });
+
+  app.patch('/api/v1/feeds/:id', { config: { access: 'feeds.manage' }, schema: { body: feedPatchBody } }, async (request, reply) => {
+    const feed = findFeed(request);
+    if (!feed) return reply.code(404).send({ error: 'No such calendar.' });
+    const { enabled, ...b } = request.body;
+    if (Object.keys(b).length && !owns(feed, request.member)) return reply.code(403).send({ error: 'Only the person who added this calendar can change it.' });
+    if (enabled !== undefined && !canSwitch(feed, request.member)) return reply.code(403).send({ error: 'Only an admin or the person who added this calendar can turn it off.' });
+    if (unknownMember(feed.household_id, peopleIn(b))) return reply.code(404).send({ error: 'No such member.' });
+    let url = feed.url;
+    if (b.url !== undefined) {
+      const parsed = normalizeFeedUrl(b.url);
+      if (!parsed) return reply.code(400).send({ error: 'That isn’t a web address.' });
+      try {
+        await downloadFeed(app, parsed.href);
+      } catch (err) {
+        return reply.code(400).send({ error: err.message });
+      }
+      url = parsed.href;
+    }
+    const pick = (value, current) => (value === undefined ? current : typeof value === 'boolean' ? Number(value) : value);
+    db.prepare('UPDATE feeds SET name = ?, url = ?, member_id = ?, color = ?, only_me = ?, marks_days_off = ?, enabled = ? WHERE id = ?').run(
+      b.name?.trim() || feed.name, url, pick(b.memberId, feed.member_id), pick(b.color, feed.color),
+      pick(b.onlyMe, feed.only_me), pick(b.marksDaysOff, feed.marks_days_off), pick(enabled, feed.enabled), feed.id,
+    );
+    if (b.affects) setAffects(feed.id, b.affects);
+    if (url !== feed.url) await refreshFeed(app, fresh(feed.id));
+    else syncFeedDays(app, feed.id);
+    const action = enabled === false ? 'feed.turned_off' : enabled === true ? 'feed.turned_on' : 'feed.changed';
+    recordAudit(app, feed.household_id, { member: request.member, action, target: { type: 'feed', id: feed.id, name: feed.name } });
+    changed(feed.household_id, feed.id);
+    return { feed: publicFeed(fresh(feed.id), request.member) };
   });
 
   app.post('/api/v1/feeds/:id/refresh', { config: { access: 'feeds.manage' } }, async (request, reply) => {
-    const feed = db.prepare('SELECT * FROM feeds WHERE id = ? AND household_id = ?').get(request.params.id, request.member.household_id);
+    const feed = findFeed(request);
     if (!feed) return reply.code(404).send({ error: 'No such calendar.' });
     const result = await refreshFeed(app, feed);
-    const fresh = publicFeed(db.prepare('SELECT * FROM feeds WHERE id = ?').get(feed.id));
-    return result.ok ? { feed: fresh } : reply.code(502).send({ error: result.error, feed: fresh });
+    const now = publicFeed(fresh(feed.id), request.member);
+    return result.ok ? { feed: now } : reply.code(502).send({ error: result.error, feed: now });
   });
 
   app.delete('/api/v1/feeds/:id', { config: { access: 'feeds.manage' } }, async (request, reply) => {
-    const feed = db.prepare('SELECT * FROM feeds WHERE id = ? AND household_id = ?').get(request.params.id, request.member.household_id);
+    const feed = findFeed(request);
     if (!feed) return reply.code(404).send({ error: 'No such calendar.' });
-    db.prepare('DELETE FROM feeds WHERE id = ?').run(feed.id);
+    if (!canSwitch(feed, request.member)) return reply.code(403).send({ error: 'Only an admin or the person who added this calendar can remove it.' });
+    removeFeed(app, feed);
     recordAudit(app, feed.household_id, { member: request.member, action: 'feed.removed', target: { type: 'feed', id: feed.id, name: feed.name } });
-    changed(feed.household_id, feed.id);
     return reply.code(204).send();
   });
-}
 
+  // --- Holidays ---------------------------------------------------------------------
+
+  const holidaysOf = (householdId) => {
+    const { holiday_region: region } = db.prepare('SELECT holiday_region FROM households WHERE id = ?').get(householdId);
+    const feed = db.prepare("SELECT * FROM feeds WHERE household_id = ? AND kind = 'holidays'").get(householdId);
+    return {
+      region: regionName(region) ? region : null, name: regionName(region), regions: REGIONS,
+      count: feed ? db.prepare('SELECT COUNT(*) AS n FROM feed_events WHERE feed_id = ?').get(feed.id).n : 0,
+      lastOkAt: feed?.last_ok_at ?? null, error: feed?.last_error ?? null,
+    };
+  };
+
+  app.get('/api/v1/household/holidays', { config: { access: 'feeds.manage' } }, async (request) => holidaysOf(request.member.household_id));
+
+  app.put('/api/v1/household/holidays', { config: { access: 'household.manage' }, schema: { body: holidaysBody } }, async (request, reply) => {
+    const householdId = request.member.household_id;
+    const { region } = request.body;
+    if (region && !regionName(region)) return reply.code(400).send({ error: 'No holidays for that region.' });
+    await setHolidayRegion(app, householdId, region);
+    recordAudit(app, householdId, { member: request.member, action: 'household.holidays', target: null, detail: { region: region ?? 'off' } });
+    return holidaysOf(householdId);
+  });
+}

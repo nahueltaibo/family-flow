@@ -70,3 +70,8 @@ test('the days API serves a whole month grid, and only parents change it', async
   assert.equal((await kid.device.delete('/api/v1/days/2026-11-27')).statusCode, 403);
   assert.equal((await admin.delete('/api/v1/days/2026-11-30')).statusCode, 404);
 });
+
+test('a day a calendar changed says which calendar', () => {
+  const cell = dayCell(day('2027-02-15', ['school', 'work'], [{ memberId: null, types: ['holiday'], note: 'Family Day', fromCalendar: 'Ontario holidays' }]), [ivy]);
+  assert.equal(cell.label, '2027-02-15: Holiday, Family Day, from Ontario holidays');
+});
