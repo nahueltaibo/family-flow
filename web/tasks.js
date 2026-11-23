@@ -17,6 +17,38 @@ export async function loadTasks() {
 
 export const starsText = (n) => `★ ${n}`;
 
+const STATE_PATHS = {
+  done: 'M5 12.5l4.5 4.5L19 7.5',
+  waiting: 'M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3',
+  late: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7v5l3 2',
+  later: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7v5l3 2',
+  missed: 'M6 6l12 12M18 6L6 18',
+};
+
+/** The state a task's icon shows, or null for an open task that isn't late yet. */
+export function stateOf(task, at = now()) {
+  if (task.state === 'missed') return 'missed';
+  if (task.state === 'upcoming') return 'later';
+  if (task.state === 'done') return task.review === 'pending' ? 'waiting' : 'done';
+  return at >= Date.parse(task.dueAt) ? 'late' : null;
+}
+
+/** A state's icon beside its words. The icon is decoration: the words still say the state. */
+export function stateLine(kind, text, cls = 'muted small') {
+  const ns = 'http://www.w3.org/2000/svg';
+  let svg = null;
+  if (kind) {
+    svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', `state-icon state-${kind}`);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', STATE_PATHS[kind]);
+    svg.append(path);
+  }
+  return h('span', { class: `${cls} state-line${kind ? ` is-${kind}` : ''}` }, svg, text);
+}
+
 function clock(iso, tz) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
 }
@@ -83,7 +115,7 @@ export function myTasksPanel(ctx) {
       h('span', { class: 'task-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
       h('div', { class: 'grow' },
         h('b', { class: 'task-title' }, task.title),
-        h('span', { class: 'muted small block' }, status(task, tz))),
+        stateLine(stateOf(task), status(task, tz))),
       h('span', { class: 'reward' }, starsText(task.reward.amount)),
       done
         ? canUndoOwn(task) && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo')
@@ -106,8 +138,8 @@ export function myTasksPanel(ctx) {
     }, unfolded ? `✓ ${finished.length} done · hide` : `✓ ${finished.length} done · show`),
     visible.length ? h('div', { class: 'task-grid' }, [...(unfolded ? finished : []), ...toDo].map(card))
       : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
-    later.length > 0 && h('p', { class: 'muted small' }, `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
-    missed.length > 0 && h('p', { class: 'muted small' }, `Missed: ${missed.map((t) => t.title).join(', ')}`),
+    later.length > 0 && stateLine('later', `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
+    missed.length > 0 && stateLine('missed', `Missed: ${missed.map((t) => t.title).join(', ')}`),
     error);
 }
 
@@ -147,7 +179,7 @@ export function todayPanel(ctx) {
     h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
     h('div', { class: 'grow' },
       h('b', {}, task.title),
-      h('span', { class: 'muted small block' }, `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
+      stateLine(stateOf(task), `${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
     task.review === 'pending' && [
       h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
       h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),

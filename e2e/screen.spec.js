@@ -17,12 +17,17 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(waiting).toHaveCount(0);
 
   const rosaOnScreen = screen.locator('.kitchen-person', { hasText: 'Rosa' });
-  await rosaOnScreen.getByRole('button', { name: /^Water the plants, by / }).click();
+  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, by / });
+  await expect(row).toHaveCSS('border-radius', '14px');
+  expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(56);
+  await row.click();
   const pad = screen.getByRole('dialog', { name: 'Rosa, your PIN to tick it' });
+  expect(await pad.getByRole('button', { name: '5', exact: true }).boundingBox()).toMatchObject({ width: 56, height: 56 });
   await enterPin(pad, '0000');
   await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
   await enterPin(pad, '8642');
   await expect(pad).toBeHidden();
   await expect(rosaOnScreen).toContainText('1 of 1 done');
-  await expect(rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
+  await rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' }).click();
+  await expect(rosaOnScreen.getByRole('button', { name: /^Water the plants, done\./ }).locator('.state-icon.state-done')).toBeVisible();
 });
