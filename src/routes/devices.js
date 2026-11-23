@@ -22,6 +22,12 @@ const sharedBody = {
   additionalProperties: false,
   properties: { deviceName: { type: 'string', minLength: 1, maxLength: 40 } },
 };
+const renameBody = {
+  type: 'object',
+  required: ['name'],
+  additionalProperties: false,
+  properties: { name: { type: 'string', minLength: 1, maxLength: 40 } },
+};
 const decisionBody = {
   type: 'object',
   required: ['decision'],
@@ -125,16 +131,22 @@ export default async function deviceRoutes(app) {
 
   app.post('/api/v1/devices/:deviceId/members/:memberId', { config: { access: 'devices.manage' }, schema: { body: decisionBody } }, async (request, reply) => {
     const { deviceId, memberId } = request.params;
-    const row = db.prepare(`SELECT dm.status, d.name AS device_name, m.name AS member_name FROM device_members dm
-      JOIN devices d ON d.id = dm.device_id JOIN members m ON m.id = dm.member_id
-      WHERE dm.device_id = ? AND dm.member_id = ? AND d.household_id = ? AND d.revoked_at IS NULL`).get(deviceId, memberId, request.member.household_id);
-    if (!row) return reply.code(404).send({ error: 'No such request.' });
     const approve = request.body.decision === 'approve';
+    const device = db.prepare("SELECT id, name, shared_status FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL")
+      .get(deviceId, request.member.household_id);
+    const member = db.prepare('SELECT id, name FROM members WHERE id = ? AND household_id = ?').get(memberId, request.member.household_id);
+    const link = device && member && db.prepare('SELECT status FROM device_members WHERE device_id = ? AND member_id = ?').get(deviceId, memberId);
+    // Approving someone who never asked gives them the device; turning off needs an existing link.
+    if (!device || !member || (!link && !approve)) return reply.code(404).send({ error: 'No such request.' });
+    if (!link && device.shared_status === 'approved') return reply.code(409).send({ error: 'That’s the family screen. Anyone signs in there with their PIN.' });
     if (!approve && deviceId === request.device.id && memberId === request.member.id) {
       return reply.code(409).send({ error: 'You’re using this device right now.' });
     }
-    db.prepare('UPDATE device_members SET status = ?, decided_at = ?, decided_by = ? WHERE device_id = ? AND member_id = ?')
-      .run(approve ? 'approved' : 'rejected', app.nowIso(), request.member.id, deviceId, memberId);
+    const now = app.nowIso();
+    db.prepare(`INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (device_id, member_id) DO UPDATE SET status = excluded.status, decided_at = excluded.decided_at, decided_by = excluded.decided_by`)
+      .run(deviceId, memberId, approve ? 'approved' : 'rejected', now, now, request.member.id);
+    const row = { device_name: device.name, member_name: member.name };
     if (!approve) db.prepare('DELETE FROM sessions WHERE device_id = ? AND member_id = ?').run(deviceId, memberId);
     recordAudit(app, request.member.household_id, {
       member: request.member,
@@ -144,6 +156,17 @@ export default async function deviceRoutes(app) {
     });
     changed(request.member.household_id, deviceId);
     return { status: approve ? 'approved' : 'rejected' };
+  });
+
+  app.patch('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' }, schema: { body: renameBody } }, async (request, reply) => {
+    const device = db.prepare('SELECT id, name FROM devices WHERE id = ? AND household_id = ? AND revoked_at IS NULL').get(request.params.deviceId, request.member.household_id);
+    if (!device) return reply.code(404).send({ error: 'No such device.' });
+    const name = request.body.name.trim();
+    if (!name) return reply.code(400).send({ error: 'Give the device a name.' });
+    db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, device.id);
+    recordAudit(app, request.member.household_id, { member: request.member, action: 'device.renamed', target: { type: 'device', id: device.id, name }, detail: { from: device.name } });
+    changed(request.member.household_id, device.id);
+    return { id: device.id, name };
   });
 
   app.delete('/api/v1/devices/:deviceId', { config: { access: 'devices.manage' } }, async (request, reply) => {

@@ -121,3 +121,39 @@ test('an API route without a valid access level fails at startup', () => {
   assert.throws(() => app.get('/api/v1/typo', { config: { access: 'members.mange' } }, async () => ({})), /config.access/);
   assert.ok(Object.values(ACTIONS).every((roles) => roles.includes('admin')));
 });
+
+test('an admin renames a device and turns one person off it, keeping the rest', async () => {
+  const { app } = testApp();
+  const { admin, adminId } = await setUpFamily(app);
+  const mia = (await admin.post('/api/v1/members', kid)).json().member;
+  const leo = (await admin.post('/api/v1/members', { ...kid, name: 'Leo', pin: '1357' })).json().member;
+  const tablet = client(app);
+  await tablet.post('/api/v1/devices/request', { memberId: mia.id, deviceName: 'Tablet' });
+  const id = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.name === 'Tablet').id;
+  await admin.post(`/api/v1/devices/${id}/members/${mia.id}`, { decision: 'approve' });
+  // Leo never asked: an admin can still let him use the tablet.
+  assert.equal((await admin.post(`/api/v1/devices/${id}/members/${leo.id}`, { decision: 'approve' })).statusCode, 200);
+  assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 200);
+
+  assert.deepEqual((await admin.patch(`/api/v1/devices/${id}`, { name: '  Kids tablet ' })).json(), { id, name: 'Kids tablet' });
+  assert.equal((await admin.patch(`/api/v1/devices/${id}`, { name: '   ' })).statusCode, 400);
+  assert.equal((await admin.patch('/api/v1/devices/nope', { name: 'X' })).statusCode, 404);
+  assert.equal((await tablet.patch(`/api/v1/devices/${id}`, { name: 'Mine' })).statusCode, 403);
+
+  // Turning Mia off ends her session there; the tablet and Leo stay.
+  assert.equal((await admin.post(`/api/v1/devices/${id}/members/${mia.id}`, { decision: 'reject' })).statusCode, 200);
+  assert.equal((await tablet.get('/api/v1/members')).statusCode, 401);
+  assert.equal((await tablet.post('/api/v1/session', { memberId: mia.id, pin: '2468' })).statusCode, 403);
+  assert.equal((await tablet.post('/api/v1/session', { memberId: leo.id, pin: '1357' })).statusCode, 200);
+  const device = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.id === id);
+  assert.equal(device.name, 'Kids tablet');
+  assert.deepEqual(device.members.map((m) => [m.memberId, m.status]).sort(), [[leo.id, 'approved'], [mia.id, 'rejected']].sort());
+
+  // Turning someone off needs a link; an admin can't lock themselves out of the device in hand.
+  const admins = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.current).id;
+  assert.equal((await admin.post(`/api/v1/devices/${admins}/members/${adminId}`, { decision: 'reject' })).statusCode, 409);
+  assert.equal((await admin.post(`/api/v1/devices/${admins}/members/${mia.id}`, { decision: 'reject' })).statusCode, 404);
+
+  const actions = (await admin.get('/api/v1/audit')).json().entries.map((e) => e.action);
+  assert.ok(actions.includes('device.renamed') && actions.includes('device.rejected'));
+});
