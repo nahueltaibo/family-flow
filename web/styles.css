@@ -418,3 +418,18 @@ h2 + .device { border-top: 0; }
 /* The calendar needs its width, so on that page the side panel opens over it. */
 .app-shell.drawer-open.overlay-drawer .shell-main { padding-right: 32px; }
 .app-shell.drawer-open.overlay-drawer .columns { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+
+/* --- Today on a laptop (option A) --- */
+.today-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px 28px; align-items: start; }
+.top-chip { min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: 500 14px/1 Inter, sans-serif; white-space: nowrap; }
+button.top-chip { cursor: pointer; }
+.waiting-chip { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.alert-chip { border-color: var(--critical); color: var(--critical); font-weight: 600; }
+.list-link { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 10px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 600 16px/24px Inter, sans-serif; text-align: left; cursor: pointer; }
+h2 + .list-link { border-top: 0; }
+.list-link:hover { background: var(--surface); }
+@media (min-width: 1024px) {
+  .today-a { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+  .app-shell.drawer-open .today-a { grid-template-columns: minmax(0, 1fr); }
+  .topbar .top-chip { flex: none; }
+}

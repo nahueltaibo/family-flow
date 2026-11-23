@@ -14,6 +14,21 @@ function field(label, input) {
   return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input);
 }
 
+/** Opens this list next time the Lists panel draws. */
+export function showList(id) { openListId = id; }
+
+/** Each list's name and what's left on it, for the laptop's Today page. */
+export async function listsSummary(ctx) {
+  const { lists } = await api('/lists');
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Lists'),
+    lists.map((l) => h('button', {
+      class: 'list-link', type: 'button',
+      onclick: () => { showList(l.id); ctx.goSection('lists'); },
+    }, h('span', { class: 'grow' }, l.name),
+    h('span', { class: 'muted' }, l.open ? `${l.open} ${l.kind === 'shopping' ? (l.open === 1 ? 'item' : 'items') : 'open'}` : 'Empty'), h('span', { 'aria-hidden': 'true' }, '›'))));
+}
+
 export async function listsPanel(ctx) {
   const { lists } = await api('/lists');
   if (!lists.some((l) => l.id === openListId)) openListId = lists[0].id;

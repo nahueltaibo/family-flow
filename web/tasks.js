@@ -168,7 +168,7 @@ export function todayPanel(ctx) {
     ctx.form === 'task' && taskForm(ctx),
     people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
     waitingTotal > 0 && h('p', { class: 'chip chip-accent' }, `${waitingTotal} ${waitingTotal === 1 ? 'task is' : 'tasks are'} waiting for your OK`),
-    people.map((m) => {
+    h('div', { class: 'today-people' }, people.map((m) => {
       const theirs = ctx.tasks.tasks.filter((t) => t.memberId === m.id);
       const s = summarize(theirs);
       return h('div', { class: 'person-tasks' },
@@ -181,7 +181,7 @@ export function todayPanel(ctx) {
           'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
         }, h('span', { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%;background:${m.color}` })),
         theirs.map(row));
-    }),
+    })),
     error);
 }
 
