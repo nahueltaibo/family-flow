@@ -198,8 +198,8 @@ function foldedRows(ctx, memberId, tasks, row) {
       class: 'fold good', type: 'button', 'aria-expanded': String(open),
       onclick: () => { if (open) openDone.delete(memberId); else openDone.add(memberId); ctx.rerender(); },
     }, open ? `✓ ${done.length} done · hide` : `✓ ${done.length} done · show`),
-    open && done.map(row),
-    rest.map(row),
+    ...(open ? done.map(row) : []),
+    ...rest.map(row),
   ];
 }
 

@@ -414,7 +414,7 @@ h2 + .device { border-top: 0; }
 .app-shell.drawer-open.overlay-drawer .shell-main { padding-right: 32px; }
 .app-shell.drawer-open.overlay-drawer .columns { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
 
-.today-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px 28px; align-items: start; }
+.today-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 8px 28px; align-items: start; }
 .top-chip { min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: 500 14px/1 Inter, sans-serif; white-space: nowrap; }
 button.top-chip { cursor: pointer; }
 .waiting-chip { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -459,7 +459,8 @@ h2 + .list-link { border-top: 0; }
 
 @media (min-width: 1024px) {
   /* The app stops growing at 1920 px; wider screens center it. */
-  .app-shell { max-width: 1920px; margin: 0 auto; }
+  .app-shell { width: 100%; max-width: 1920px; margin: 0 auto; }
+  .side { overflow-x: hidden; }
   .app-shell.menu-folded { grid-template-columns: 72px minmax(0, 1fr); }
   .side { gap: 16px; }
   .side-toggle { margin-top: auto; min-height: var(--tap); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-muted); font: 600 18px/1 Inter, sans-serif; cursor: pointer; }

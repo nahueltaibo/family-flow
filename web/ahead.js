@@ -75,7 +75,7 @@ export async function weekStrip(ctx, { onlyFor = null } = {}) {
       past.length > 0 && h('button', {
         class: 'fold', type: 'button',
         onclick: () => { if (openEarlier.has(date)) openEarlier.delete(date); else openEarlier.add(date); ctx.rerender(); },
-      }, openEarlier.has(date) ? 'Hide earlier' : `↑ ${past.length} earlier · show`),
+      }, openEarlier.has(date) ? `↑ ${past.length} earlier · hide` : `↑ ${past.length} earlier · show`),
       shown.map(row),
       !events.length && h('span', { class: 'muted small' }, 'Nothing planned'));
   };
