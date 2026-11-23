@@ -12,6 +12,7 @@ function entryText(e) {
     redeem: `Spent on ${e.note}`,
     payout: e.note ? `Used: ${e.note}` : 'Used',
     correction: e.note ? `Correction: ${e.note}` : 'Correction',
+    penalty: `Taken: ${e.note}`,
   }[e.reason];
   return [what, `${sign}${amount}`];
 }
@@ -96,8 +97,11 @@ export async function rewardsPanel(ctx) {
     .map((r) => ({ ...r, member: name(r.memberId) }))
     .filter((r) => r.member && (r.member.role === 'kid' || r.points));
 
+  const kids = kidsFirst.filter((r) => r.member.role === 'kid');
   return h('section', { class: 'panel' },
-    h('h2', {}, 'Rewards'),
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Rewards'),
+      kids.length > 0 && ctx.form !== 'take' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('take') }, 'Take stars')),
+    ctx.form === 'take' && takeStarsForm(ctx, kids, (await api('/rewards/rules')).rules),
     overview.requests.length > 0 && h('div', { class: 'panel accent inner' },
       h('b', {}, 'Asking to spend stars'),
       overview.requests.map((r) => h('div', { class: 'item' },
@@ -194,6 +198,126 @@ function bonusForm(ctx, current) {
     () => api('/rewards/settings', { method: 'PATCH', body: { bonusPoints: Math.round(Number(points.value)) } }), 'Save');
 }
 
+// --- Parents: taking stars by house rule --------------------------------------
+
+/** "Not sharing the tablet" reads as "…: not sharing the tablet" mid-sentence, as the server writes it. */
+const midSentence = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
+const usedText = (n) => (n === 0 ? 'New' : n === 1 ? '1 time' : `${n} times`);
+
+function takeStarsForm(ctx, kids, rules) {
+  const me = ctx.state.member;
+  let kid = kids[0];
+  // A rule's id, or 'other' for "Something else".
+  let choice = rules[0]?.id ?? 'other';
+  const name = `rule-${++fieldCount}`;
+  const from = h('div', { class: 'chips', role: 'group', 'aria-label': 'From' });
+  const paintFrom = () => from.replaceChildren(...kids.map((r) => h('button', {
+    class: 'chip-btn who-chip', type: 'button', 'aria-pressed': String(r === kid),
+    onclick: () => { kid = r; paintFrom(); paint(); },
+  }, avatar(r.member), `${r.member.name} · ${starsText(r.points)}`)));
+
+  const otherTitle = h('input', { maxLength: 60, placeholder: 'What happened', 'aria-label': 'What happened' });
+  const otherCost = h('input', { type: 'number', min: 1, step: 1, value: 10, 'aria-label': 'Stars to take', class: 'cost-input' });
+  const save = h('input', { type: 'checkbox', checked: true });
+  const note = h('input', { maxLength: 80, placeholder: 'What happened' });
+  const noteLabel = h('label', {}, '');
+  note.id = `reward-field-${++fieldCount}`;
+  noteLabel.htmlFor = note.id;
+  const preview = h('p', { class: 'take-preview' });
+  const submit = h('button', { class: 'btn btn-critical', type: 'submit' }, 'Take stars');
+  const otherBox = h('div', { class: 'stack other-fields' },
+    h('div', { class: 'row' }, otherTitle, otherCost),
+    h('label', { class: 'check' }, save, 'Save as a house rule, so it’s one tap next time'));
+
+  const radio = (value, ...children) => h('label', { class: 'rule-choice' },
+    h('input', { type: 'radio', name, value, checked: choice === value, onchange: () => { choice = value; paint(); } }), ...children);
+  const list = h('div', { class: 'stack', role: 'radiogroup', 'aria-label': 'Which rule' },
+    rules.map((r) => radio(r.id, h('span', { class: 'grow' }, r.title), h('span', { class: 'muted small' }, usedText(r.uses)), h('span', { class: 'take-cost' }, `−${r.cost} ★`))),
+    h('div', { class: 'rule-choice other' }, radio('other', h('b', {}, 'Something else')), otherBox));
+
+  const picked = () => (choice === 'other'
+    ? { title: otherTitle.value.trim(), cost: Math.round(Number(otherCost.value)) || 0 }
+    : rules.find((r) => r.id === choice));
+  function paint() {
+    const { title, cost } = picked();
+    const amount = Math.min(cost, kid.points);
+    otherBox.hidden = choice !== 'other';
+    noteLabel.textContent = `Note for ${kid.member.name} (optional)`;
+    preview.textContent = kid.points <= 0 ? `${kid.member.name} has no stars to take.`
+      : `${kid.member.name} sees: “${me.name} took ${amount} ${amount === 1 ? 'star' : 'stars'}: ${midSentence(title || '…')}.” Stars never go below 0.`;
+    submit.textContent = `Take ${amount} ${amount === 1 ? 'star' : 'stars'}`;
+    submit.disabled = kid.points <= 0;
+  }
+  otherTitle.addEventListener('input', paint);
+  otherCost.addEventListener('input', paint);
+  paintFrom();
+  paint();
+
+  const error = errorLine();
+  return h('form', {
+    class: 'subform take-form',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const body = { memberId: kid.memberId, note: note.value.trim() || null };
+      if (choice === 'other') {
+        const { title, cost } = picked();
+        if (!title || cost < 1) return fail(error, 'Say what happened and how many stars.');
+        Object.assign(body, { title, cost, save: save.checked });
+      } else body.ruleId = choice;
+      try {
+        await api('/rewards/penalties', { method: 'POST', body });
+        ctx.closeForm();
+        await ctx.refresh();
+      } catch (err) {
+        fail(error, err.message);
+      }
+    },
+  },
+  h('h3', { class: 'form-title' }, 'Take stars'),
+  h('div', { class: 'field' }, h('span', {}, 'From'), from),
+  h('div', { class: 'field' }, h('span', {}, h('b', {}, 'Which rule'), h('span', { class: 'muted' }, ' · most used first')), list),
+  h('div', { class: 'field' }, noteLabel, note),
+  preview, error,
+  h('div', { class: 'row' }, submit, h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
+}
+
+function fail(line, message) {
+  line.textContent = message;
+  line.hidden = false;
+}
+
+/** Fixed costs for Take stars, most used first. New ones come from "Something else". */
+export async function houseRulesPanel(ctx) {
+  const { rules } = await api('/rewards/rules');
+  const rule = (r) => (ctx.form === `rule:${r.id}` ? ruleForm(ctx, r) : h('div', { class: 'item' },
+    h('span', { class: 'grow' }, r.title),
+    h('span', { class: 'muted small' }, usedText(r.uses)),
+    h('span', { class: 'take-cost' }, `−${r.cost} ★`),
+    h('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${r.title}`, onclick: () => ctx.openForm(`rule:${r.id}`) }, 'Edit')));
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'House rules'),
+    h('p', { class: 'muted small' }, 'Fixed costs for Take stars, most used first. New ones come from “Something else”.'),
+    rules.length ? rules.map(rule) : h('p', { class: 'muted' }, 'No house rules yet.'));
+}
+
+function ruleForm(ctx, r) {
+  const title = h('input', { required: true, maxLength: 60, value: r.title });
+  const cost = h('input', { type: 'number', min: 1, step: 1, required: true, value: r.cost });
+  return formShell(ctx, [field('Rule', title), field('Stars it takes', cost)],
+    () => api(`/rewards/rules/${r.id}`, { method: 'PATCH', body: { title: title.value, cost: Math.round(Number(cost.value)) } }), 'Save',
+    h('button', {
+      class: 'btn btn-danger',
+      type: 'button',
+      onclick: async () => {
+        if (!confirm(`Remove the rule “${r.title}”? Stars already taken stay taken.`)) return;
+        await api(`/rewards/rules/${r.id}`, { method: 'DELETE' });
+        ctx.closeForm();
+        await ctx.refresh();
+      },
+    }, 'Remove'));
+}
+
 // --- Parents: the week ----------------------------------------------------------
 
 let weekOffset = 0;
@@ -222,7 +346,8 @@ export async function weekPanel(ctx, today) {
             `${s.onTime} on time`, s.waiting && `${s.waiting} waiting for you`, `${s.late} late`, `${s.missed} missed of ${s.tasks}`,
             `${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`,
           ].filter(Boolean).join(' · ')),
-          h('span', { class: 'muted small block' }, [`Earned ${starsText(s.earned)}`, `spent ${starsText(s.spent)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
+          h('span', { class: 'muted small block' }, [`Earned ${starsText(s.earned)}`, s.jobs && `${s.jobs} ${s.jobs === 1 ? 'job' : 'jobs'}`, `spent ${starsText(s.spent)}`,
+            s.taken && `taken ${starsText(s.taken)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
     }));
 }
 

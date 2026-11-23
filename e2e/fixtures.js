@@ -47,6 +47,23 @@ export async function addTask(request, member, title, { needsApproval = false, s
   return task;
 }
 
+/** In the task form's Who, picks only this person: "Any kid" first clears the others, then the name replaces it. */
+export async function pickOnly(form, name) {
+  const who = form.getByRole('group', { name: 'Who' });
+  if ((await who.getByRole('button', { name: 'Any kid' }).getAttribute('aria-pressed')) !== 'true') await who.getByRole('button', { name: 'Any kid' }).click();
+  await who.getByRole('button', { name, exact: true }).click();
+  await expect(who.getByRole('button', { name: 'Any kid' })).toHaveAttribute('aria-pressed', 'false');
+}
+
+/** An optional task on the job board for these kids, open all day. */
+export async function addJob(request, members, title, { claim = 'one', stars = 20, requiredFirst = true, needsApproval = false } = {}) {
+  const { routine } = await call(request, 'POST', '/routines', {
+    title, icon: '🧰', kind: 'optional', claim, memberIds: members.map((m) => m.id), date: await today(request),
+    showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: stars }, requiredFirst, needsApproval,
+  });
+  return routine;
+}
+
 /** Types a PIN on the keypad in `scope`, a page or a dialog. */
 export async function enterPin(scope, pin) {
   for (const digit of pin) await scope.getByRole('button', { name: digit, exact: true }).click();

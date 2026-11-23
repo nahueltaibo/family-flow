@@ -1,4 +1,4 @@
-import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
+import { addTask, call, ensureMember, expect, openSection, pickOnly, test, today } from './fixtures.js';
 
 let milo;
 test.beforeEach(async ({ admin }) => {
@@ -16,13 +16,15 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await page.goto('/');
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
-  await form.getByLabel('For', { exact: true }).selectOption({ label: 'Milo' });
-  await form.getByLabel('Title').fill('Feed the fish');
+  // From Today the form starts as a one-off for today.
+  await expect(form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Once' })).toHaveAttribute('aria-pressed', 'true');
+  await form.getByLabel('What', { exact: true }).fill('Feed the fish');
+  await pickOnly(form, 'Milo');
   await form.getByLabel('Shows at').fill('00:00');
-  await form.getByLabel('Due at').fill('23:58');
-  await form.getByLabel('Expires at').fill('23:59');
-  await form.getByLabel('Stars').fill('3');
-  await form.getByRole('button', { name: 'Add task' }).click();
+  await form.getByLabel('Due', { exact: true }).fill('23:58');
+  await form.getByLabel('Gone at').fill('23:59');
+  await form.getByLabel('Stars', { exact: true }).fill('3');
+  await form.getByRole('button', { name: 'Save task' }).click();
   await expect(form).toBeHidden();
   await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Feed the fish');
 
@@ -68,22 +70,24 @@ test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
   await expect(await doneCard(kid, 'Pack the lunch')).toContainText('Done on time');
 });
 
-test('a parent adds a routine and it shows up in today’s tasks', async ({ page }) => {
+test('a parent adds a repeating task and it shows up in today’s tasks', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
-  await page.getByRole('button', { name: 'Add a routine' }).click();
+  await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
-  await form.getByLabel('Title').fill('Brush teeth');
-  await form.getByRole('group', { name: 'For' }).getByLabel('Milo').check();
+  await form.getByLabel('What', { exact: true }).fill('Brush teeth');
+  await pickOnly(form, 'Milo');
+  await expect(form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Repeats' })).toHaveAttribute('aria-pressed', 'true');
   const types = form.getByRole('group', { name: 'Day types' });
-  for (const type of ['School', 'Work', 'Weekend', 'Holiday']) await types.getByLabel(type).check();
+  for (const type of ['Work', 'Weekend', 'Holiday']) await types.getByRole('button', { name: type }).click();
   await form.getByLabel('Shows at').fill('00:00');
-  await form.getByLabel('Due at').fill('23:58');
-  await form.getByLabel('Expires at').fill('23:59');
-  await form.getByRole('button', { name: 'Add routine' }).click();
+  await form.getByLabel('Due', { exact: true }).fill('23:58');
+  await form.getByLabel('Gone at').fill('23:59');
+  await form.getByRole('button', { name: 'Save task' }).click();
   await expect(form).toBeHidden();
-  const routines = page.locator('section', { has: page.getByRole('heading', { name: 'Routines' }) });
-  await expect(routines.locator('.item', { hasText: 'Brush teeth' })).toContainText('Milo');
+  const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
+  await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('Milo');
+  await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('School, Work, Weekend, Holiday');
 
   await openSection(page, 'Today');
   await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Brush teeth');
