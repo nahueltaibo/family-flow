@@ -21,6 +21,7 @@
   --radius-lg: 22px;
   --tap-adult: 44px;
   --tap-kid: 56px;
+  --kid-rail: 104px;
   color-scheme: light;
 }
 
@@ -586,7 +587,6 @@ h2 + .list-link { border-top: 0; }
 .narrow-head .hello { font-size: 24px; line-height: 30px; }
 .narrow-head .btn { flex: none; }
 .stars-chip { border-color: transparent; background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; }
-.back { align-self: flex-start; }
 .wear-card { flex-direction: row; align-items: center; gap: 14px; }
 .wear-icon { font-size: 44px; line-height: 48px; }
 .wear-card .block:last-child { font-weight: 600; }
@@ -596,6 +596,24 @@ h2 + .list-link { border-top: 0; }
 .tabbar button[aria-current="page"] { color: var(--accent); }
 .tab-badge { position: absolute; top: 2px; left: 55%; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 18px; }
 body.with-tabbar .page { padding-bottom: 96px; }
+/* A kid's menu: five tabs under 1024 px, a rail that never folds from 1024 px. */
+.kid-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
+.kid-item { position: relative; min-height: 60px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; text-align: center; cursor: pointer; }
+.kid-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kid-item[aria-current="page"] { color: var(--accent); }
+.kid-emoji { width: 52px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 24px; line-height: 1; }
+.kid-tabs .kid-item[aria-current="page"] .kid-emoji { background: var(--accent-soft); }
+.kid-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px Inter, sans-serif; font-variant-numeric: tabular-nums; }
+body.with-kid-tabs .page { padding-bottom: 104px; }
+body.kid-rail-on .page { max-width: none; padding: 0; }
+body.kid-rail-on .brand { display: none; }
+.kid-shell { width: 100%; max-width: 1920px; margin: 0 auto; display: grid; grid-template-columns: var(--kid-rail) minmax(0, 1fr); min-height: 100vh; }
+.kid-rail { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 16px 8px; background: var(--surface-raised); border-right: 1px solid var(--line); }
+.kid-rail .kid-item { min-height: 72px; }
+.kid-rail .kid-item[aria-current="page"] { background: var(--accent-soft); }
+.kid-me { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font: 600 14px/18px Inter, sans-serif; text-align: center; overflow-wrap: anywhere; }
+.kid-rail-end { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+.kid-main { min-width: 0; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
 body:not(.shell) .coming-up { overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; flex: none; }
 body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 @media (min-width: 640px) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { columnCount, dealColumns, layoutOf, sectionsFor } from '../web/layout.js';
+import { can } from '../src/permissions.js';
+import { KID_SECTIONS, columnCount, dealColumns, layoutOf, sectionsFor } from '../web/layout.js';
 import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
 
 test('each width gets its layout, and columns never outnumber panels', () => {
@@ -24,6 +25,16 @@ test('only admins see the family and devices section', () => {
   assert.ok(keys('admin').includes('family'));
   assert.ok(!keys('parent').includes('family'));
   assert.equal(keys('parent')[0], 'today');
+});
+
+test('a kid’s menu holds only sections a kid can open, the job board second', () => {
+  const needs = { today: 'tasks.read', jobs: 'tasks.read', rewards: 'rewards.read', calendar: 'events.read', lists: 'lists.read', notifications: 'session.own' };
+  assert.deepEqual(KID_SECTIONS.map((s) => s.key), Object.keys(needs));
+  for (const s of KID_SECTIONS) assert.ok(can('kid', needs[s.key]), s.key);
+  assert.deepEqual(KID_SECTIONS[1], { key: 'jobs', label: 'Job board', emoji: '🧰' });
+  // Parent-only sections stay off it.
+  for (const key of ['routines', 'family', 'claude', 'activity']) assert.ok(!KID_SECTIONS.some((s) => s.key === key), key);
+  assert.ok(!can('kid', 'audit.read') && !can('kid', 'routines.manage'));
 });
 
 const tz = 'America/Toronto';

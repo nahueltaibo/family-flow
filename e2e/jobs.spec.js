@@ -39,7 +39,7 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await expect(board(kid).getByRole('status')).toContainText('Finish your task first');
   await expect(board(kid).getByRole('button', { name: 'I’ll do it: Wash the car' })).toBeDisabled();
 
-  await kid.getByRole('button', { name: '‹ Back' }).click();
+  await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
   await kid.getByRole('button', { name: 'Done: Tidy your room' }).click();
   await expect(entry).toContainText('1 job for extra stars');
   await entry.getByRole('button', { name: /Job board/ }).click();
@@ -61,7 +61,7 @@ test('one kid takes a job, the other sees it taken, and "each" jobs need no taki
   await addJob(admin, [ezra, nell], 'Make your bed', { claim: 'each', stars: 5 });
 
   const kid = await devices.as(nell);
-  await kid.getByRole('button', { name: /Job board/ }).click();
+  await kid.locator('.job-entry').getByRole('button', { name: /Job board/ }).click();
   await board(kid).getByRole('button', { name: 'I’ll do it: Sweep the porch' }).click();
   await expect(board(kid).locator('.job-held')).toContainText('Sweep the porch');
   // One job at a time, but "each" jobs don't count.
@@ -76,7 +76,7 @@ test('one kid takes a job, the other sees it taken, and "each" jobs need no taki
   await board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' }).click();
 
   const other = await devices.as(ezra);
-  await other.getByRole('button', { name: /Job board/ }).click();
+  await other.locator('.job-entry').getByRole('button', { name: /Job board/ }).click();
   await expect(board(other).locator('.job-line.sunken', { hasText: 'Rake the leaves' })).toBeVisible();
   await expect(board(other).getByRole('button', { name: 'I’ll do it: Sweep the porch' })).toBeEnabled();
   await expect(board(other).getByRole('button', { name: 'Done: Make your bed' })).toBeEnabled();
