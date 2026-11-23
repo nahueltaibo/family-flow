@@ -139,3 +139,21 @@ test('a family’s own credential is sealed, used for its email, and never shown
   assert.ok(log.includes('ai.credential.set') && log.includes('ai.credential.removed'));
   assert.ok(!JSON.stringify((await admin.get('/api/v1/audit')).json()).includes('FAKE'));
 });
+
+test('a token pasted with breaks or spaces is saved as one line, and odd characters are refused', async () => {
+  const { db, app, admin, calls, deliver } = await family();
+  const wrapped = `  ${FAKE_TOKEN.slice(0, 9)}\r\n${FAKE_TOKEN.slice(9, 15)}  ${FAKE_TOKEN.slice(15)}\n`;
+  const set = (await admin.put('/api/v1/ai/credential', { kind: 'subscription', secret: wrapped })).json();
+  assert.equal(set.credential.hint, 'abcd');
+  await deliver(email('<w1@example.org>'));
+  assert.deepEqual(calls.at(-1).credential, { kind: 'subscription', secret: FAKE_TOKEN });
+
+  const bad = await admin.put('/api/v1/ai/credential', { kind: 'subscription', secret: `${FAKE_TOKEN}​"x` });
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.json().error, /as one line/);
+
+  // A token saved before this fix, with a space inside, is still used cleaned.
+  db.prepare('UPDATE households SET ai_credential_enc = ?').run(app.secrets.encrypt(`${FAKE_TOKEN.slice(0, 15)} ${FAKE_TOKEN.slice(15)}`));
+  await deliver(email('<w2@example.org>'));
+  assert.deepEqual(calls.at(-1).credential, { kind: 'subscription', secret: FAKE_TOKEN });
+});
