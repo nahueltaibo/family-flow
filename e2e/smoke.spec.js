@@ -1,4 +1,4 @@
-import { ADMIN, expect, test } from './fixtures.js';
+import { ADMIN, call, expect, openSection, test } from './fixtures.js';
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 } });
@@ -25,5 +25,31 @@ test.describe('in dark mode', () => {
     await expect(page.getByRole('heading', { name: `Hi, ${ADMIN.name}` })).toBeVisible();
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 23, 26)');
     await expect(page.locator('body')).toHaveCSS('color', 'rgb(238, 242, 241)');
+  });
+});
+
+test.describe('with Dark picked for this device on a light system', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('every colour switches to Night, the tinted fills too', async ({ page, admin }) => {
+    const { device } = await call(admin, 'GET', '/session');
+    try {
+      await page.goto('/');
+      await openSection(page, 'Family and devices');
+      const picker = page.getByRole('combobox', { name: `Theme on ${device.name}` });
+      await picker.selectOption('dark');
+      // The picker is disabled until the save and the redraw are done; reloading sooner aborts them.
+      await expect(picker).toBeEnabled();
+      await expect(picker).toHaveValue('dark');
+      await page.reload();
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 23, 26)');
+      const vars = await page.evaluate(() => {
+        const style = getComputedStyle(document.documentElement);
+        return ['--accent-soft', '--surface-sunken', '--points', '--points-soft'].map((name) => style.getPropertyValue(name).trim());
+      });
+      expect(vars).toEqual(['#1e3b41', '#242c30', '#f2c14e', '#3b3121']);
+    } finally {
+      await call(admin, 'PATCH', `/devices/${device.id}`, { theme: 'system' });
+    }
   });
 });
