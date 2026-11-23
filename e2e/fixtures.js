@@ -1,0 +1,97 @@
+import { test as base, expect } from '@playwright/test';
+
+export { expect };
+
+// Made-up family. Never use real names or PINs here.
+export const FAMILY = 'The Rivers';
+export const ADMIN = { name: 'Dana', pin: '2468' };
+export const ADMIN_STATE = 'e2e/.auth/admin.json';
+
+const COLORS = ['#f2a65a', '#7fd1ae', '#d7a6f5', '#f4e3a1', '#f28b82'];
+
+/** A zone where it's about noon now, so a task open 00:00–23:59 stays open for the whole run. */
+export function noonZone(now = new Date()) {
+  const offset = 12 - now.getUTCHours();
+  if (offset === 0) return 'Etc/GMT';
+  // Etc/GMT signs are inverted: Etc/GMT-5 is UTC+5.
+  return offset > 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+}
+
+/** Calls the API with a context's cookies, and throws on a refusal. */
+export async function call(request, method, url, data) {
+  const res = await request.fetch(`/api/v1${url}`, { method, data });
+  if (!res.ok()) throw new Error(`${method} ${url}: ${res.status()} ${await res.text()}`);
+  return res.status() === 204 ? {} : res.json();
+}
+
+/** The member with this name, created first if the family doesn't have them yet. */
+export async function ensureMember(request, { name, role = 'kid', pin }) {
+  const { members } = await call(request, 'GET', '/members');
+  const found = members.find((m) => m.name === name);
+  if (found) return { ...found, pin };
+  const color = COLORS[members.length % COLORS.length];
+  const { member } = await call(request, 'POST', '/members', { name, role, pin, color });
+  return { ...member, pin };
+}
+
+export async function today(request) {
+  return (await call(request, 'GET', '/tasks')).today;
+}
+
+/** A one-off task for today that's open all day. */
+export async function addTask(request, member, title, { needsApproval = false, stars = 5 } = {}) {
+  const { task } = await call(request, 'POST', '/tasks', {
+    memberId: member.id, date: await today(request), title, icon: '⭐',
+    showAt: '00:00', dueAt: '23:58', expiresAt: '23:59', reward: { amount: stars }, needsApproval,
+  });
+  return task;
+}
+
+/** Types a PIN on the keypad in `scope`, a page or a dialog. */
+export async function enterPin(scope, pin) {
+  for (const digit of pin) await scope.getByRole('button', { name: digit, exact: true }).click();
+}
+
+/** Opens a section from the laptop side menu. */
+export async function openSection(page, label) {
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: label, exact: true }).click();
+}
+
+export const test = base.extend({
+  // A dialog from confirm() is always accepted; a test that needs a refusal handles it itself.
+  page: async ({ page }, use) => {
+    page.on('dialog', (d) => d.accept());
+    await use(page);
+  },
+
+  /** The admin's API client, sharing the admin page's cookies. */
+  admin: async ({ page }, use) => {
+    await use(page.request);
+  },
+
+  /**
+   * Other devices, each its own browser context with no cookies.
+   * `as(member)` asks for access, has the admin approve it and signs in.
+   */
+  devices: async ({ browser, page }, use) => {
+    const opened = [];
+    const blank = async (options = {}) => {
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, ...options });
+      opened.push(context);
+      const devicePage = await context.newPage();
+      devicePage.on('dialog', (d) => d.accept());
+      return devicePage;
+    };
+    const as = async (member, { signIn = true, ...options } = {}) => {
+      const devicePage = await blank(options);
+      await call(devicePage.request, 'POST', '/devices/request', { memberId: member.id, deviceName: `${member.name} tablet` });
+      const { device } = await call(devicePage.request, 'GET', '/session');
+      await call(page.request, 'POST', `/devices/${device.id}/members/${member.id}`, { decision: 'approve' });
+      if (signIn) await call(devicePage.request, 'POST', '/session', { memberId: member.id, pin: member.pin });
+      await devicePage.goto('/');
+      return devicePage;
+    };
+    await use({ blank, as });
+    for (const context of opened) await context.close();
+  },
+});
