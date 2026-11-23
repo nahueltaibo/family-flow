@@ -374,23 +374,116 @@ function routineForm(ctx, routine) {
 
 // --- Parents: day types -------------------------------------------------------
 
+const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const daysView = { month: null, selected: null };
+
+/** The 42 dates of a Monday-first, six-week grid around a month ("2026-11"). */
+export function monthGrid(month) {
+  const first = `${month}-01`;
+  const start = addDays(first, -((new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7));
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}
+
+/** The range the Days panel fetches: the grid of the month on screen. */
+export function daysRange(today) {
+  daysView.month ??= today.slice(0, 7);
+  const grid = monthGrid(daysView.month);
+  return { from: grid[0], to: grid[41] };
+}
+
+/** One kind per set of day types, for the cell fill. A holiday wins over the rest. */
+export function dayKind(types) {
+  for (const t of ['holiday', 'weekend', 'school']) if (types.includes(t)) return t;
+  return types.includes('work') ? 'work' : 'none';
+}
+const KIND_LABEL = { holiday: 'Holiday', weekend: 'Weekend', school: 'School', work: 'Work only', none: 'Nothing runs' };
+
+/** What a calendar cell shows for one day of `GET /days`. */
+export function dayCell(day, members) {
+  const shared = day.overrides.find((o) => !o.memberId);
+  const personal = day.overrides.filter((o) => o.memberId)
+    .map((o) => ({ ...o, member: members.find((m) => m.id === o.memberId) })).filter((o) => o.member);
+  const kind = dayKind(shared?.types ?? day.defaultTypes);
+  const note = shared?.note ?? (personal.length === 1 ? personal[0].note : null);
+  const label = [`${day.date}: ${KIND_LABEL[kind]}`, note, ...personal.map((o) => `changed for ${o.member.name}`)].filter(Boolean).join(', ');
+  return { kind, text: note || KIND_LABEL[kind], label, everyone: Boolean(shared), personal };
+}
+
 export function daysPanel(ctx, days) {
   const typesText = (types) => (types.length ? types.map((t) => DAY_TYPE_LABEL[t]).join(', ') : 'Nothing');
-  const label = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Days'),
+  const today = ctx.tasks.today;
+  const month = daysView.month ?? today.slice(0, 7);
+  const formDate = ctx.form?.startsWith('day:') ? ctx.form.slice(4) : null;
+  let selected = formDate ?? daysView.selected;
+  if (!days.some((d) => d.date === selected)) selected = today.slice(0, 7) === month ? today : `${month}-01`;
+  daysView.selected = selected;
+  // Moving away from a day drops its open form.
+  const go = (change) => { change(); ctx.closeForm(); ctx.rerender(); };
+  const moveMonth = (dir) => go(() => {
+    daysView.month = addDays(`${month}-15`, dir * 30).slice(0, 7);
+    daysView.selected = null;
+  });
+  const monthName = new Date(`${month}-15T12:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const day = days.find((d) => d.date === selected);
+
+  const key = (cls, text) => h('span', { class: 'dc-key' }, h('span', { class: `dc-swatch ${cls}`, 'aria-hidden': 'true' }), text);
+  const cell = (d) => {
+    const c = dayCell(d, ctx.state.members);
+    const cls = ['dc-cell', `k-${c.kind}`, d.date.slice(0, 7) !== month && 'other', d.date < today && 'past', d.date === today && 'today']
+      .filter(Boolean).join(' ');
+    return h('button', {
+      type: 'button', class: cls, 'aria-label': c.label, 'aria-pressed': String(d.date === selected),
+      onclick: () => go(() => { daysView.selected = d.date; }),
+    },
+    h('span', { class: 'dc-top' },
+      h('span', { class: 'dc-n' }, String(Number(d.date.slice(8)))),
+      c.everyone && h('span', { class: 'dc-ring', 'aria-hidden': 'true' })),
+    h('span', { class: 'dc-bottom' },
+      c.personal.slice(0, 2).map((o) => h('span', { class: 'dc-who', style: `background:${o.member.color}`, 'aria-hidden': 'true' },
+        o.member.avatar || o.member.name.slice(0, 1).toUpperCase())),
+      h('span', { class: 'dc-note' }, c.text)));
+  };
+
+  const detail = () => {
+    if (formDate === selected) return dayForm(ctx, day);
+    const shared = day.overrides.find((o) => !o.memberId);
+    const lines = [{ who: 'Everyone', types: shared?.types ?? day.defaultTypes, note: shared?.note }];
+    for (const o of day.overrides.filter((x) => x.memberId)) {
+      const m = ctx.state.members.find((x) => x.id === o.memberId);
+      if (m) lines.push({ who: m.name, types: o.types, note: o.note });
+    }
+    return h('div', { class: 'dc-detail' },
+      h('div', { class: 'grow' },
+        h('b', { class: 'block' }, new Date(`${selected}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
+        lines.map((l) => h('span', { class: 'small block' }, `${l.who}: ${typesText(l.types)}${l.note ? ` · ${l.note}` : ''}`))),
+      h('div', { class: 'row' },
+        day.overrides.length > 0 && h('button', {
+          class: 'btn',
+          type: 'button',
+          onclick: async () => {
+            for (const o of day.overrides) {
+              await api(`/days/${selected}${o.memberId ? `?memberId=${encodeURIComponent(o.memberId)}` : ''}`, { method: 'DELETE' });
+            }
+            await ctx.refresh();
+          },
+        }, 'Back to normal'),
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.openForm(`day:${selected}`) }, 'Change')));
+  };
+
+  return h('section', { class: 'panel days-cal' },
+    h('div', { class: 'row dc-head' },
+      h('h2', { class: 'grow' }, 'Days'),
+      h('button', { class: 'btn dc-nav', type: 'button', 'aria-label': 'Previous month', onclick: () => moveMonth(-1) }, '‹'),
+      h('b', { class: 'dc-month nowrap', 'aria-live': 'polite' }, monthName),
+      h('button', { class: 'btn dc-nav', type: 'button', 'aria-label': 'Next month', onclick: () => moveMonth(1) }, '›')),
     h('p', { class: 'muted small' }, 'Routines run on the day types you pick. Change a day for everyone, like a PD day, or for one person, like a sick day.'),
-    days.map((d) => {
-      if (ctx.form === `day:${d.date}`) return dayForm(ctx, d);
-      const shared = d.overrides.find((o) => !o.memberId);
-      const personal = d.overrides.filter((o) => o.memberId);
-      return h('div', { class: 'item' },
-        h('div', { class: 'grow' },
-          h('b', {}, label(d.date)),
-          h('span', { class: `small block${shared ? '' : ' muted'}` }, `${typesText(shared?.types ?? d.defaultTypes)}${shared?.note ? ` · ${shared.note}` : ''}`),
-          personal.map((o) => h('span', { class: 'small block' }, `${ctx.state.members.find((m) => m.id === o.memberId)?.name}: ${typesText(o.types)}${o.note ? ` · ${o.note}` : ''}`))),
-        h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`day:${d.date}`) }, 'Change'));
-    }));
+    h('div', { class: 'dc-legend' },
+      key('k-school', 'School and work'), key('k-weekend', 'Weekend'), key('k-holiday', 'Holiday'), key('k-work', 'Work only'),
+      key('ring', 'Changed for everyone'), key('who', 'Changed for one person')),
+    h('div', { class: 'dc-grid', role: 'group', 'aria-label': monthName },
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => h('span', { class: 'dc-wd', 'aria-hidden': 'true' }, w)),
+      days.map(cell)),
+    day && detail());
 }
 
 function dayForm(ctx, day) {
