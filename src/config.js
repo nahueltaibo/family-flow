@@ -10,13 +10,6 @@ export function loadConfig(env = process.env) {
     dbFile: path.join(dataDir, 'family-flow.db'),
     backupDir: path.join(dataDir, 'backups'),
     backupKeep: Number(env.FF_BACKUP_KEEP ?? 7),
-    // The off-site copy stays off until both are set: a folder from another machine, and the passphrase that seals it.
-    backupCopy: env.FF_BACKUP_COPY_DIR && env.FF_BACKUP_PASSPHRASE ? {
-      dir: path.resolve(env.FF_BACKUP_COPY_DIR),
-      passphrase: env.FF_BACKUP_PASSPHRASE,
-      keep: Number(env.FF_BACKUP_COPY_KEEP ?? 30),
-    } : null,
-    backupCopyHalfSet: Boolean(env.FF_BACKUP_COPY_DIR) !== Boolean(env.FF_BACKUP_PASSPHRASE),
     trustedProxies: parseTrustedProxies(env.FF_TRUSTED_PROXIES),
     rateLimitFactor: Number(env.FF_RATE_LIMIT_FACTOR ?? 1),
     // The mail agent stays off until a mailbox and its password are set.

@@ -21,9 +21,6 @@ It serves http://localhost:8071. The first visit shows the setup form, which cre
 | `HOST` | `0.0.0.0` | Interface to listen on |
 | `FF_DATA_DIR` | `./data` | Database and backups folder |
 | `FF_BACKUP_KEEP` | `7` | Daily snapshots to keep |
-| `FF_BACKUP_COPY_DIR` | off | A folder on another machine (a mounted NAS share, say) for an encrypted copy of each night's snapshot |
-| `FF_BACKUP_PASSPHRASE` | off | Seals those copies. Both this and the folder must be set. Keep it somewhere other than the server |
-| `FF_BACKUP_COPY_KEEP` | `30` | Encrypted copies to keep there |
 | `FF_TRUSTED_PROXIES` | nobody | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` and `-Proto` count, like the Cloudflare tunnel. Anyone else's are ignored |
 | `FF_RATE_LIMIT_FACTOR` | `1` | Scales the per-address limits; `0` turns them off. Only the e2e server raises it |
 
@@ -51,7 +48,6 @@ flowchart TD
 - **Change notices carry ids, never contents.** A page refetches through the API, so its permission checks always apply.
 - **Migrations** are numbered `.sql` files in `src/db/migrations/`. Each runs once, in order, inside a transaction.
 - **Backups** are one consistent snapshot a day in `data/backups/`. The homelab's nightly backup copies that folder, not the live database.
-- **Off-site copies:** with `FF_BACKUP_COPY_DIR` set, the newest snapshot also goes there, AES-256-GCM encrypted with `FF_BACKUP_PASSPHRASE`. It's checked hourly, so a missed night catches up. Read one back with `FF_BACKUP_PASSPHRASE=... node src/restore.js <copy.db.enc> <out.db>`.
 
 ## Accounts and devices
 

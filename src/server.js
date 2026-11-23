@@ -1,6 +1,6 @@
 import { buildApp } from './app.js';
 import { startOutsideRefresher } from './calendar.js';
-import { backupDaily, copyOffsite } from './backup.js';
+import { backupDaily } from './backup.js';
 import { rateLimiter } from './ratelimit.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
@@ -32,22 +32,14 @@ const app = buildApp({
 });
 
 // Hourly check, one snapshot per day: a restart never skips a day.
-const runBackup = async () => {
+const runBackup = () => {
   try {
     const { file, created } = backupDaily(db, config.backupDir, { keep: config.backupKeep });
     if (created) app.log.info({ file }, 'database backup written');
   } catch (err) {
     app.log.error(err, 'database backup failed');
   }
-  if (!config.backupCopy) return;
-  try {
-    const { file, copied } = await copyOffsite(config.backupDir, config.backupCopy.dir, config.backupCopy.passphrase, { keep: config.backupCopy.keep });
-    if (copied) app.log.info({ file }, 'encrypted backup copied off-site');
-  } catch (err) {
-    app.log.error(err, 'off-site backup copy failed');
-  }
 };
-if (config.backupCopyHalfSet) app.log.warn('off-site backup off: set both FF_BACKUP_COPY_DIR and FF_BACKUP_PASSPHRASE');
 if (!config.trustedProxies) app.log.info('no trusted proxies: X-Forwarded-* headers are ignored');
 runBackup();
 const backupTimer = setInterval(runBackup, HOUR_MS);
