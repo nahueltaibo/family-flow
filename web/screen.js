@@ -165,13 +165,13 @@ function parentMenu(ctx, task, kid) {
 
 /** Opens a kid's job board, or says nothing when they have no jobs today. */
 function jobsButton(ctx, kid, board) {
-  if (!board?.jobs.length) return null;
+  if (!board) return null;
   const open = board.jobs.filter((j) => j.status === 'open').length;
   const locked = board.jobs.some((j) => j.status === 'locked');
   return h('button', { class: 'kitchen-jobs', type: 'button', onclick: () => jobsSheet(ctx, kid) },
     h('span', { 'aria-hidden': 'true' }, '🧰'),
     h('span', { class: 'grow' }, 'Job board'),
-    h('span', { class: 'muted small' }, locked ? 'tasks first' : open ? `${open} open` : 'none open'));
+    h('span', { class: 'muted small' }, !board.jobs.length ? 'no jobs today' : locked ? 'tasks first' : open ? `${open} open` : 'none open'));
 }
 
 /** A tap ticks; holding it opens the parent options instead. */
