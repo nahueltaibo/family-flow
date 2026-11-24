@@ -65,4 +65,5 @@ Every PR that changes what someone sees or does links a test report for the area
 - **Record who changed what** with `recordAudit`. Never log a PIN.
 - **The front end stays build-free:** plain ES modules, and `h()` from `web/dom.js` so names can't inject markup.
 - **Merging to main deploys to family.taibo.ca on Fly.io.** Work on a branch and open a PR.
+- **Push once, when the change is ready.** Every push to an open PR runs Test and E2E on paid Actions minutes. Run `npm test` and `npm run e2e` locally first, and open the PR as a draft if you'll keep pushing: drafts skip CI until marked ready.
 - **Worktrees live in `worktrees/`** at the repo root, which git ignores: `git worktree add worktrees/<branch> -b <branch> origin/main`. Remove the worktree and its branch once the PR merges.
