@@ -278,7 +278,8 @@ flowchart TD
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
 - **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`.
-- **Sending through Resend:** Gmail still receives, but outgoing mail can go through another SMTP service that signs for your domain, so it lands in inboxes, not spam. Set `FF_SMTP_HOST=smtp.resend.com`, `FF_SMTP_USER=resend`, `FF_SMTP_PASSWORD` (a sending-only Resend key) and `FF_MAIL_FROM="Family Flow <family@mail.taibo.ca>"`. Every message's Reply-To is `FF_MAIL_ADDRESS`, so replies reach the inbox the agent reads. An invite's Reply-To is the inviter's confirmed address. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
+- **The address people email is `FF_MAIL_ADDRESS`:** `family@taibo.ca` on family.taibo.ca, routed to the Gmail account in `FF_MAIL_USER`. Settings › Claude and email shows it. With `FF_DEV_MAIL=1` it shows `FF_MAIL_ADDRESS`, or `family@localhost`.
+- **Sending through Resend:** Gmail still receives, but outgoing mail can go through another SMTP service that signs for your domain, so it lands in inboxes, not spam. Set `FF_SMTP_HOST=smtp.resend.com`, `FF_SMTP_USER=resend`, `FF_SMTP_PASSWORD` (a sending-only Resend key) and `FF_MAIL_FROM="Family Flow <family@mail.taibo.ca>"`. Every message's Reply-To is `FF_MAIL_ADDRESS`, so replies reach the inbox the agent reads. An invite's Reply-To is the inviter's confirmed address. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead, and reads no inbox.
 
 ## The shared screen
 

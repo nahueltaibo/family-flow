@@ -83,6 +83,7 @@ test('Claude and email in Settings has the family’s part; a parent who isn’t
   await openSettings(page, 'Claude and email');
   await expect(page.getByRole('heading', { name: 'The family’s Claude' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
+  await expect(page.getByText('Email or forward things to family@taibo.ca')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Claude and email' })).toHaveCount(0);
 
   const ellis = await ensureMember(admin, { name: 'Ellis', role: 'parent', pin: '3719' });
@@ -93,6 +94,7 @@ test('Claude and email in Settings has the family’s part; a parent who isn’t
   await menu.getByRole('link', { name: 'Claude and email' }).click();
   await expect(laptop.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
   await expect(laptop.getByRole('heading', { name: 'The family’s Claude' })).toHaveCount(0);
+  await expect(laptop.getByText('Email or forward things to family@taibo.ca')).toBeVisible();
   // A link to Settings opens Today instead.
   await laptop.goto('/#settings/devices');
   await expect(laptop.getByRole('heading', { name: 'Settings' })).toHaveCount(0);

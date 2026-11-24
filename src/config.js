@@ -37,6 +37,9 @@ export function loadConfig(env = process.env) {
         from: env.FF_MAIL_FROM,
       } : null,
     } : null,
+    // The address people email. With FF_DEV_MAIL it's only shown, since no inbox is read.
+    mailAddress: env.FF_MAIL_USER && env.FF_MAIL_PASSWORD ? env.FF_MAIL_ADDRESS || env.FF_MAIL_USER
+      : env.FF_DEV_MAIL === '1' ? env.FF_MAIL_ADDRESS || 'family@localhost' : null,
     claude: { bin: env.CLAUDE_BIN || 'claude', model: env.CLAUDE_MODEL || 'sonnet' },
     // Local testing only: mail the app sends is printed to the log instead, and no inbox is read.
     devMail: env.FF_DEV_MAIL === '1',
