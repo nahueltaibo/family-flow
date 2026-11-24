@@ -45,7 +45,7 @@ flowchart TD
     D -->|VACUUM INTO, daily| B[data/backups/]
 ```
 
-- **Every record belongs to a household.** One server can host more than one family later, without a rewrite.
+- **Every record belongs to a household.** One server hosts more than one family, and every query checks the household. A record from another family looks like it doesn't exist.
 - **Change notices carry ids, never contents.** A page refetches through the API, so its permission checks always apply.
 - **Migrations** are numbered `.sql` files in `src/db/migrations/`. Each runs once, in order, inside a transaction.
 - **Backups** are one consistent snapshot a day in `data/backups/`, named by the local date and taken between `FF_BACKUP_HOUR` and the hour after it in the server's time zone. The homelab's nightly backup at 03:00 copies that folder, not the live database. On the spring-forward night there's no 02:xx, so that day's snapshot lands after 03:00.
@@ -67,7 +67,7 @@ flowchart TD
 - **A new device sees no names.** Until an admin approves it, it gets no family name, no people and no PIN checks. That's what makes it safe to reach from the internet.
 - **A known device can ask for one more person**, and an admin approves that with a click.
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
-- **Tries are limited per address:** setup and joining 10 per 15 minutes, invite links 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
+- **Tries are limited per address:** setup and joining 10 per 15 minutes, pairing 30 per 15 minutes, making invite links 20 per 15 minutes, opening or accepting one 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
 - **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
@@ -75,7 +75,7 @@ flowchart TD
 - **An invite link** is `<origin>/#/invite/<token>`. It works once, for 7 days, until revoked. The server keeps only the token's hash and shows the link once.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
-- **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone, but only from the home network or Tailscale. From the internet the claim is off and no name shows.
+- **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone, but only from the home network or Tailscale. From the internet the claim is off and no name shows. Only the owner's family can claim, since the home network is theirs. A hosted family that's locked out asks the server owner.
 
 | Endpoint | Access | What it does |
 |---|---|---|
@@ -95,6 +95,8 @@ flowchart TD
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
 | `GET`, `POST /api/v1/invites` | super admin | List invite links with their status, or make one for a label like "The Smiths"; the link shows once |
 | `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite link |
+| `GET /api/v1/invites/:token` | open | Whether an invite link still works, and its label. Nothing else |
+| `POST /api/v1/invites/:token/accept` | open, from a device with no family | Create the invited family and its admin, as setup does, and sign them in here |
 | `GET /api/v1/members` | signed in | The family |
 | `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
 | `GET /api/v1/audit` | admin, parent | Activity log |
@@ -138,6 +140,23 @@ flowchart TD
 | `POST /api/v1/devices/:id/shared` | admin | Approve or turn down a family screen |
 | `PUT /api/v1/household/night` | admin | The screen's night hours |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
+
+### Hosting more families
+
+The server owner can host a friend's family, so the friend needs no server of their own.
+
+```mermaid
+flowchart TD
+    A[Owner makes an invite link<br/>in Settings › Families] --> B[Friend opens it on a device<br/>with no family yet]
+    B --> C[The setup form: family name,<br/>time zone, name, colour, PIN]
+    C --> D[A new family, with the friend<br/>as its admin on this device]
+    D --> E[They add people and pair devices<br/>with codes, as usual]
+```
+
+- **Each family sees only itself.** People, tasks, events, devices, notifications, mail and Claude use all stay in their own family. The owner can't read a hosted family's things either.
+- **A dead link says so.** A used, expired or revoked link shows a plain message and no form. A device that already has a family can't accept one.
+- **A join code joins the family whose admin types it in,** and nobody else's.
+- **Behind Cloudflare Access, add each invited admin's email** to the Access policy first. Access only lets in the emails it lists, so the friend can't open the link until theirs is there. The same goes for anyone else in their family who uses Family Flow from the internet.
 
 Two things to know:
 
@@ -240,6 +259,7 @@ flowchart TD
 
 - **Each person confirms their own address** under "Your email". A 6-digit code goes there, and they type it in while signed in, which proves they own both the mailbox and the account. Nobody can set someone else's address. Codes last 30 minutes, and 5 wrong ones cancel the request.
 - **Only confirmed addresses are read,** and only when Gmail's own DMARC result says that address sent the mail. Anything else is ignored without a reply.
+- **The address picks the family.** Mail runs in the sender's own family. An address confirmed in two families does nothing, and the sender hears why.
 - **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines and day types. A kid's email adds nothing, and an email asking for a list item gets a reply that lists aren't in the app.
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
