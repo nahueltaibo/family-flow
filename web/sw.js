@@ -1,7 +1,7 @@
 // Keeps the app's shell so it opens without a network. Never caches /api:
 // family data and ticks always come from the server, or fail visibly.
-const CACHE = 'family-flow-shell-v13';
-const SHELL = ['/', '/app.js', '/dom.js', '/tasks.js', '/tokens.css', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'family-flow-shell-v14';
+const SHELL = ['/', '/app.js', '/dom.js', '/tasks.js', '/ui.js', '/tokens.css', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

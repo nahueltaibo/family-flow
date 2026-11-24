@@ -17,10 +17,10 @@ const block = (start, text = css) => {
 };
 
 test('every custom property the stylesheets read is set somewhere', () => {
-  // Some are set at runtime, like a person's colour in --who.
+  // Some are set at runtime, like a person's colour in --who. One read with a fallback, like a primitive's --gap, needs no setter.
   for (const [name, sheet] of [['styles.css', css], ['display.css', display]]) {
     const set = new Set([...declared(tokens), ...declared(sheet), ...[...scripts.matchAll(/(--[a-z0-9-]+)/g)].map((m) => m[1])]);
-    const missing = [...new Set([...`${tokens}${sheet}`.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((v) => !set.has(v));
+    const missing = [...new Set([...`${tokens}${sheet}`.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]))].filter((v) => !set.has(v));
     assert.deepEqual(missing, [], name);
   }
 });

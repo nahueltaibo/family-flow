@@ -1,4 +1,5 @@
 import { api, avatar, h } from './dom.js';
+import { cluster } from './ui.js';
 import { loadBoard } from './jobs.js';
 import { closesIn, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
 import { countdowns, daysRow, doneFold, eventsPanel, greeting, load, tasksTitle, wellTop } from './today.js';
@@ -311,7 +312,7 @@ export async function familyView(ctx, openPin) {
 
   const title = tasksTitle(d.now, d.night, d.tz);
   const tasksPanel = h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
-    h('div', { class: 'dash-panel-head' },
+    cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
       h('span', { class: 'muted small' }, 'Tap ○, then your PIN · a parent holds a task for options')),
     h('div', { class: 'kid-cols', style: `--kids:${Math.min(Math.max(people.length, 1), 3)}` }, people));

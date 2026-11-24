@@ -39,6 +39,8 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   expect(t.width / e.width).toBeLessThan(2.1);
 
   await expect(page.locator('.dash-days .dash-day')).toHaveCount(6);
+  // One row of six, not two rows of three.
+  expect(await page.locator('.dash-days').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(6);
 
   // + Add an event opens the event form over the calendar.
   await events.getByRole('button', { name: '+ Add an event' }).click();
@@ -107,11 +109,11 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
   const phone = await devices.as(sasha, { viewport: { width: 390, height: 844 } });
   // The order is read once, so wait until Today has drawn its last part.
-  await expect(phone.locator('#view > .dash-days')).toBeVisible();
+  await expect(phone.locator('#view > .days-strip')).toBeVisible();
 
   const order = await phone.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
-  const sequence = [/narrow-head/, /^Now$/, /^Needs you/, /^Coming up$/, /^(This|Before)/, /^(Today|Tonight)$/, /dash-days/, /tabbar/];
+  const sequence = [/narrow-head/, /^Now$/, /^Needs you/, /^Coming up$/, /^(This|Before)/, /^(Today|Tonight)$/, /days-strip/, /tabbar/];
   const found = sequence.map(at).filter((i) => i >= 0);
   expect(found).toEqual([...found].sort((a, b) => a - b));
   expect(at(/^Now$/)).toBeGreaterThan(0);
@@ -125,6 +127,8 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   await expect(tasks.locator('.kidc')).toContainText('Fold the towels');
   await expect(pills.getByRole('button', { name: /^Bram ·/ })).toHaveAttribute('aria-pressed', 'true');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // The week scrolls inside its own strip, the page doesn't.
+  expect(await phone.locator('.days-strip').evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).scrollSnapType.startsWith('x'))).toBe(true);
 
   const tabs = phone.getByRole('navigation', { name: 'Sections' });
   await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'More']);
