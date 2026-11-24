@@ -123,6 +123,8 @@ test('with six kids the wall shows them two across, every row inside its panel',
   expect(await panel.locator('.kid-rows').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2);
   const bottom = await panel.evaluate((el) => el.getBoundingClientRect().bottom);
   for (const b of await panel.locator('.kid').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().bottom))) expect(b).toBeLessThanOrEqual(bottom);
-  await expect(wall.locator('.stars.two .star-row')).toHaveCount(6);
+  await expect(wall.locator('.stars.compact .star-row')).toHaveCount(6);
+  // Names and counts show whole: nothing cut to an ellipsis.
+  for (const el of await wall.locator('.kid-head .clip, .star-row .clip').all()) expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth), await el.textContent()).toBe(true);
   expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
 });
