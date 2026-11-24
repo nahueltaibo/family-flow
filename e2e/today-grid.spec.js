@@ -4,14 +4,14 @@ import { addTask, call, ensureMember, expect, openSection, test, today } from '.
 let wren;
 let ezra;
 test.beforeEach(async ({ admin }) => {
-  wren = await ensureMember(admin, { name: 'Wren', pin: '8264' });
-  ezra = await ensureMember(admin, { name: 'Ezra', pin: '9175' });
+  wren = await ensureMember(admin, { name: 'Juniper', pin: '8264' });
+  ezra = await ensureMember(admin, { name: 'Bram', pin: '9175' });
 });
 
 test('a parent’s Today on a laptop: the well, the header, events beside tasks, and six days', async ({ page, admin }) => {
   await addTask(admin, wren, 'Water the plants');
   const date = await today(admin);
-  await call(admin, 'POST', '/events', { title: 'Wren’s kite day', allDay: true, startDate: date, endDate: date, memberIds: [wren.id] });
+  await call(admin, 'POST', '/events', { title: 'Juniper’s kite day', allDay: true, startDate: date, endDate: date, memberIds: [wren.id] });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
 
@@ -28,10 +28,10 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   await expect(page.getByText(/needs? you$/)).toHaveCount(0);
 
   const events = page.getByRole('region', { name: /^(Today|Tonight)$/ });
-  await expect(events).toContainText('Wren’s kite day');
+  await expect(events).toContainText('Juniper’s kite day');
   await expect(events.getByRole('button', { name: '+ Add an event' })).toBeVisible();
   const tasks = page.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
-  await expect(tasks.locator('.kidc', { hasText: 'Wren' })).toContainText('Water the plants');
+  await expect(tasks.locator('.kidc', { hasText: 'Juniper' })).toContainText('Water the plants');
   // This morning gets the wider column.
   const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];
   expect(Math.abs(e.y - t.y)).toBeLessThan(2);
@@ -72,7 +72,7 @@ test('an admin approves a device asking to join from Needs you, and a parent who
   await expect(parent.locator('.need[data-kind="device"]')).toHaveCount(0);
 
   await page.goto('/');
-  const asking = page.locator('.need', { hasText: 'Wren on “Spare tablet”' });
+  const asking = page.locator('.need', { hasText: 'Juniper on “Spare tablet”' });
   await expect(asking).toContainText('Device');
   await expect(asking.getByRole('button', { name: 'Reject' })).toBeVisible();
   await asking.getByRole('button', { name: 'Approve' }).click();
@@ -109,12 +109,12 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
 
   const tasks = phone.getByRole('region', { name: /^(This|Before)/ });
   const pills = tasks.getByRole('group', { name: 'Whose tasks' });
-  await pills.getByRole('button', { name: /Wren/ }).click();
+  await pills.getByRole('button', { name: /Juniper/ }).click();
   await expect(tasks.locator('.kidc')).toHaveCount(1);
   await expect(tasks.locator('.kidc')).toContainText('Feed the cat');
-  await pills.getByRole('button', { name: /Ezra/ }).click();
+  await pills.getByRole('button', { name: /Bram/ }).click();
   await expect(tasks.locator('.kidc')).toContainText('Fold the towels');
-  await expect(pills.getByRole('button', { name: /Ezra/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(pills.getByRole('button', { name: /Bram/ })).toHaveAttribute('aria-pressed', 'true');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const tabs = phone.getByRole('navigation', { name: 'Sections' });
@@ -128,13 +128,13 @@ test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Ma
   await addTask(admin, wren, 'Sort the recycling bins');
   // A countdown three days out, so the header has cards to wrap.
   const inThree = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
-  await call(admin, 'POST', '/events', { title: 'Wren’s school play', allDay: true, startDate: inThree, endDate: inThree, memberIds: [], countdown: true });
+  await call(admin, 'POST', '/events', { title: 'Juniper’s school play', allDay: true, startDate: inThree, endDate: inThree, memberIds: [], countdown: true });
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   const hello = await page.locator('.dash-hello').boundingBox();
   const counts = page.locator('.dash-counts');
   expect((await counts.boundingBox()).y).toBeGreaterThanOrEqual(hello.y + hello.height);
-  const row = page.locator('.kidc', { hasText: 'Wren' }).locator('.tk', { hasText: 'Sort the recycling bins' });
+  const row = page.locator('.kidc', { hasText: 'Juniper' }).locator('.tk', { hasText: 'Sort the recycling bins' });
   const [name, button] = [await row.locator('.tk-body b').boundingBox(), await row.getByRole('button', { name: /^Mark done/ }).boundingBox()];
   const overlaps = name.x < button.x + button.width && button.x < name.x + name.width && name.y < button.y + button.height && button.y < name.y + name.height;
   expect(overlaps).toBe(false);
@@ -146,8 +146,8 @@ test('Send back in Needs you returns the task to the kid’s list', async ({ pag
   const kid = await devices.as(ezra);
   await kid.getByRole('button', { name: 'Done: Hang up the coat' }).click();
   await page.goto('/');
-  const asking = page.locator('.need', { hasText: 'Ezra · Hang up the coat' });
+  const asking = page.locator('.need', { hasText: 'Bram · Hang up the coat' });
   await asking.getByRole('button', { name: 'Send back' }).click();
   await expect(asking).toHaveCount(0);
-  await expect(page.locator('.kidc', { hasText: 'Ezra' }).locator('.tk', { hasText: 'Hang up the coat' }).getByRole('button', { name: /^Mark done/ })).toBeVisible();
+  await expect(page.locator('.kidc', { hasText: 'Bram' }).locator('.tk', { hasText: 'Hang up the coat' }).getByRole('button', { name: /^Mark done/ })).toBeVisible();
 });

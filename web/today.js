@@ -64,7 +64,7 @@ async function load(ctx) {
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
     api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
-    me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : [],
+    ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
   const now = Date.parse(ctx.tasks.now) || Date.now();
   const tz = ctx.state.household.timezone;
