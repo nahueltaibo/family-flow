@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { can } from '../src/permissions.js';
+import { ACTIONS, AI_FOR_MEMBER, AI_ON_ITS_OWN, can } from '../src/permissions.js';
 import { KID_SECTIONS, columnCount, dealColumns, layoutOf, sectionsFor } from '../web/layout.js';
+import { savingFor } from '../web/rewards.js';
 import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
 
 test('each width gets its layout, and columns never outnumber panels', () => {
@@ -27,8 +28,17 @@ test('only admins see the family and devices section', () => {
   assert.equal(keys('parent')[0], 'today');
 });
 
+test('Lists is gone from every menu and from the permissions', () => {
+  for (const role of ['admin', 'parent']) assert.ok(!sectionsFor(role).some((s) => s.key === 'lists'), role);
+  assert.ok(!KID_SECTIONS.some((s) => s.key === 'lists'));
+  // The kid tab bar leaves Notifications on the bell, so four tabs.
+  assert.equal(KID_SECTIONS.filter((s) => s.key !== 'notifications').length, 4);
+  assert.ok(!Object.keys(ACTIONS).some((a) => a.startsWith('lists.')));
+  assert.ok(![...AI_FOR_MEMBER, ...AI_ON_ITS_OWN].some((a) => a.startsWith('lists.')));
+});
+
 test('a kid’s menu holds only sections a kid can open, the job board second', () => {
-  const needs = { today: 'tasks.read', jobs: 'tasks.read', rewards: 'rewards.read', calendar: 'events.read', lists: 'lists.read', notifications: 'session.own' };
+  const needs = { today: 'tasks.read', jobs: 'tasks.read', rewards: 'rewards.read', calendar: 'events.read', notifications: 'session.own' };
   assert.deepEqual(KID_SECTIONS.map((s) => s.key), Object.keys(needs));
   for (const s of KID_SECTIONS) assert.ok(can('kid', needs[s.key]), s.key);
   assert.deepEqual(KID_SECTIONS[1], { key: 'jobs', label: 'Job board', emoji: '🧰' });
@@ -76,4 +86,13 @@ test('the week’s hours stretch to fit early and late events', () => {
   const days = [placeDay([event('Swim', '2026-11-23T06:30', '2026-11-23T07:30'), event('Show', '2026-11-23T21:00', '2026-11-23T22:15')], '2026-11-23', tz)];
   assert.deepEqual(hourRange(days), [6, 23]);
   assert.deepEqual(hourRange([{ timed: [], allDay: [] }]), [7, 21]);
+});
+
+test('a kid saves for the cheapest reward they can’t buy yet', () => {
+  const items = [{ title: 'Sticker', cost: 10 }, { title: 'Movie pick', cost: 60 }, { title: 'Bowling', cost: 150 }];
+  assert.equal(savingFor(64, items).title, 'Bowling');
+  assert.equal(savingFor(0, items).title, 'Sticker');
+  assert.equal(savingFor(60, items).title, 'Bowling');
+  assert.equal(savingFor(200, items), null);
+  assert.equal(savingFor(5, []), null);
 });

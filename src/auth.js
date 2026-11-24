@@ -67,7 +67,7 @@ export function startSession(app, request, reply, deviceId, memberId, { idleSeco
 export const isSharedScreen = (device) => device?.shared_status === 'approved' && !device.display;
 export const isDisplay = (device) => Boolean(device?.display);
 
-/** Anyone at an approved shared screen, with no PIN: they see the family and can add to lists. */
+/** Anyone at an approved shared screen, with no PIN: they see the family. */
 const screenIdentity = (device) => ({ id: `screen:${device.id}`, household_id: device.household_id, name: device.name, role: 'screen', screen: true });
 /** A wall display: reads the family's day and nothing else. */
 const displayIdentity = (device) => ({ id: `display:${device.id}`, household_id: device.household_id, name: device.name, role: 'display', display: true });

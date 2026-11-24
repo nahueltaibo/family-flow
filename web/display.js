@@ -93,7 +93,6 @@ const ICONS = {
   rain: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.5A3.3 3.3 0 0 0 7 15z"/><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
   snow: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.5A3.3 3.3 0 0 0 7 15z"/><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 19v.01M12 20v.01M16 19v.01"/>',
   alert: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l10 18H2z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v5M12 18v.01"/>',
-  cart: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 4h2l2.4 11h10.2L20 8H6.2"/><circle cx="9" cy="19.5" r="1.5" fill="currentColor"/><circle cx="17" cy="19.5" r="1.5" fill="currentColor"/>',
   offline: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M3 3l18 18"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
 };
 const weatherIcon = (kind) => ICONS[{ clear: 'sun', sun: 'sun', rain: 'rain', storm: 'rain', snow: 'snow' }[kind] ?? 'cloud'];
@@ -113,7 +112,7 @@ const minutesAgo = (ms) => Math.max(0, Math.round((Date.now() - ms) / 60_000));
 // --- Day ---------------------------------------------------------------------------
 
 function sidePanel(now) {
-  const { today, weather, shopping, dayTypes } = view.data;
+  const { today, weather, kids, members, dayTypes } = view.data;
   const forecast = weather?.days?.[today];
   return h('aside', { class: 'well side' },
     h('div', {},
@@ -132,13 +131,12 @@ function sidePanel(now) {
     weather?.alert && h('div', { class: 'alert' },
       svg(ICONS.alert, 24, 'alert-icon'),
       h('div', {}, h('div', { class: 'alert-title' }, weather.alert.title), h('div', { class: 'small' }, weather.alert.detail))),
-    shopping && h('div', { class: 'panel card row shopping' },
-      svg(ICONS.cart, 28),
-      h('div', { style: 'min-width:0' },
-        h('div', { style: 'font-size:16px;line-height:22px;font-weight:600' }, shopping.count ? `Shopping · ${shopping.count} ${shopping.count === 1 ? 'item' : 'items'}` : 'Shopping'),
-        h('div', { class: 'muted small' }, shopping.count
-          ? shopping.first.join(', ') + (shopping.count > shopping.first.length ? ` and ${shopping.count - shopping.first.length} more` : '')
-          : 'Nothing on the list'))));
+    kids.length > 0 && h('div', { class: 'panel card stars' },
+      h('div', { class: 'eyebrow' }, 'Stars'),
+      kids.map((k) => {
+        const m = members.find((p) => p.id === k.memberId);
+        return m && h('div', { class: 'row star-row' }, avatar(m), h('span', { class: 'clip grow' }, m.name), h('span', { class: 'points' }, `★ ${k.points}`));
+      })));
 }
 
 function offlineBanner() {
@@ -389,7 +387,7 @@ function listen() {
     clearTimeout(view.settleTimer);
     view.settleTimer = setTimeout(load, SETTLE_MS);
   };
-  for (const type of ['member.changed', 'device.changed', 'tasks.changed', 'rewards.changed', 'events.changed', 'weather.changed', 'lists.changed']) {
+  for (const type of ['member.changed', 'device.changed', 'tasks.changed', 'rewards.changed', 'events.changed', 'weather.changed']) {
     view.stream.addEventListener(type, changed);
   }
   // Back after a drop: whatever changed meanwhile was never announced.

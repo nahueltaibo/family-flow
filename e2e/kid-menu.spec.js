@@ -27,18 +27,18 @@ test('from 1024 px a kid moves between sections on a rail, and Done signs out', 
   await expect(kid.getByRole('navigation', { name: 'Sections' })).toHaveCount(0);
 });
 
-test('on a phone a kid gets five tabs, with notifications on the bell', async ({ admin, devices }) => {
+test('on a phone a kid gets four tabs, with notifications on the bell', async ({ admin, devices }) => {
   await addJob(admin, [wren], 'Fold the towels', { stars: 5, requiredFirst: false });
   const kid = await devices.as(wren, { viewport: { width: 390, height: 844 } });
   const tabs = kid.getByRole('navigation', { name: 'Sections' });
-  await expect(tabs.locator('.kid-label')).toHaveText(['Today', 'Job board', 'Rewards', 'Calendar', 'Lists']);
+  await expect(tabs.locator('.kid-label')).toHaveText(['Today', 'Job board', 'Rewards', 'Calendar']);
   await expect(tabs.getByRole('button', { name: /^Job board, \d+$/ })).toBeVisible();
   await expect(kid.getByRole('button', { name: /^Notifications/ })).toBeVisible();
 
   await tabs.getByRole('button', { name: /^Job board/ }).click();
   await expect(kid.locator('section.job-board')).toContainText('Fold the towels');
-  await tabs.getByRole('button', { name: 'Lists', exact: true }).click();
-  await expect(tabs.getByRole('button', { name: 'Lists', exact: true })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await expect(tabs.getByRole('button', { name: 'Calendar', exact: true })).toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(kid.getByRole('heading', { name: /^My tasks/ })).toBeVisible();
 });
@@ -47,7 +47,7 @@ test('a parent’s phone keeps its own tab bar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const tabs = page.getByRole('navigation', { name: 'Sections' });
-  await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Lists', 'Rewards', 'More']);
+  await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'More']);
   await expect(page.getByRole('button', { name: /^Job board/ })).toHaveCount(0);
 });
 

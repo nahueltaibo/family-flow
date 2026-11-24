@@ -1,8 +1,9 @@
-import { ADMIN, addTask, call, enterPin, ensureMember, expect, openSection, test } from './fixtures.js';
+import { ADMIN, addJob, addTask, call, enterPin, ensureMember, expect, openSection, test } from './fixtures.js';
 
 test('the family screen ticks a kid’s task with their PIN', async ({ page, admin, devices }) => {
   const rosa = await ensureMember(admin, { name: 'Rosa', pin: '8642' });
   await addTask(admin, rosa, 'Water the plants');
+  await addJob(admin, [rosa], 'Dust the shelves', { stars: 8, requiredFirst: false });
 
   const screen = await devices.blank();
   await screen.goto('/');
@@ -20,6 +21,12 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(pairForm.getByRole('checkbox', { name: 'Rosa' })).toBeDisabled();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
   await expect(devicesPanel.locator('.device', { hasText: 'Kitchen screen' })).toContainText('Family screen');
+
+  // The Job board sits where the shopping list was, so kids see the extra stars.
+  const board = screen.locator('.kitchen-board');
+  await expect(board.getByRole('heading', { name: /^🧰 Job board · \d+ open$/ })).toBeVisible();
+  await expect(board.locator('.kitchen-job', { hasText: 'Dust the shelves' })).toContainText('★ 8');
+  await expect(screen.getByPlaceholder('Add to the list')).toHaveCount(0);
 
   const rosaOnScreen = screen.locator('.kitchen-person', { hasText: 'Rosa' });
   const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });

@@ -85,6 +85,65 @@ export async function myRewardsPanel(ctx) {
     error);
 }
 
+// --- Today: what's asked for and what each kid is saving for ------------------
+
+/** The cheapest reward a kid can't buy yet. The catalog comes sorted by cost. */
+export const savingFor = (points, items) => items.find((i) => i.cost > points) ?? null;
+
+function goalBar(points, goal, label) {
+  const pct = Math.min(100, Math.round((Math.max(0, points) / goal.cost) * 100));
+  return h('span', { class: 'progress goal-bar', role: 'progressbar', 'aria-label': label, 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 },
+    h('span', { style: `width:${pct}%` }));
+}
+
+/** A parent's Rewards card on Today: requests to approve, then each kid toward their next reward. */
+export async function rewardsToday(ctx) {
+  const [overview, { items }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog')]);
+  const error = errorLine();
+  const who = (id) => ctx.state.members.find((m) => m.id === id);
+  const kids = overview.members.map((r) => ({ ...r, member: who(r.memberId) })).filter((r) => r.member?.role === 'kid');
+  const decide = (r, decision) => act(ctx, error, () => api(`/rewards/requests/${r.id}/decision`, { method: 'POST', body: { decision } }));
+  return h('section', { class: 'panel today-rewards' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Rewards'),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => ctx.goSection('rewards') }, 'All rewards ›')),
+    overview.requests.length > 0 && h('span', { class: 'eyebrow' }, `Asked for · ${overview.requests.length}`),
+    overview.requests.map((r) => {
+      const kid = kids.find((k) => k.memberId === r.memberId);
+      return h('div', { class: 'item asked' },
+        h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '🎁'),
+        h('div', { class: 'grow' }, h('b', {}, `${who(r.memberId)?.name}: ${r.title}`),
+          h('span', { class: 'muted small block' }, [`★ ${r.cost}`, kid && `has ★ ${kid.points}`, `asked ${timeAgo(r.requestedAt)}`].filter(Boolean).join(' · '))),
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(r, 'approve') }, 'Approve'),
+        h('button', { class: 'btn', type: 'button', onclick: decide(r, 'reject') }, 'Not now'));
+    }),
+    kids.length > 0 && h('span', { class: 'eyebrow' }, 'Saving for'),
+    kids.map((k) => {
+      const goal = savingFor(k.points, items);
+      return h('div', { class: 'goal' },
+        h('div', { class: 'row' }, avatar(k.member, 'avatar-sm'),
+          h('span', { class: 'grow' }, h('b', {}, k.member.name), goal ? ` · ${goal.icon || '🎁'} ${goal.title}` : ''),
+          h('span', { class: 'reward' }, goal ? `★ ${k.points} / ${goal.cost}` : `★ ${k.points}`)),
+        goal && goalBar(k.points, goal, `${k.member.name}: ${k.points} of ${goal.cost} stars for ${goal.title}`));
+    }),
+    !kids.length && h('p', { class: 'muted small' }, 'No kids yet.'),
+    error);
+}
+
+/** A kid's Saving for card on Today: the next reward and how far there is to go. */
+export async function savingForCard(ctx) {
+  const me = ctx.state.member;
+  const [mine, { items }] = await Promise.all([api(`/rewards/members/${me.id}`), api('/rewards/catalog')]);
+  const goal = savingFor(mine.points, items);
+  return h('section', { class: 'panel saving-for' },
+    h('h2', {}, 'Saving for'),
+    goal ? [
+      h('div', { class: 'row' }, h('span', { class: 'goal-icon', 'aria-hidden': 'true' }, goal.icon || '🎁'),
+        h('span', { class: 'grow' }, h('b', { class: 'block' }, goal.title), h('span', { class: 'muted small' }, `${goal.cost - mine.points} more ${goal.cost - mine.points === 1 ? 'star' : 'stars'}`)),
+        h('span', { class: 'reward' }, `★ ${goal.cost}`)),
+      goalBar(mine.points, goal, `${mine.points} of ${goal.cost} stars for ${goal.title}`),
+    ] : h('p', { class: 'muted small' }, items.length ? 'You have enough for any reward. Ask for one in Rewards.' : 'No rewards yet. Ask a parent to add some.'));
+}
+
 // --- Parents: balances and requests -------------------------------------------
 
 export async function rewardsPanel(ctx) {

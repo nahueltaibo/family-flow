@@ -24,12 +24,6 @@ export const CATALOG = {
   'POST /api/v1/events': ['add_event', 'A calendar event. memberIds empty means everyone. All-day events have no times. repeat is optional: freq daily, weekly (with byday like ["MO","WE"]), monthly or yearly, until a date.'],
   'PATCH /api/v1/events/:id': ['update_event', 'Changes a family event, and every repeat of it.'],
   'DELETE /api/v1/events/:id': ['delete_event', 'Deletes a family event. With date, removes only that day of a repeating event.'],
-  'GET /api/v1/lists': ['list_lists', 'The family’s lists, like Shopping and To-do, with how many items are open.'],
-  'GET /api/v1/lists/:id': ['get_list', 'One list’s items, open and ticked.'],
-  'POST /api/v1/lists': ['add_list', 'A new list. kind is shopping, todo, packing or other.'],
-  'POST /api/v1/lists/:id/items': ['add_list_item', 'Adds one item to a list. Text like "2 avocados" splits into a quantity and a name. Call once per item.'],
-  'PATCH /api/v1/items/:id': ['update_list_item', 'Changes an item’s name, quantity or note, or ticks it with done.'],
-  'DELETE /api/v1/items/:id': ['remove_list_item', 'Removes an item from its list.'],
   'GET /api/v1/weather': ['get_weather', 'Today’s weather, what to wear, an alert if any, and the forecast by day.'],
   'GET /api/v1/rewards/members/:id': ['get_rewards', 'One person’s stars, streak and recent history.'],
 };
