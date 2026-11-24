@@ -56,9 +56,10 @@ export function clock(iso, tz) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
 }
 
-function minutesUntil(iso) {
+/** "Closes in 1 h 5 min": how long a task or job stays open. */
+export function closesIn(iso) {
   const m = Math.ceil((Date.parse(iso) - now()) / 60000);
-  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  return `Closes in ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`;
 }
 
 /** One line under the title saying where the task stands. */
@@ -71,7 +72,7 @@ export function status(task, tz) {
     if (task.review === 'approved') return `Done · approved${late}`;
     return `Done${late}`;
   }
-  return `Closes in ${minutesUntil(task.expiresAt)}`;
+  return closesIn(task.expiresAt);
 }
 
 const canUndoOwn = (task) => task.doneAt && task.review !== 'approved' && now() - Date.parse(task.doneAt) <= UNDO_MS;

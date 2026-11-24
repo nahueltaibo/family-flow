@@ -28,7 +28,7 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(screen.getByPlaceholder('Add to the list')).toHaveCount(0);
 
   const rosaOnScreen = screen.locator('.fkid', { hasText: 'Rosa' });
-  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
+  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, Closes in / });
   await expect(row).toHaveCSS('border-radius', '12px');
   expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(52);
   await row.click();
