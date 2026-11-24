@@ -29,6 +29,7 @@ import routineRoutes from './routes/routines.js';
 import screenRoutes from './routes/screen.js';
 import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
+import inviteAcceptRoutes from './routes/invites-accept.js';
 import streamRoutes from './routes/stream.js';
 import taskRoutes from './routes/tasks.js';
 import weatherRoutes from './routes/weather.js';
@@ -94,6 +95,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
 
   app.register(healthRoutes);
   app.register(setupRoutes);
+  app.register(inviteAcceptRoutes);
   app.register(sessionRoutes);
   app.register(memberRoutes);
   app.register(deviceRoutes);

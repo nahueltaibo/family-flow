@@ -86,7 +86,7 @@ export default async function deviceRoutes(app) {
   });
 
   // An admin types in the code a new device shows, and says who it's for: people, the family screen, or a wall display.
-  app.post('/api/v1/devices/pair', { config: { access: 'devices.manage' }, schema: { body: pairBody } }, async (request, reply) => {
+  app.post('/api/v1/devices/pair', { config: { access: 'devices.manage', rateLimit: 'pair' }, schema: { body: pairBody } }, async (request, reply) => {
     const householdId = request.member.household_id;
     const { code, memberIds = [], shared = false, display = false } = request.body;
     if ([shared, display, memberIds.length > 0].filter(Boolean).length !== 1) {

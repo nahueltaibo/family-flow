@@ -22,11 +22,16 @@ export function isClaimable(db, householdId) {
     WHERE m.household_id = ? AND m.role = 'admin' AND dm.status = 'approved' AND d.revoked_at IS NULL`).get(householdId).n === 0;
 }
 
+/** The server owner's family: the first one set up. Families hosted by invite come later. */
+export const hostHousehold = (db) => db.prepare('SELECT id, name, timezone FROM households ORDER BY created_at, rowid LIMIT 1').get() ?? null;
+
 /**
  * The PIN-only claim is a recovery for an admin locked out of every device. It works only from the
  * home network or Tailscale, so nobody on the internet can see an admin's name or guess their PIN.
+ * That network is the server owner's, so only their family can claim; a hosted family never shows.
  */
-export const canClaim = (db, request, householdId) => isLocalAddress(request.ip) && isClaimable(db, householdId);
+export const canClaim = (db, request, householdId) => isLocalAddress(request.ip)
+  && hostHousehold(db)?.id === householdId && isClaimable(db, householdId);
 
 export const joinView = (join) => (join ? { code: join.code, name: join.name, expiresAt: join.expires_at } : null);
 
@@ -40,14 +45,14 @@ export default async function sessionRoutes(app) {
 
   // Everything the page needs to pick its first screen.
   app.get('/api/v1/session', { config: { access: 'public' } }, async (request) => {
-    const households = db.prepare('SELECT id, name, timezone FROM households LIMIT 2').all();
-    if (households.length === 0) return { setupNeeded: true };
+    const host = hostHousehold(db);
+    if (!host) return { setupNeeded: true };
 
     const { device, member } = request;
     if (!device) {
       // A device no admin approved learns no names: it asks to join and shows a code.
-      // The one exception is the claim, from home, while a single family has no admin device.
-      const claim = households.length === 1 && canClaim(db, request, households[0].id) ? households[0] : null;
+      // The one exception is the claim, from home, while the host family has no admin device.
+      const claim = canClaim(db, request, host.id) ? host : null;
       const admins = claim ? db.prepare("SELECT * FROM members WHERE household_id = ? AND role = 'admin' ORDER BY created_at").all(claim.id) : [];
       return {
         setupNeeded: false, household: claim, device: null, member: null,

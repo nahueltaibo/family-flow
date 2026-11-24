@@ -4,7 +4,7 @@ import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, 
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
-import { settingsPage } from './settings.js';
+import { COLORS, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
 import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
@@ -86,6 +86,8 @@ async function render() {
   document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
   if (!state.member || state.screen) document.body.classList.remove('shell', 'with-tabbar', 'with-kid-tabs', 'kid-rail-on');
   document.body.classList.toggle('signed-out', !state.member && !state.screen);
+  const invite = inviteToken();
+  if (invite) return show(await inviteView(invite));
   if (state.setupNeeded) return show(setupView());
   // A wall display has its own page; the app has nothing for it.
   if (state.device?.display) return location.replace('/display');
@@ -118,41 +120,106 @@ const pinInput = (props = {}) => h('input', { inputMode: 'numeric', pattern: '\\
 
 // --- First run ---------------------------------------------------------------
 
-function setupView() {
-  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off' });
+/** The admin's colour, from the same palette as the family form. */
+function colorPicker() {
+  const palette = Object.keys(COLORS);
+  let color = palette[0];
+  const node = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Your colour' });
+  const paint = () => node.replaceChildren(...palette.map((c) => h('button', {
+    class: 'swatch', type: 'button', role: 'radio', 'aria-checked': String(c === color), 'aria-label': COLORS[c], style: `background:${c}`,
+    onclick: () => { color = c; paint(); },
+  })));
+  paint();
+  return { node, value: () => color };
+}
+
+/** The form that creates a family and its admin, for first-run setup and for an invite. */
+function familyForm({ heading, intro, familyName = '', submit }) {
+  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off', value: familyName });
   const timezone = h('input', { required: true, maxLength: 64, value: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const name = h('input', { required: true, maxLength: 40, autocomplete: 'given-name' });
+  const color = colorPicker();
   const pin = pinInput({ required: true });
   const pin2 = pinInput({ required: true });
   const error = errorLine();
   const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Create our family');
   return h('form', {
     class: 'panel',
+    'aria-label': heading,
     onsubmit: async (event) => {
       event.preventDefault();
       error.hidden = true;
       if (pin.value !== pin2.value) return fail(error, new Error('The two PINs don’t match.'));
       button.disabled = true;
       try {
-        await api('/setup', {
-          method: 'POST',
-          body: {
-            deviceName: guessDeviceName(),
-            household: { name: family.value, timezone: timezone.value },
-            admin: { name: name.value, pin: pin.value },
-          },
+        await submit({
+          deviceName: guessDeviceName(),
+          household: { name: family.value, timezone: timezone.value },
+          admin: { name: name.value, pin: pin.value, color: color.value() },
         });
-        await refresh();
       } catch (err) {
         fail(error, err);
         button.disabled = false;
       }
     },
   },
-  h('h2', {}, 'Set up your family'),
-  h('p', { class: 'muted' }, 'You’ll be the admin. You can add everyone else next.'),
-  field('Family name', family), field('Time zone', timezone), field('Your name', name),
+  h('h2', {}, heading),
+  ...intro.map((line) => h('p', { class: 'muted' }, line)),
+  field('Family name', family), field('Time zone', timezone), field('Your name', name), field('Your colour', color.node),
   field('Your 4-digit PIN', pin), field('PIN again', pin2), error, button);
+}
+
+function setupView() {
+  return familyForm({
+    heading: 'Set up your family',
+    intro: ['You’ll be the admin. You can add everyone else next.'],
+    submit: async (body) => {
+      await api('/setup', { method: 'POST', body });
+      await refresh();
+    },
+  });
+}
+
+// --- An invite to host a family here -----------------------------------------
+
+const inviteToken = () => location.hash.match(/^#\/invite\/([\w-]{1,128})$/)?.[1] ?? null;
+
+function leaveInvite() {
+  history.replaceState(null, '', '#today');
+  ({ section, sub } = parseSection('today'));
+  render().catch(() => {});
+}
+
+async function inviteView(token) {
+  if (state.device) {
+    return h('section', { class: 'panel', 'aria-label': 'Invite' },
+      h('h2', {}, 'This device already has a family'),
+      h('p', { class: 'muted' }, 'An invite sets up a new family. Open the link on a phone or computer that isn’t set up in Family Flow yet.'),
+      h('button', { class: 'btn', type: 'button', onclick: leaveInvite }, 'Go to Family Flow'));
+  }
+  let invite;
+  try {
+    invite = await api(`/invites/${encodeURIComponent(token)}`);
+  } catch (err) {
+    return h('section', { class: 'panel', 'aria-label': 'Invite' }, h('h2', {}, 'Can’t open this invite'), h('p', { class: 'muted' }, err.message));
+  }
+  if (!invite.live) {
+    return h('section', { class: 'panel', 'aria-label': 'Invite' },
+      h('h2', {}, 'This invite link doesn’t work any more'),
+      h('p', { class: 'muted' }, 'It was already used, it expired, or it was taken back. Ask whoever sent it for a new link.'));
+  }
+  return familyForm({
+    heading: 'You’re invited to Family Flow',
+    intro: [`This link sets up ${invite.label} on a Family Flow someone else runs. Your family’s things stay yours: nobody else here sees them.`,
+      'You’ll be the admin. You can add everyone else next.'],
+    familyName: invite.label,
+    submit: async (body) => {
+      await api(`/invites/${encodeURIComponent(token)}/accept`, { method: 'POST', body });
+      history.replaceState(null, '', '#today');
+      ({ section, sub } = parseSection('today'));
+      await refresh();
+    },
+  });
 }
 
 // --- Signed out --------------------------------------------------------------
@@ -389,7 +456,8 @@ function fallBackToToday() {
 
 window.addEventListener('hashchange', () => {
   const key = location.hash.slice(1);
-  if (key && key !== [section, sub].filter(Boolean).join('/')) goSection(key);
+  if (inviteToken()) render().catch(() => {});
+  else if (key && key !== [section, sub].filter(Boolean).join('/')) goSection(key);
 });
 
 function openForm(form, toSection) {

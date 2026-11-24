@@ -87,14 +87,23 @@ function undoFor(name, args, body) {
 const identityFor = (member) => ({ ...member, agent: { tokenId: 'mail', memberId: member.id, label: `Claude, for ${member.name} (email)` } });
 
 /** The family member whose verified address sent this, if Gmail confirms it. */
-export function senderOf(db, householdId, msg) {
-  if (!msg.authenticated || !msg.from) return null;
-  return db.prepare('SELECT * FROM members WHERE household_id = ? AND lower(email) = ? AND email_verified_at IS NOT NULL').get(householdId, msg.from) ?? null;
+/**
+ * The member who sent a message, found by their verified address in any family on the server.
+ * Returns { member } or { ambiguous: true } when one address is verified in several families.
+ */
+export function senderOf(db, msg) {
+  if (!msg.authenticated || !msg.from) return {};
+  const found = db.prepare('SELECT * FROM members WHERE lower(email) = ? AND email_verified_at IS NOT NULL LIMIT 2').all(msg.from);
+  if (found.length > 1) return { ambiguous: true };
+  return { member: found[0] ?? null };
 }
 
+const AMBIGUOUS = 'This address is confirmed in more than one family on this Family Flow, so nothing was done. Remove it from all but one of them.';
+
 /** Takes back every step a thread made that can be taken back. Returns a line per step. */
-export async function undoThread(app, threadKey, identity) {
-  const steps = app.db.prepare('SELECT * FROM mail_actions WHERE thread_key = ? AND undone_at IS NULL AND undo_action IS NOT NULL ORDER BY created_at DESC').all(threadKey);
+export async function undoThread(app, householdId, threadKey, identity) {
+  const steps = app.db.prepare(`SELECT a.* FROM mail_actions a JOIN mail_log l ON l.id = a.mail_id
+    WHERE l.household_id = ? AND a.thread_key = ? AND a.undone_at IS NULL AND a.undo_action IS NOT NULL ORDER BY a.created_at DESC`).all(householdId, threadKey);
   return withInternalAgent(app, identity, async (auth) => {
     const lines = [];
     for (const step of steps) {
@@ -125,22 +134,18 @@ export async function handleMessage(app, deps, raw) {
   const msg = await readMessage(raw);
   if (db.prepare('SELECT 1 FROM mail_log WHERE message_key = ?').get(msg.key)) return { status: 'seen', reply: null, msg };
 
-  // One family per server for now; hosting more comes with invites.
-  const household = db.prepare('SELECT * FROM households ORDER BY created_at LIMIT 1').get();
-  if (!household) return { status: 'ignored', reply: null, msg };
-  const member = senderOf(db, household.id, msg);
+  // The sender's verified address picks their family. Anyone else gets nothing, not even a
+  // reply, so a stranger can't use this. Their mail is logged nowhere: no family owns it.
+  const { member, ambiguous } = senderOf(db, msg);
+  if (ambiguous) return { status: 'ignored', reply: AMBIGUOUS, msg };
+  if (!member) return { status: 'ignored', reply: null, msg };
+  const household = db.prepare('SELECT * FROM households WHERE id = ?').get(member.household_id);
   const log = (status, summary) => db.prepare(`INSERT INTO mail_log (id, household_id, message_key, thread_key, from_address, member_id, subject, status, summary, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), household.id, msg.key, msg.threadKey, msg.from, member?.id ?? null, msg.subject.slice(0, 200), status, summary, app.nowIso());
-
-  // Anyone else gets nothing, not even a reply, so a stranger can't use this.
-  if (!member) {
-    log('ignored', msg.authenticated ? 'Not a verified family address' : 'Sender not verified');
-    return { status: 'ignored', reply: null, msg };
-  }
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), household.id, msg.key, msg.threadKey, msg.from, member.id, msg.subject.slice(0, 200), status, summary, app.nowIso());
   const identity = identityFor(member);
 
   if (isUndo(msg.text)) {
-    const lines = await undoThread(app, msg.threadKey, identity);
+    const lines = await undoThread(app, household.id, msg.threadKey, identity);
     log('undone', lines.join('\n'));
     return { status: 'undone', reply: lines.length ? lines.join('\n') : 'There was nothing to take back in this thread.', msg };
   }
@@ -159,7 +164,8 @@ export async function handleMessage(app, deps, raw) {
   const ctx = {
     members: db.prepare('SELECT id, name, role FROM members WHERE household_id = ? ORDER BY created_at').all(household.id),
   };
-  const earlier = db.prepare('SELECT * FROM mail_actions WHERE thread_key = ? AND undone_at IS NULL AND target_id IS NOT NULL ORDER BY created_at').all(msg.threadKey);
+  const earlier = db.prepare(`SELECT a.* FROM mail_actions a JOIN mail_log l ON l.id = a.mail_id
+    WHERE l.household_id = ? AND a.thread_key = ? AND a.undone_at IS NULL AND a.target_id IS NOT NULL ORDER BY a.created_at`).all(household.id, msg.threadKey);
   const today = dateIn(household.timezone, app.now());
   const system = SYSTEM
     .replace('{household}', household.name)
@@ -204,7 +210,8 @@ export async function handleMessage(app, deps, raw) {
       const summary = describe(action.name, step.args, body, ctx);
       done.push(summary);
       if (FIXES.has(action.name)) {
-        db.prepare('UPDATE mail_actions SET undone_at = ? WHERE thread_key = ? AND target_id = ?').run(app.nowIso(), msg.threadKey, step.args.id);
+        db.prepare('UPDATE mail_actions SET undone_at = ? WHERE thread_key = ? AND target_id = ? AND mail_id IN (SELECT id FROM mail_log WHERE household_id = ?)')
+          .run(app.nowIso(), msg.threadKey, step.args.id, household.id);
         continue;
       }
       const [undoAction, undoArgs, targetId] = undoFor(action.name, step.args, body);
@@ -242,8 +249,7 @@ export async function runOnce(app, deps, attempts = new Map()) {
       attempts.set(msg.key, n);
       app.log.warn({ err: err.message, subject: msg.subject, attempt: n }, 'mail: claude failed');
       if (n < MAX_ATTEMPTS) continue;
-      const household = app.db.prepare('SELECT id FROM households ORDER BY created_at LIMIT 1').get();
-      const member = household ? senderOf(app.db, household.id, msg) : null;
+      const { member } = senderOf(app.db, msg);
       result = { status: 'failed', msg, reply: member ? `I couldn't read this email, so nothing was done.\n\n${err.message}` : null };
     }
     attempts.delete(result.msg.key);

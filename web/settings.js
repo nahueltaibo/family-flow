@@ -5,7 +5,7 @@ import { claudePanel } from './claude.js';
 import { emailPanel } from './me.js';
 import { familyClaudePanel } from './usage.js';
 
-const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
+export const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
 const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
 const KIND_LABEL = { phone: 'Phone', tablet: 'Tablet', laptop: 'Laptop' };
 const THEMES = [['system', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']];

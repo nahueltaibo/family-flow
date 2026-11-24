@@ -115,7 +115,7 @@ export default async function dayRoutes(app) {
     const remove = db.prepare("DELETE FROM day_overrides WHERE household_id = ? AND date = ? AND IFNULL(member_id, '') = ?");
     const removed = dates.reduce((n, d) => n + remove.run(householdId, d, memberId ?? '').changes, 0);
     if (!removed) return reply.code(404).send({ error: 'Nothing changed on that day.' });
-    const member = memberId && db.prepare('SELECT name FROM members WHERE id = ?').get(memberId);
+    const member = memberId && db.prepare('SELECT name FROM members WHERE id = ? AND household_id = ?').get(memberId, householdId);
     recordAudit(app, householdId, {
       member: request.member, action: 'day.reset', target: { type: 'day', id: date, name: runName(date, until) },
       detail: { for: member?.name ?? 'everyone' },
