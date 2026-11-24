@@ -32,7 +32,7 @@ export default async function mailRoutes(app) {
   app.post('/api/v1/mail/:id/undo', { config: { access: 'mail.read' } }, async (request, reply) => {
     const row = db.prepare('SELECT * FROM mail_log WHERE id = ? AND household_id = ?').get(request.params.id, request.member.household_id);
     if (!row) return reply.code(404).send({ error: 'No such email.' });
-    const lines = await undoThread(app, row.thread_key, { ...request.member });
+    const lines = await undoThread(app, row.household_id, row.thread_key, { ...request.member });
     app.events.publish('mail.changed', { householdId: row.household_id, id: row.id });
     return { lines };
   });

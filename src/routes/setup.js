@@ -7,7 +7,7 @@ import { seedCatalog } from '../rewards.js';
 
 const DEFAULT_ADMIN_COLOR = '#6ca8ff';
 
-const setupBody = {
+export const setupBody = {
   type: 'object',
   required: ['household', 'admin'],
   additionalProperties: false,
@@ -49,44 +49,56 @@ function setupNeeded(db) {
 }
 
 /**
- * First-run setup: creates the first household and its admin, and signs the admin in
- * on this device. Hosting more households comes with invites.
+ * Creates a family from a setup form: the household, its admin and reward catalog, then approves
+ * this device for the admin and signs them in. `guard(householdId)` runs inside the write
+ * transaction; when it returns false nothing is written and this returns { refused: true }.
  */
+export async function createFamily(app, request, reply, body, { guard, superAdmin = false }) {
+  const { household, admin } = body;
+  const name = household.name.trim();
+  const adminName = admin.name.trim();
+  if (!name || !adminName) return { status: 400, error: 'Names can’t be blank.' };
+  if (!isTimeZone(household.timezone)) return { status: 400, error: 'Unknown time zone.' };
+
+  const pinHash = await hashPin(admin.pin);
+  const now = app.nowIso();
+  const householdId = randomUUID();
+  const adminId = randomUUID();
+
+  const created = transaction(app.db, () => {
+    if (!guard(householdId)) return false;
+    app.db.prepare('INSERT INTO households (id, name, timezone, created_at) VALUES (?, ?, ?, ?)')
+      .run(householdId, name, household.timezone, now);
+    app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at, super_admin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now, superAdmin ? 1 : 0);
+    seedCatalog(app, householdId);
+    return true;
+  });
+  if (!created) return { refused: true };
+
+  const device = createDevice(app, request, reply, householdId, body.deviceName?.trim() || 'First device');
+  app.db.prepare("INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, 'approved', ?, ?, ?)")
+    .run(device.id, adminId, now, now, adminId);
+  startSession(app, request, reply, device.id, adminId);
+  recordAudit(app, householdId, { device, action: 'household.created', target: { type: 'member', id: adminId, name: adminName } });
+  return {
+    status: 201,
+    body: {
+      household: { id: householdId, name, timezone: household.timezone },
+      admin: { id: adminId, name: adminName, role: 'admin' },
+    },
+  };
+}
+
+/** First-run setup: creates the server owner's family. More families join with an invite. */
 export default async function setupRoutes(app) {
   app.get('/api/v1/setup', { config: { access: 'public' } }, async () => ({ needed: setupNeeded(app.db) }));
 
   app.post('/api/v1/setup', { config: { access: 'public', rateLimit: 'setup' }, schema: { body: setupBody } }, async (request, reply) => {
-    const { household, admin } = request.body;
-    const name = household.name.trim();
-    const adminName = admin.name.trim();
-    if (!name || !adminName) return reply.code(400).send({ error: 'Names can’t be blank.' });
-    if (!isTimeZone(household.timezone)) return reply.code(400).send({ error: 'Unknown time zone.' });
-
-    const pinHash = await hashPin(admin.pin);
-    const now = app.nowIso();
-    const householdId = randomUUID();
-    const adminId = randomUUID();
-
     // Checked inside the write transaction, so two setups racing can't both win.
-    const created = transaction(app.db, () => {
-      if (!setupNeeded(app.db)) return false;
-      app.db.prepare('INSERT INTO households (id, name, timezone, created_at) VALUES (?, ?, ?, ?)')
-        .run(householdId, name, household.timezone, now);
-      app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now);
-      seedCatalog(app, householdId);
-      return true;
-    });
-    if (!created) return reply.code(409).send({ error: 'Family Flow is already set up.' });
-
-    const device = createDevice(app, request, reply, householdId, request.body.deviceName?.trim() || 'First device');
-    app.db.prepare("INSERT INTO device_members (device_id, member_id, status, requested_at, decided_at, decided_by) VALUES (?, ?, 'approved', ?, ?, ?)")
-      .run(device.id, adminId, now, now, adminId);
-    startSession(app, request, reply, device.id, adminId);
-    recordAudit(app, householdId, { device, action: 'household.created', target: { type: 'member', id: adminId, name: adminName } });
-    return reply.code(201).send({
-      household: { id: householdId, name, timezone: household.timezone },
-      admin: { id: adminId, name: adminName, role: 'admin' },
-    });
+    const result = await createFamily(app, request, reply, request.body, { guard: () => setupNeeded(app.db), superAdmin: true });
+    if (result.refused) return reply.code(409).send({ error: 'Family Flow is already set up.' });
+    if (result.error) return reply.code(result.status).send({ error: result.error });
+    return reply.code(result.status).send(result.body);
   });
 }
