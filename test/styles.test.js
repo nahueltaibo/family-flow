@@ -43,13 +43,13 @@ test('six type steps, each with a px size for browsers without container units',
   const fluid = tokens.slice(tokens.indexOf('@supports (width: 1cqi)'));
   for (const step of ['--step-1', '--step-2', '--step-3', '--step-4', '--gutter']) assert.match(fluid, new RegExp(`${step}: clamp\\(`), step);
   // No literal font size is left on Today's headings and clock.
-  for (const rule of ['.dash-h2 {', '.dash-clock {', '.dash-temp {', '.kidc-head b {']) assert.match(block(rule), /var\(--step-/, rule);
+  for (const rule of ['.dash-h2 {', '.dash-clock {', '.dash-temp {', '\n.kidc-head b {']) assert.match(block(rule), /var\(--step-/, rule);
 });
 
 test('Today uses the tighter spacing defaults', () => {
   assert.match(block('--font-sans:', tokens), /--card-pad: var\(--s3\);\s+--card-gap: var\(--s2\);\s+--lane-pad: var\(--s2\);\s+--row-gap: 6px;/);
   assert.match(block('.dash-panel {'), /padding: var\(--card-pad\)/);
-  assert.match(block('.kidc {'), /gap: var\(--row-gap\); padding: var\(--lane-pad\)/);
+  assert.match(block('\n.lane {'), /gap: var\(--row-gap\); padding: var\(--lane-pad\)/);
 });
 
 test('a theme picked on the device sets every colour the system theme does', () => {

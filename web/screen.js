@@ -1,8 +1,8 @@
 import { api, avatar, h } from './dom.js';
-import { cluster } from './ui.js';
+import { cluster, laneCols, lanes, ring } from './ui.js';
 import { loadBoard } from './jobs.js';
 import { closesIn, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
-import { countdowns, daysRow, doneFold, eventsPanel, greeting, load, tasksTitle, wellTop } from './today.js';
+import { countdowns, daysRow, doneFold, eventsPanel, greeting, kidSwitch, load, tasksTitle, wellTop } from './today.js';
 
 const SCREEN_DAYS = 5;
 
@@ -242,6 +242,8 @@ function jobsCard(ctx, boards, time) {
 
 // Which people's finished tasks are unfolded.
 const openDone = new Set();
+// Whose lane a phone shows; wider screens show every lane.
+let pickedKid = null;
 
 /**
  * The family view on a shared screen, in the parent Today's grid: the well with the job
@@ -286,21 +288,22 @@ export async function familyView(ctx, openPin) {
   const order = ['open', 'wait', 'upcoming', 'missed'];
   const rank = (t) => order.indexOf(t.review === 'pending' ? 'wait' : t.state);
   // Kids first: they're the ones ticking. Grown-ups show only on a day they have tasks.
-  const people = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
+  const listed = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
+    .filter((m) => m.role === 'kid' || tasks.tasks.some((t) => t.memberId === m.id));
+  if (!listed.some((m) => m.id === pickedKid)) pickedKid = listed[0]?.id ?? null;
+  const people = listed
     .map((m) => ({ m, theirs: tasks.tasks.filter((t) => t.memberId === m.id) }))
-    .filter(({ m, theirs }) => theirs.length || m.role === 'kid')
     .map(({ m, theirs }) => {
       const s = summarize(theirs);
       const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
       const rest = theirs.filter((t) => !done.includes(t)).sort((a, b) => rank(a) - rank(b));
       const open = openDone.has(m.id);
       const points = stars.find((x) => x.memberId === m.id)?.points;
-      return h('section', { class: 'kidc fkid', 'aria-label': m.name },
+      return h('section', { class: 'lane kidc fkid', 'aria-label': m.name, 'data-member': m.id, 'data-picked': m.id === pickedKid ? 'true' : null },
         h('header', { class: 'kidc-head' },
-          h('button', { class: 'fwho', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open your own page with your PIN` }, avatar(m)),
-          h('span', { class: 'grow' },
-            h('b', { class: 'block' }, s.total ? `${m.name} · ${s.done} of ${s.total}` : m.name),
-            s.total > 0 && h('span', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((s.done / s.total) * 100)}%;background:${m.color}` }))),
+          h('button', { class: 'fwho', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open your own page with your PIN` },
+            ring(m, s.done, s.total, { role: null, 'aria-hidden': 'true' })),
+          h('b', { class: 'grow' }, s.total ? `${m.name} · ${s.done} of ${s.total}` : m.name),
           points != null && h('span', { class: 'reward' }, `★ ${points}`)),
         done.length > 0 && h('button', {
           class: 'fold good', type: 'button', 'aria-expanded': String(open),
@@ -315,7 +318,8 @@ export async function familyView(ctx, openPin) {
     cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
       h('span', { class: 'muted small' }, 'Tap ○, then your PIN · a parent holds a task for options')),
-    h('div', { class: 'kid-cols', style: `--kids:${Math.min(Math.max(people.length, 1), 3)}` }, people));
+    listed.length > 1 && kidSwitch(listed, tasks.tasks, pickedKid, (id) => { pickedKid = id; ctx.rerender(); }),
+    lanes({ class: 'kid-lanes', cols: laneCols(people.length) }, people));
 
   const well = h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), jobsCard(view, boards, time));
   // The clock keeps time on its own, even while the screen is offline and can't redraw.

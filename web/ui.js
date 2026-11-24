@@ -1,6 +1,6 @@
 // Layout primitives as h() helpers. Each takes props (any attribute, plus the layout
 // options below) and children, and returns the element with its primitive's class.
-import { h } from './dom.js';
+import { avatar, h } from './dom.js';
 
 const PRIMITIVES = {
   stack: ['gap'],
@@ -48,3 +48,15 @@ export const scroller = make('scroller');
 export const lanes = make('lanes');
 /** One kid's card. It reads its own width, not the window's. */
 export const lane = make('lane');
+
+/** How many lanes across: one per kid up to three, then two rows. */
+export const laneCols = (kids) => (kids <= 3 ? Math.max(kids, 1) : Math.ceil(kids / 2));
+
+/** A member's avatar inside a ring that fills as their tasks get done. */
+export function ring(member, done, total, props = {}) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return h('span', {
+    class: 'kid-ring', style: `--p:${pct}`, role: 'progressbar', 'aria-label': `${member.name}: ${done} of ${total} done`,
+    'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done), ...props,
+  }, avatar(member));
+}
