@@ -99,9 +99,12 @@ function action(ctx, fn, errorLine) {
 
 export function myTasksPanel(ctx) {
   const tz = ctx.state.household.timezone;
-  const mine = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id && t.kind !== 'optional');
+  const all = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id);
+  // Taken jobs sit in the list to tick, but only required tasks count toward the day.
+  const mine = all.filter((t) => t.kind !== 'optional');
+  const jobs = all.filter((t) => t.kind === 'optional' && t.state !== 'missed');
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const visible = mine.filter((t) => t.state === 'open' || t.state === 'done');
+  const visible = [...mine, ...jobs].filter((t) => t.state === 'open' || t.state === 'done');
   const later = mine.filter((t) => t.state === 'upcoming');
   const missed = mine.filter((t) => t.state === 'missed');
   hideUndoOnTime(ctx, mine);
@@ -111,8 +114,8 @@ export function myTasksPanel(ctx) {
     return h('div', { class: `task-card${done ? ' done' : ''}` },
       h('span', { class: 'task-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
       h('div', { class: 'grow' },
-        h('b', { class: 'task-title' }, task.title),
-        stateLine(stateOf(task), status(task, tz))),
+        h('b', { class: 'task-title' }, task.kind === 'optional' ? `🧰 ${task.title}` : task.title),
+        stateLine(stateOf(task), `${task.kind === 'optional' ? 'Job · ' : ''}${status(task, tz)}`)),
       h('span', { class: 'reward' }, starsText(task.reward.amount)),
       done
         ? canUndoOwn(task) && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo')
@@ -128,7 +131,7 @@ export function myTasksPanel(ctx) {
   const toDo = visible.filter((t) => t.state !== 'done');
   const unfolded = openDone.has('me');
   return h('section', { class: 'panel' },
-    h('h2', {}, `My tasks · ${finished.length} of ${mine.length}`),
+    h('h2', {}, `My tasks · ${mine.filter((t) => t.state === 'done').length} of ${mine.length}`),
     finished.length > 0 && h('button', {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
       onclick: () => { if (unfolded) openDone.delete('me'); else openDone.add('me'); ctx.rerender(); },

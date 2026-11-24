@@ -22,7 +22,7 @@ function banner(board) {
     const n = board.requiredLeft;
     return h('p', { class: 'job-banner closed', role: 'status' }, `🔒 Finish your ${n === 1 ? 'task' : `${n} tasks`} first. Then the board opens.`);
   }
-  return h('p', { class: 'job-banner open', role: 'status' }, '✅ The board is open. You can take 1 job at a time.');
+  return h('p', { class: 'job-banner open', role: 'status' }, '✅ The board is open. Take a job, then tap Done on your list when it’s finished.');
 }
 
 /**
@@ -44,10 +44,13 @@ function run(ctx, error, send) {
   };
 }
 
+// What a card's button says when the job can't be taken yet, so it never looks broken.
+const BLOCKED = { locked: '🔒 Tasks first', later: '⏰ Not yet', busy: 'One at a time' };
+
 /** One open job as a card, with the button its status allows. */
 export function jobCard(job, tz, onTake) {
   const can = job.status === 'open';
-  const label = job.claim === 'each' ? 'Done' : 'I’ll do it';
+  const label = can ? 'I’ll do it' : BLOCKED[job.status] ?? 'I’ll do it';
   return h('div', { class: `job-card${can ? '' : ' off'}` },
     h('span', { class: 'job-icon', 'aria-hidden': 'true' }, job.icon || '🧰'),
     h('div', { class: 'grow' }, h('b', { class: 'block job-title' }, job.title), h('span', { class: 'muted small' }, meta(job, tz))),
@@ -55,7 +58,7 @@ export function jobCard(job, tz, onTake) {
       h('span', { class: 'reward' }, starsText(job.reward.amount)),
       h('button', {
         class: `btn ${can ? 'btn-primary' : ''} job-take`, type: 'button', disabled: !can,
-        'aria-label': `${label}: ${job.title}`, onclick: onTake,
+        'aria-label': `I’ll do it: ${job.title}`, onclick: onTake,
       }, label)));
 }
 
@@ -81,7 +84,7 @@ export async function jobBoardPage(ctx, loaded) {
         class: 'btn btn-primary btn-wide grow', type: 'button', 'aria-label': `Done: ${job.title}`,
         onclick: run(ctx, error, () => api(`/tasks/${job.task.id}/complete`, { method: 'POST' })),
       }, 'Done'),
-      job.claim === 'one' && h('button', {
+      h('button', {
         class: 'btn', type: 'button',
         onclick: run(ctx, error, () => api(`/tasks/${job.task.id}/give-back`, { method: 'POST' })),
       }, 'Give back')));

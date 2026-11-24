@@ -101,7 +101,7 @@ flowchart TD
 | `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Tasks that repeat or run once, required or optional |
 | `GET /api/v1/jobs?memberId=` | own, parent or the family screen | One kid's job board for today |
-| `POST /api/v1/jobs/:id/take` | signed in | Take an optional task; an "each kid" one is done on the spot |
+| `POST /api/v1/jobs/:id/take` | signed in | Take an optional task; it goes on the kid's list to tick |
 | `POST /api/v1/tasks/:id/give-back` | its taker, or a parent | Put a taken job back on the board |
 | `POST /api/v1/screen/jobs/:id` | family screen, with the kid's PIN | Take a job from the kitchen screen |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
@@ -167,9 +167,9 @@ stateDiagram-v2
 
 ### The job board
 
-An optional task makes nothing up front. Taking it makes a normal task for that kid, so ticking, undo, approval and stars work as they do for any task.
+An optional task makes nothing up front. Every job has an "I'll do it" button. Taking it puts a normal task on that kid's list, where they tap Done, so ticking, undo, approval and stars work as they do for any task.
 
-- **One kid or each kid.** A "one kid" job, like washing the car, goes to whoever takes it first. An "each kid" job, like making your bed, needs no taking: each kid taps Done once.
+- **One kid or each kid.** A "one kid" job, like washing the car, goes to whoever takes it first. An "each kid" job, like making your bed, can be taken by every kid once.
 - **One job at a time.** A kid holds at most one "one kid" job. "Each kid" jobs don't use the slot.
 - **Required tasks first.** On by default, a job stays locked while any of the kid's required tasks is open. Ones not shown yet, or already missed, don't hold it.
 - **A hold lasts until the job's Gone at.** A job not done by then is gone for the day, and it never costs stars.
