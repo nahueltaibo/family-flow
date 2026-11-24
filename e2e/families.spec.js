@@ -10,6 +10,11 @@ test('the server owner invites a family from Settings › Families, copies the l
   await form.getByRole('button', { name: 'Make a link' }).click();
   expect(await form.getByLabel('Who it’s for').evaluate((el) => el.validity.valueMissing)).toBe(true);
 
+  // Spaces only reach the server, which says what's wrong.
+  await form.getByLabel('Who it’s for').fill('   ');
+  await form.getByRole('button', { name: 'Make a link' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Name the family the link is for.');
+
   await form.getByLabel('Who it’s for').fill('The Okafors');
   await form.getByRole('button', { name: 'Make a link' }).click();
 
