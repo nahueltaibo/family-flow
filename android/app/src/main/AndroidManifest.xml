@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Cleartext is for the Tailscale address, http://homelab-p1:8071. -->
+    <!-- Cleartext lets a build point at a plain-HTTP address, like http://10.0.2.2:8071 on the emulator. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

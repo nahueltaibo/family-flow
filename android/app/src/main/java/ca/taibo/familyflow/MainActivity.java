@@ -23,7 +23,8 @@ import java.util.Objects;
 
 /**
  * Family Flow in its own app, so Family Link can give it limits apart from Chrome's.
- * Pages on the server's origin load here; every other link opens outside the app.
+ * Pages on the server's origin, and its Cloudflare Access sign-in, load here.
+ * Every other link opens outside the app.
  */
 public class MainActivity extends Activity {
     private static final String OFFLINE_URL = "about:blank#offline";
@@ -107,6 +108,12 @@ public class MainActivity extends Activity {
                 && uri.getPort() == home.getPort();
     }
 
+    // Its cookie must land in the WebView, or the app loops back to the sign-in.
+    private static boolean isAccessSignIn(Uri uri) {
+        String host = uri.getHost();
+        return "https".equals(uri.getScheme()) && host != null && host.endsWith(".cloudflareaccess.com");
+    }
+
     private void openOutside(Uri uri) {
         Intent intent;
         try {
@@ -131,7 +138,7 @@ public class MainActivity extends Activity {
                 + "@media(prefers-color-scheme:dark){body{color:#e6ecec;background:#141a1b}}"
                 + "button{font:inherit;padding:.7rem 1.4rem;border:0;border-radius:.6rem;background:#23707f;color:#fff}</style>"
                 + "<h1>Can’t reach Family Flow</h1>"
-                + "<p>This device can’t reach " + where + " right now. Check the Wi-Fi, and that Tailscale is on.</p>"
+                + "<p>This device can’t reach " + where + " right now. Check that it’s online.</p>"
                 + "<button onclick=\"location.href='" + home + "'\">Try again</button>";
         web.loadDataWithBaseURL(OFFLINE_URL, page, "text/html", "utf-8", null);
     }
@@ -140,7 +147,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if (isHome(uri)) return false;
+            if (isHome(uri) || isAccessSignIn(uri)) return false;
             openOutside(uri);
             return true;
         }
