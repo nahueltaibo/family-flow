@@ -27,7 +27,7 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await form.getByLabel('Stars', { exact: true }).fill('3');
   await form.getByRole('button', { name: 'Save task' }).click();
   await expect(form).toBeHidden();
-  await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Feed the fish');
+  await expect(page.locator('.kidc', { hasText: 'Milo' })).toContainText('Feed the fish');
 
   const kid = await devices.as(milo);
   const done = kid.getByRole('button', { name: 'Done: Feed the fish' });
@@ -53,9 +53,15 @@ test('a task that needs approval waits for a parent, who approves it', async ({ 
   await expect(waiting.locator('.state-icon.state-waiting')).toHaveCSS('color', 'rgb(168, 98, 10)');
 
   await page.goto('/');
-  await expect(page.getByText('1 task is waiting for your OK')).toBeVisible();
-  await page.locator('.item', { hasText: 'Tidy the desk' }).getByRole('button', { name: 'Approve' }).click();
-  await expect(page.getByText('1 task is waiting for your OK')).toBeHidden();
+  // The approval waits in Needs you, never in the kid's task list.
+  const needs = page.getByRole('region', { name: /^Needs you/ });
+  const asking = needs.locator('.need', { hasText: 'Milo · Tidy the desk' });
+  await expect(asking).toContainText('Task');
+  await expect(page.locator('.kidc', { hasText: 'Milo' })).not.toContainText('Tidy the desk');
+  await asking.getByRole('button', { name: 'Approve' }).click();
+  await expect(asking).toHaveCount(0);
+  // Approved, it joins the kid's done line.
+  await expect(page.locator('.kidc', { hasText: 'Milo' }).locator('.fold')).toContainText('Tidy the desk');
 
   await kid.reload();
   await expect(await doneCard(kid, 'Tidy the desk')).toContainText('Done · approved');
@@ -94,7 +100,7 @@ test('a parent adds a repeating task and it shows up in today’s tasks', async 
   await expect(list.locator('.item', { hasText: 'Brush teeth' })).not.toContainText('due');
 
   await openSection(page, 'Today');
-  await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Brush teeth');
+  await expect(page.locator('.kidc', { hasText: 'Milo' })).toContainText('Brush teeth');
 });
 
 test('an open task has no icon until Gone at; later and missed show theirs in the state colour', async ({ page, admin, devices }) => {
@@ -119,7 +125,7 @@ test('an open task has no icon until Gone at; later and missed show theirs in th
   await expect(kid.locator('.state-line.is-missed')).toHaveCSS('color', 'rgb(179, 38, 30)');
 
   await page.goto('/');
-  const row = page.locator('.person-tasks', { hasText: 'Juno' }).locator('.item', { hasText: 'Make the bed' });
+  const row = page.locator('.kidc', { hasText: 'Juno' }).locator('.tk', { hasText: 'Make the bed' });
   await expect(row.locator('.state-line')).toContainText('Closes in');
   await expect(row.locator('.state-icon')).toHaveCount(0);
 });

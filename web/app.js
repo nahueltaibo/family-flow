@@ -5,11 +5,12 @@ import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, 
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
-import { requestsPanel, settingsPage } from './settings.js';
+import { settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, rewardsToday, savingForCard, weekPanel } from './rewards.js';
-import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
+import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, savingForCard, weekPanel } from './rewards.js';
+import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
+import { greeting, parentToday, parentTodayPhone } from './today.js';
 
 const view = document.getElementById('view');
 let state = null;
@@ -415,15 +416,12 @@ async function homeView() {
   if (shell) document.body.classList.remove('with-tabbar', 'with-kid-tabs', 'kid-rail-on');
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
   const notices = await bell({ openNotifications });
-  const signOut = h('button', {
-    class: 'btn',
-    type: 'button',
-    onclick: async () => {
-      await api('/session', { method: 'DELETE' });
-      screen = { name: 'picker' };
-      await refresh();
-    },
-  }, 'Sign out');
+  const signOutNow = async () => {
+    await api('/session', { method: 'DELETE' });
+    screen = { name: 'picker' };
+    await refresh();
+  };
+  const signOut = h('button', { class: 'btn', type: 'button', onclick: signOutNow }, 'Sign out');
   const devices = me.role === 'admin' ? await api('/devices').then((r) => r.devices).catch(() => []) : [];
   const ctx = {
     state,
@@ -444,22 +442,23 @@ async function homeView() {
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) fallBackToToday();
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
-  const content = section === 'today' ? await todayPage(ctx)
+  const content = section === 'today' ? await parentToday(ctx)
     : section === 'settings' ? await settingsPage(ctx)
       : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
       layout, { full: section === 'calendar' || section === 'activity' });
-  const top = h('header', { class: 'topbar' },
+  // Today carries its own greeting in its grid; other sections get the bar.
+  const top = section !== 'today' && h('header', { class: 'topbar' },
     h('div', { class: 'topbar-hello' },
       h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', {}, `Hi, ${me.name}`)),
-    section === 'today' ? await comingUp(ctx) : h('span', { class: 'grow' }),
-    section === 'today' && waiting > 0 && h('span', { class: 'top-chip waiting-chip' }, `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`),
-    notices.button, signOut);
+    h('span', { class: 'grow' }),
+    notices.button);
   const collapsed = menuOpen === null ? window.innerWidth < MENU_OPEN_FROM : !menuOpen;
   return [h('div', { class: `app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
     sideNav({
       role: me.role, current: section, household: state.household.name, onPick: goSection, collapsed,
       badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(devices) },
+      onSignOut: signOutNow,
       onToggle: () => { menuOpen = collapsed; render().catch(() => {}); },
     }),
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
@@ -504,12 +503,15 @@ async function narrowView(ctx, notices, signOut, layout) {
   const board = kid ? await loadBoard(me.id).catch(() => ({ jobs: [] })) : null;
   if (kid) signOut.textContent = 'Done';
   // The rail carries the avatar, the bell and Done, so the header drops them.
+  // A parent's Today has the date in its Now card, so its header greets instead.
+  const greets = !kid && section === 'today';
   const head = h('header', { class: 'narrow-head' },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
-      h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
+      h('span', { class: `muted small block${greets ? ' keep' : ''}` }, greets
+        ? greeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone)
+        : new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', { class: 'hello' }, `Hi, ${me.name}`)),
-    !kid && waiting > 0 && h('span', { class: 'top-chip waiting-chip' }, `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`),
     kid && await starsChip(ctx),
     !rail && notices.button,
     kid && !rail && signOut);
@@ -526,12 +528,7 @@ async function narrowView(ctx, notices, signOut, layout) {
       body = [coming, wear, myTasksPanel(ctx), saving, jobs, day];
     }
   } else if (section === 'today') {
-    const [coming, rewards, day] = await Promise.all([
-      comingUp(ctx),
-      rewardsToday(ctx),
-      todayCard(ctx, { onAdd: () => openForm('event:new', 'calendar') }),
-    ]);
-    body = [coming, requestsPanel(ctx, ctx.devices), todayPanel(ctx), rewards, day];
+    body = await parentTodayPhone(ctx);
   } else if (section === 'notifications') {
     body = [columns(await notificationsPage(ctx, notices.data), layout)];
   } else if (section === 'more') {
@@ -582,17 +579,6 @@ async function sectionPanels(key, ctx, layout) {
   }
 }
 
-/**
- * Today on a laptop: tasks and rewards take the top half, the next seven days
- * the bottom half, today twice as wide.
- */
-async function todayPage(ctx) {
-  const [rewards, week] = await Promise.all([rewardsToday(ctx), weekStrip(ctx)]);
-  return h('div', { class: 'today-e' },
-    requestsPanel(ctx, ctx.devices),
-    h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, todayPanel(ctx)), rewards),
-    week);
-}
 
 const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 

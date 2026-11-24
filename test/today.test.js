@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { greeting, isNight, needsList, tasksTitle } from '../web/today.js';
+import { addMemberWithDevice, setUpFamily, testApp } from './helpers.js';
+
+const at = (hhmm) => Date.parse(`2026-11-23T${hhmm}:00Z`);
+
+test('night runs from its start past midnight to its end, or within one day', () => {
+  const wraps = { start: '20:30', end: '06:30' };
+  assert.deepEqual(['20:29', '20:30', '23:59', '00:00', '06:29', '06:30', '12:00'].map((t) => isNight(at(t), wraps, 'UTC')),
+    [false, true, true, true, true, false, false]);
+  const sameDay = { start: '01:00', end: '05:00' };
+  assert.deepEqual(['00:59', '01:00', '04:59', '05:00'].map((t) => isNight(at(t), sameDay, 'UTC')), [false, true, true, false]);
+  // A session without a night window falls back to 20:30–06:30.
+  assert.equal(isNight(at('21:00'), {}, 'UTC'), true);
+  // The household's zone decides, not the browser's: 21:00 UTC is 16:00 in Toronto.
+  assert.equal(isNight(at('21:00'), wraps, 'America/Toronto'), false);
+});
+
+test('the greeting and the tasks title follow the clock, and night says Before bed', () => {
+  assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => greeting(at(t), 'UTC')), ['Good morning', 'Good afternoon', 'Good evening']);
+  assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => tasksTitle(at(t), false, 'UTC')), ['This morning', 'This afternoon', 'This evening']);
+  assert.equal(tasksTitle(at('07:00'), true, 'UTC'), 'Before bed');
+});
+
+test('Needs you lists task approvals, reward requests, then people and screens asking to join', () => {
+  const members = [{ id: 'k1', name: 'Ivy' }, { id: 'k2', name: 'Milo' }];
+  const tasks = [
+    { id: 't1', memberId: 'k1', review: 'pending' },
+    { id: 't2', memberId: 'k2', review: 'approved' },
+    { id: 't3', memberId: 'k2', review: null },
+  ];
+  const requests = [{ id: 'r1', memberId: 'k2' }];
+  const devices = [
+    { id: 'd1', shared: null, members: [{ memberId: 'k1', status: 'pending' }, { memberId: 'k2', status: 'approved' }] },
+    { id: 'd2', shared: 'pending', members: [] },
+    { id: 'd3', shared: 'approved', members: [{ memberId: 'k2', status: 'rejected' }] },
+  ];
+  const list = needsList({ tasks, requests, devices, members });
+  assert.deepEqual(list.map((n) => [n.kind, n.id, n.who]), [
+    ['task', 't1', 'Ivy'],
+    ['reward', 'r1', 'Milo'],
+    ['device', 'd1:k1', 'Ivy'],
+    ['screen', 'd2', undefined],
+  ]);
+  // A parent who isn't an admin gets no devices, so nothing to join shows.
+  assert.deepEqual(needsList({ tasks, requests, devices: [], members }).map((n) => n.kind), ['task', 'reward']);
+  assert.deepEqual(needsList({ tasks: [], requests: [], devices: [], members }), []);
+});
+
+test('every parent gets the night window for Tonight and Before bed; a kid doesn’t', async () => {
+  const { app } = testApp();
+  const { admin } = await setUpFamily(app);
+  const parent = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
+  const kid = await addMemberWithDevice(app, admin, { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' });
+  for (const who of [admin, parent.device]) {
+    const s = (await who.get('/api/v1/session')).json();
+    assert.deepEqual([s.nightStart, s.nightEnd], ['20:30', '06:30']);
+  }
+  const s = (await kid.device.get('/api/v1/session')).json();
+  assert.equal(s.nightStart, undefined);
+  assert.equal(s.nightEnd, undefined);
+});

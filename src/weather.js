@@ -154,7 +154,10 @@ function alert(fc, today) {
   return null;
 }
 
-/** The shape the app shows: per-day summaries, today's what-to-wear, and one alert. */
+/**
+ * The shape the app shows: per-day summaries, the temperature now, today's what-to-wear,
+ * one alert, and tomorrow's what-to-wear for the evening.
+ */
 export function summarize(raw, today) {
   const fc = index(raw);
   const days = {};
@@ -162,5 +165,12 @@ export function summarize(raw, today) {
     if (date < today) continue;
     days[date] = { kind: kind(d.code), hi: Math.round(d.hi), lo: Math.round(d.lo), text: precipPhrase(fc.daytime(date)) ?? label(d.code) };
   }
-  return { days, wear: wear(fc, today), alert: alert(fc, today) };
+  const tomorrow = Object.keys(fc.days).find((date) => date > today);
+  return {
+    days,
+    current: raw.current?.temperature_2m ?? null,
+    wear: wear(fc, today),
+    alert: alert(fc, today),
+    tomorrowWear: (tomorrow && wear(fc, tomorrow)?.title) ?? null,
+  };
 }

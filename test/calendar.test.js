@@ -212,6 +212,14 @@ test('what to wear follows the coldest hour, rain timing and UV', () => {
   assert.deepEqual(Object.keys(summarize(forecast(), '2026-11-24').days), ['2026-11-24']);
 });
 
+test('the summary carries the temperature now and tomorrow’s what-to-wear, for the evening', () => {
+  const w = summarize(forecast({ feels: 12, pop: 80, code: 61 }), '2026-11-23');
+  assert.equal(w.current, 4);
+  assert.equal(w.tomorrowWear, 'Light jacket + umbrella');
+  // The forecast's last day has no tomorrow.
+  assert.equal(summarize(forecast(), '2026-11-24').tomorrowWear, null);
+});
+
 test('weather: an admin picks the town, everyone reads the forecast', async () => {
   const net = fakeNet({
     'geocoding-api.open-meteo.com': { body: JSON.stringify({ results: [{ name: 'Toronto', admin1: 'Ontario', country: 'Canada', latitude: 43.7, longitude: -79.4 }] }) },
@@ -231,6 +239,7 @@ test('weather: an admin picks the town, everyone reads the forecast', async () =
   assert.equal(w.location, 'Toronto, Ontario, Canada');
   assert.equal(w.days['2026-11-23'].hi, 6);
   assert.ok(w.wear.title);
+  assert.equal(w.current, 4);
   assert.ok(net.calls.some((u) => u.includes('latitude=43.7') && u.includes('timezone=America%2FToronto')));
 
   // Nothing leaves the house without a parent asking: a stranger can't search.

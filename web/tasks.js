@@ -52,7 +52,7 @@ export function stateLine(kind, text, cls = 'muted small') {
   return h('span', { class: `${cls} state-line${kind ? ` is-${kind}` : ''}` }, svg, text);
 }
 
-function clock(iso, tz) {
+export function clock(iso, tz) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
 }
 
@@ -62,7 +62,7 @@ function minutesUntil(iso) {
 }
 
 /** One line under the title saying where the task stands. */
-function status(task, tz) {
+export function status(task, tz) {
   if (task.state === 'upcoming') return `From ${clock(task.showAt, tz)}`;
   if (task.state === 'missed') return 'Missed';
   if (task.state === 'done') {
@@ -85,7 +85,7 @@ function hideUndoOnTime(ctx, tasks) {
 }
 
 /** Runs a task action, then redraws. A refusal shows under the panel. */
-function action(ctx, fn, errorLine) {
+export function action(ctx, fn, errorLine) {
   return async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
@@ -163,104 +163,8 @@ export function summarize(all) {
   };
 }
 
-function summaryLine(s) {
-  return [
-    `${s.done} of ${s.total} done`,
-    s.waiting && `${s.waiting} waiting for you`,
-    s.missed && `${s.missed} missed`,
-  ].filter(Boolean).join(' · ');
-}
-
 // Whose finished tasks are unfolded; the rest fold into one line.
 const openDone = new Set();
-
-export function todayPanel(ctx) {
-  const tz = ctx.state.household.timezone;
-  const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
-  const waitingTotal = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
-
-  const nameOf = (task) => ctx.state.members.find((m) => m.id === task.memberId)?.name;
-
-  const row = (task) => h('div', { class: 'item' },
-    h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
-    h('div', { class: 'grow' },
-      h('b', {}, task.kind === 'optional' ? `🧰 ${task.title}` : task.title),
-      stateLine(stateOf(task), `${task.kind === 'optional' ? 'Job · ' : ''}${status(task, tz)} · ${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)} · ${starsText(task.reward.amount)}`)),
-    task.review === 'pending' && [
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
-    ],
-    // A missed task can still be marked done, for a kid who did it and forgot to tick.
-    (task.state === 'open' || task.state === 'missed') && h('button', {
-      class: 'btn',
-      type: 'button',
-      'aria-label': `Mark done: ${task.title} for ${nameOf(task) ?? ''}`,
-      onclick: (event) => {
-        const who = nameOf(task) ?? 'them';
-        const ask = task.state === 'missed'
-          ? `Mark “${task.title}” done for ${who}? It’s past Gone at, and ${who} still gets ${starsText(task.reward.amount)}.`
-          : `Mark “${task.title}” done for ${who}?`;
-        if (confirm(ask)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
-      },
-    }, 'Mark done'),
-    task.state === 'done' && task.review !== 'pending' && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo'),
-    !task.routineId && h('button', {
-      class: 'btn btn-ghost',
-      type: 'button',
-      'aria-label': `Delete ${task.title}`,
-      onclick: (event) => confirm(`Delete “${task.title}”?`) && action(ctx, () => api(`/tasks/${task.id}`, { method: 'DELETE' }), error)(event),
-    }, 'Delete'));
-
-  return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Tasks'), ctx.form !== 'task' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('task') }, 'Add a task')),
-    ctx.form === 'task' && taskForm(ctx, null, { once: true }),
-    people.length === 0 && h('p', { class: 'muted' }, 'No tasks today.'),
-    waitingTotal > 0 && h('p', { class: 'chip chip-accent' }, `${waitingTotal} ${waitingTotal === 1 ? 'task is' : 'tasks are'} waiting for your OK`),
-    h('div', { class: 'today-people' }, people.map((m) => {
-      const theirs = ctx.tasks.tasks.filter((t) => t.memberId === m.id);
-      const s = summarize(theirs);
-      return h('div', { class: 'person-tasks' },
-        h('div', { class: 'row' }, avatar(m),
-          h('div', { class: 'grow' },
-            h('b', {}, m.name),
-            h('span', { class: 'muted small block' }, `${summaryLine(s)} · ${(ctx.tasks.dayTypes[m.id] ?? []).map((t) => DAY_TYPE_LABEL[t]).join(', ') || 'Day off'}`))),
-        h('div', {
-          class: 'progress', role: 'progressbar', 'aria-label': `${m.name}: ${summaryLine(s)}`,
-          'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
-        }, h('span', { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%;background:${m.color}` })),
-        foldedRows(ctx, m.id, theirs, row));
-    })),
-    yesterdayRows(ctx, row),
-    error);
-}
-
-/** Yesterday's missed tasks, and those marked done after Gone at so they can be undone. */
-function yesterdayRows(ctx, row) {
-  const tasks = (ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
-  if (!tasks.length) return null;
-  const missed = tasks.filter((t) => t.state === 'missed').length;
-  return h('div', { class: 'yesterday' },
-    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
-    ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'person-tasks' },
-      h('div', { class: 'row' }, avatar(m), h('b', {}, m.name)),
-      tasks.filter((t) => t.memberId === m.id).map(row))));
-}
-
-/** Finished tasks fold into "✓ 3 done · show", so what's still to do comes first. */
-function foldedRows(ctx, memberId, tasks, row) {
-  const done = tasks.filter((t) => t.state === 'done' && t.review !== 'pending');
-  const rest = tasks.filter((t) => !done.includes(t));
-  const open = openDone.has(memberId);
-  return [
-    done.length > 0 && h('button', {
-      class: 'fold good', type: 'button', 'aria-expanded': String(open),
-      onclick: () => { if (open) openDone.delete(memberId); else openDone.add(memberId); ctx.rerender(); },
-    }, open ? `✓ ${done.length} done · hide` : `✓ ${done.length} done · show`),
-    ...(open ? done.map(row) : []),
-    ...rest.map(row),
-  ];
-}
 
 // --- Shared form parts --------------------------------------------------------
 
@@ -343,7 +247,7 @@ function toggles(options, chosen, { multi = false, cls = 'chip-btn', label, onCh
  * The one form for every task: required or optional, for chosen people or any
  * kid, once or repeating. It saves a routine, which is a task with its times.
  */
-function taskForm(ctx, routine, { once = false } = {}) {
+export function taskForm(ctx, routine, { once = false } = {}) {
   const members = [...ctx.state.members].sort((a, b) => (a.role === 'kid' ? 0 : 1) - (b.role === 'kid' ? 0 : 1));
   const firstKid = members.find((m) => m.role === 'kid');
   const title = h('input', { required: true, maxLength: 60, value: routine?.title ?? '', placeholder: 'Make your bed' });
