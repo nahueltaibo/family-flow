@@ -222,7 +222,8 @@ function jobsCard(ctx, boards, time) {
   const list = mergeBoards(boards);
   const open = list.filter((j) => !j.holder);
   const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
-  const line = (j) => [j.holder ? `${name(j.holder)} has it` : j.claim === 'each' ? 'Each kid' : 'Any kid', `until ${time(j.expiresAt)}`].join(' · ');
+  const who = (j) => (j.holder ? `${name(j.holder)} has it` : j.takers.length === 1 ? `For ${name(j.takers[0])}` : j.claim === 'each' ? 'Each kid' : 'Any kid');
+  const line = (j) => [who(j), `until ${time(j.expiresAt)}`].join(' · ');
   const job = (j) => {
     const body = [h('span', { class: 'job-ic', 'aria-hidden': 'true' }, j.icon || '🧰'),
       h('span', { class: 'job-text' }, h('b', {}, j.title), h('small', {}, j.holder || j.takers.length ? line(j) : `${line(j)} · tasks first`)),

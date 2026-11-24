@@ -70,7 +70,12 @@ test('the family screen at 1280×800: the parent grid, each kid’s stars, and a
   await call(admin, 'POST', '/rewards/ledger', { memberId: fern.id, amount: 7, note: 'Head start' });
   await addTask(admin, fern, 'Brush the dog');
   await addJob(admin, [fern, moss], 'Rake the yard', { stars: 6, requiredFirst: false });
+  await addJob(admin, [fern], 'Brush the cat', { stars: 3, requiredFirst: false });
   const screen = await devices.screen('Den screen', { viewport: { width: 1280, height: 800 } });
+  // Nothing the screen reads is refused: it has its own route for the kids' stars.
+  const refused = [];
+  screen.on('response', (r) => { if (r.status() === 403) refused.push(r.url()); });
+  await screen.reload();
 
   await expect(screen.getByRole('complementary', { name: 'Now' }).locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
   await expect(screen.getByText('Family Screen · no sign-in')).toBeVisible();
@@ -82,6 +87,8 @@ test('the family screen at 1280×800: the parent grid, each kid’s stars, and a
   await expect(screen.locator('.dash-days .dash-day')).toHaveCount(5);
   await expect(screen.locator('.fkid', { hasText: 'Fern' }).locator('.kidc-head')).toContainText(/★ \d+/);
   expect(await screen.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(800);
+  expect(refused).toEqual([]);
+  await expect(screen.getByRole('region', { name: 'Job board' }).locator('.fjob', { hasText: 'Brush the cat' })).toContainText('For Fern');
 
   await screen.getByRole('region', { name: 'Job board' }).getByRole('button', { name: 'Take Rake the yard, ★ 6' }).click();
   const who = screen.getByRole('dialog', { name: 'Who’s taking “Rake the yard”?' });

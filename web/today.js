@@ -89,8 +89,10 @@ export async function load(ctx, { night: nightHours = null } = {}) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
-    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
-      : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
+    // The shared screen has no one signed in, so it reads its own stars.
+    me.id == null ? { members: [], requests: [] }
+      : kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
+        : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
     ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
   const now = Date.parse(ctx.tasks.now) || Date.now();
