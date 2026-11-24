@@ -8,7 +8,7 @@ import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.
 import { emailPanel } from './me.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
+import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
@@ -556,7 +556,7 @@ async function sectionPanels(key, ctx, layout) {
       const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${from}&to=${to}`).then((r) => r.days)]);
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
-    case 'rewards': return Promise.all([rewardsPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
+    case 'rewards': return Promise.all([rewardsPanel(ctx), catalogPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
     case 'lists': return [await listsPanel(ctx)];
     case 'family': {
       const [list, weather] = await Promise.all([devices(), weatherCard(ctx)]);

@@ -109,7 +109,7 @@ flowchart TD
 | `GET /api/v1/rewards/members/:id` | own, or parent | Stars, streak, history and requests |
 | `GET /api/v1/rewards/overview` | parent | Everyone's stars and pending requests |
 | `GET /api/v1/rewards/week?start=` | parent | The week's summary per kid |
-| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/catalog` | read: signed in, change: parent | Things stars buy |
+| `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/catalog` | read: signed in, change: parent | What stars buy |
 | `POST /api/v1/rewards/requests`, `DELETE /api/v1/rewards/requests/:id` | signed in | Ask to spend stars, or cancel |
 | `POST /api/v1/rewards/requests/:id/decision` | parent | Approve or say not now |
 | `POST /api/v1/rewards/ledger` | parent | Add or take away stars, with a note |

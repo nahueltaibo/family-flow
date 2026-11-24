@@ -85,12 +85,10 @@ export async function myRewardsPanel(ctx) {
     error);
 }
 
-// --- Parents: balances, requests, catalog -------------------------------------
-
-let catalogOpen = false;
+// --- Parents: balances and requests -------------------------------------------
 
 export async function rewardsPanel(ctx) {
-  const [overview, { items }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog')]);
+  const overview = await api('/rewards/overview');
   const error = errorLine();
   const name = (id) => ctx.state.members.find((m) => m.id === id);
   const kidsFirst = overview.members
@@ -117,13 +115,6 @@ export async function rewardsPanel(ctx) {
         h('span', { class: 'muted small block' }, streakText(r.streak))),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`) }, 'Adjust')))),
     error,
-    h('details', { class: 'history', open: catalogOpen || ctx.form?.startsWith('catalog'), ontoggle: (event) => { catalogOpen = event.currentTarget.open; } },
-      h('summary', {}, `Things stars buy (${items.length})`),
-      items.map((item) => (ctx.form === `catalog:${item.id}` ? catalogForm(ctx, item) : h('div', { class: 'item' },
-        h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
-        h('span', { class: 'grow' }, `${item.title} · ★ ${item.cost}`),
-        h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`catalog:${item.id}`) }, 'Edit')))),
-      ctx.form === 'catalog:new' ? catalogForm(ctx, null) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('catalog:new') }, 'Add something')),
     ctx.form === 'bonus' ? bonusForm(ctx, overview.bonusPoints) : h('div', { class: 'item' },
       h('span', { class: 'grow small' }, `All-done bonus: ★ ${overview.bonusPoints} when every task of a day is done`),
       h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('bonus') }, 'Change')));
@@ -165,22 +156,53 @@ function ledgerForm(ctx, r) {
   }), 'Save');
 }
 
+// --- Parents: what stars buy ---------------------------------------------------
+
+const starsWord = (n) => `${n} ${n === 1 ? 'star' : 'stars'}`;
+
+/** The catalog, open on the page so a parent sees each reward's price without hunting for it. */
+export async function catalogPanel(ctx) {
+  const { items } = await api('/rewards/catalog');
+  const adding = ctx.form === 'catalog:new';
+  return h('section', { class: 'panel' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'What stars buy'),
+      !adding && h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.openForm('catalog:new') }, 'Add a reward')),
+    h('p', { class: 'muted small' }, 'Set what each reward costs in stars, like “$1 to spend = 40 stars”. Kids ask for one and you approve it.'),
+    adding && catalogForm(ctx, null),
+    items.length === 0 && !adding && h('p', { class: 'muted' }, 'No rewards yet.'),
+    items.map((item) => (ctx.form === `catalog:${item.id}` ? catalogForm(ctx, item) : h('div', { class: 'item' },
+      h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
+      h('div', { class: 'grow' }, h('b', {}, item.title), h('span', { class: 'reward-cost block' }, `= ${starsWord(item.cost)}`)),
+      h('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${item.title}`, onclick: () => ctx.openForm(`catalog:${item.id}`) }, 'Edit')))));
+}
+
 function catalogForm(ctx, item) {
-  const title = h('input', { required: true, maxLength: 60, value: item?.title ?? '', placeholder: 'Pick Friday’s movie' });
-  const cost = h('input', { type: 'number', min: 1, step: 1, required: true, value: item?.cost ?? 50 });
+  const title = h('input', { required: true, maxLength: 60, value: item?.title ?? '', placeholder: '15 min of screen time' });
+  const cost = h('input', { type: 'number', min: 1, max: 100000, step: 1, required: true, value: item?.cost ?? 40 });
   let icon = item?.icon ?? '🎁';
+  const preview = h('p', { class: 'take-preview', 'aria-live': 'polite' });
+  const paintPreview = () => {
+    const n = Math.round(Number(cost.value));
+    preview.textContent = `${icon} ${title.value.trim() || 'This reward'} = ${n >= 1 ? starsWord(n) : '… stars'}`;
+  };
   const icons = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
   const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', ...ICONS.slice(0, 4)];
-  const paint = () => icons.replaceChildren(...choices.map((i) => h('button', {
-    class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i, onclick: () => { icon = i; paint(); },
-  }, i)));
+  const paint = () => {
+    icons.replaceChildren(...choices.map((i) => h('button', {
+      class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i, onclick: () => { icon = i; paint(); },
+    }, i)));
+    paintPreview();
+  };
+  title.addEventListener('input', paintPreview);
+  cost.addEventListener('input', paintPreview);
   paint();
   return formShell(ctx, [
-    field('What it is', title), h('div', { class: 'field' }, h('span', {}, 'Icon'), icons), field('Stars it costs', cost),
+    h('h3', { class: 'form-title' }, item ? `Edit ${item.title}` : 'Add a reward'),
+    field('What the kid gets', title), h('div', { class: 'field' }, h('span', {}, 'Icon'), icons), field('Cost in stars', cost), preview,
   ], () => api(item ? `/rewards/catalog/${item.id}` : '/rewards/catalog', {
     method: item ? 'PATCH' : 'POST',
     body: { title: title.value, icon, cost: Math.round(Number(cost.value)) },
-  }), item ? 'Save' : 'Add', item && h('button', {
+  }), item ? 'Save' : 'Add reward', item && h('button', {
     class: 'btn btn-danger',
     type: 'button',
     onclick: async () => {
