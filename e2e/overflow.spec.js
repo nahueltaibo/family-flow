@@ -118,9 +118,25 @@ test('at 320 px headings keep their words whole, and a kid’s header wraps its 
   const greeting = head.getByRole('heading', { level: 1 });
   const done = head.getByRole('button', { name: 'Done' });
   await expect(done).toBeVisible();
+  // The greeting never splits a word.
+  const wholeWords = () => greeting.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;white-space:nowrap';
+    probe.textContent = el.textContent.split(' ').reduce((a, b) => (a.length >= b.length ? a : b));
+    el.append(probe);
+    const word = probe.getBoundingClientRect().width;
+    probe.remove();
+    return el.getBoundingClientRect().width >= word - 1;
+  });
+  expect(await wholeWords()).toBe(true);
   // At 320 px Done drops under the greeting; at 390 px everything sits in one row.
   expect((await done.boundingBox()).y).toBeGreaterThan((await greeting.boundingBox()).y + 10);
   await kid.setViewportSize({ width: 390, height: 844 });
   const middle = async (l) => { const box = await l.boundingBox(); return box.y + box.height / 2; };
   await expect.poll(async () => Math.abs(await middle(done) - await middle(greeting))).toBeLessThan(12);
+  // Every phone width in between keeps the greeting's words whole too.
+  for (let width = 320; width <= 420; width += 5) {
+    await kid.setViewportSize({ width, height: 844 });
+    expect(await wholeWords(), `greeting at ${width} px`).toBe(true);
+  }
 });

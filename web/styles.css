@@ -516,8 +516,8 @@ a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .narrow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .narrow-head .hello { font-size: 24px; line-height: 30px; }
 .narrow-head .btn { flex: none; }
-/* The greeting keeps room for a few words; past that the buttons wrap under it. */
-.narrow-head > .grow { flex: 1 1 4em; overflow-wrap: anywhere; }
+/* The greeting is never narrower than its longest word; past that the buttons wrap under it. */
+.narrow-head > .grow { flex: 1 1 4em; min-width: auto; overflow-wrap: break-word; }
 .stars-chip { border-color: transparent; background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; cursor: pointer; }
@@ -548,8 +548,7 @@ body.kid-rail-on .brand { display: none; }
   /* A kid's header holds the avatar, greeting, stars, bell and Done in one row. */
   .narrow-head { gap: 8px; }
   .narrow-head > .avatar-lg { width: var(--tap); height: var(--tap); font-size: 18px; }
-  .narrow-head > .grow { min-width: 0; }
-  .kid-head .hello { white-space: normal; overflow-wrap: anywhere; line-height: 24px; }
+  .kid-head .hello { white-space: normal; line-height: 24px; }
   .narrow-head .stars-chip { padding: 0 10px; }
   .narrow-head > .btn { padding: 0 12px; }
 }
