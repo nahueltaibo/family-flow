@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From web/manifest.webmanifest. -->
+    <color name="theme">#23707f</color>
+    <color name="background">#f5f6f3</color>
+</resources>

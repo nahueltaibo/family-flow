@@ -1,0 +1,83 @@
+# Family Flow for Android
+
+A small Android app that shows Family Flow in a WebView. It exists for one reason: Google Family Link sets screen time per app. A browser tab or a home-screen shortcut counts as Chrome, so it locks with everything else. This app is its own package, so a parent can set it to **Always allowed** and leave the rest of the device locked.
+
+## Why a WebView and not a TWA
+
+| | WebView app (this) | Trusted Web Activity | Capacitor |
+| --- | --- | --- | --- |
+| Whose app Family Link sees | Ours: every screen is our activity | Chrome's: the page runs in Chrome's activity, so time can land on Chrome and Chrome's limits can block it | Ours (it's a WebView too) |
+| Works over `http://homelab-p1:8071` | Yes | No: needs HTTPS and `/.well-known/assetlinks.json` | Yes |
+| Works over `family.taibo.ca` today | Yes, after the Cloudflare Access sign-in | No: Cloudflare Access hides `assetlinks.json` behind its sign-in too | Yes |
+| Web push | No: WebView has no Push API | Yes | Only through Firebase |
+| Build | One Java file, no libraries | Bubblewrap, Node and a manifest | npm, a native project, plugins |
+
+Capacitor is the same WebView with a toolchain on top, and nothing here needs its plugins. A TWA would bring push back, but it only helps if Family Link counts it apart from Chrome, which nobody documents. That's the one thing this app must get right.
+
+## What it does
+
+- **Loads one address,** baked in at build time. `http://homelab-p1:8071` by default, so the kid's device needs Tailscale on.
+- **Keeps the device approval:** cookies live in the WebView's store, which survives restarts, and the app writes them to disk whenever it goes to the background.
+- **Opens other links outside,** like Google Maps directions.
+- **Back** goes back a page, then closes the app. Family Flow's tabs aren't pages, so back from any tab closes it, same as the PWA.
+- **Shows a "Can't reach Family Flow" page** with Try again when the server's away.
+- **Follows the system's light or dark mode.**
+- **No push notifications.** The bell still counts new notices while the app's open.
+
+## Build it
+
+You need JDK 17 and the Android SDK (platform 36).
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-PfamilyFlowUrl=https://family.taibo.ca`. On the emulator, `-PfamilyFlowUrl=http://10.0.2.2:8071` reaches the computer's own server.
+
+The [Android workflow](../.github/workflows/android.yml) builds it on every PR and push to main that touches `android/` or `web/icons/`, and uploads the APK as the `family-flow-android` artifact. Set the repository variable `FAMILY_FLOW_URL` to change the address it bakes in.
+
+## Sign it
+
+Android only installs an update signed with the same key as the app already there. CI's debug key is new on every run, so a debug APK can't update itself: you'd uninstall first. Make one release key and keep it:
+
+```bash
+keytool -genkeypair -v -keystore family-flow.jks -alias family-flow -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep `family-flow.jks` and its passwords in your password manager, never in the repo. Lose them and every device has to uninstall and reinstall. Then add these repository secrets (Settings, Secrets and variables, Actions):
+
+- `ANDROID_KEYSTORE_BASE64`: the output of `base64 -w0 family-flow.jks`
+- `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_PASSWORD`: the passwords you chose
+- `ANDROID_KEY_ALIAS`: `family-flow`
+
+With those set, CI builds `app-release.apk` signed with your key instead of the debug one.
+
+## Put it on a kid's device
+
+A sideload over USB with `adb` is the free route. It skips the Play Store and the "unknown sources" switch, but nobody has tried it on a supervised device yet. If `adb install` fails with `INSTALL_FAILED_USER_RESTRICTED`, Play Console internal testing is the fallback: it costs a one-time $25 developer account, and the app reaches the kid through the Play Store like any other.
+
+On your phone, in Family Link:
+
+1. Open the kid, then their device, then its settings, and turn on **Developer options**.
+
+On the kid's device:
+
+2. Settings, About phone, tap **Build number** seven times.
+3. Settings, System, Developer options, turn on **USB debugging**.
+4. Plug it into the computer and allow the computer when the device asks.
+
+On the computer, with the APK from the CI artifact:
+
+```bash
+adb install app-release.apk
+```
+
+Then tidy up:
+
+5. Turn **Developer options** back off in Family Link.
+6. Open Family Flow on the device. It shows "Who are you?". Pick the kid, and approve the device from an admin's Family Flow.
+
+Last, in Family Link: open the kid, then **Screen time**, then **App limits**, find **Family Flow**, and pick **Always allowed**. While you're there, set **Tailscale** to Always allowed too, or the app can't reach the server during downtime.
+
+An update is the same `adb install -r app-release.apk`, signed with the same key.
