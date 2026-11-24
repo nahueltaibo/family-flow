@@ -129,10 +129,19 @@ test('the week’s hours stretch to fit early and late events', () => {
   assert.deepEqual(hourRange([{ timed: [], allDay: [] }]), [7, 21]);
 });
 
-test('the menu is tabs under 600 px, a rail to 1279 px and the side menu from 1280 px; kids keep the rail', () => {
-  assert.deepEqual(NAV_FROM, { rail: 600, side: 1280 });
+test('the menu is tabs under 600 px and the rail from 600 px at any width', () => {
+  assert.deepEqual(NAV_FROM, { rail: 600 });
+  assert.deepEqual([320, 599, 600, 1024, 1279, 1280, 2560].map(navOf), ['tabs', 'tabs', 'rail', 'rail', 'rail', 'rail', 'rail']);
+});
+
+test('every menu item carries an emoji and a short label that fits the rail', () => {
   for (const role of ['admin', 'parent']) {
-    assert.deepEqual([320, 599, 600, 1024, 1279, 1280, 2560].map((w) => navOf(w, role)), ['tabs', 'tabs', 'rail', 'rail', 'rail', 'side', 'side'], role);
+    for (const s of sectionsFor(role)) {
+      assert.match(s.emoji, /\p{Extended_Pictographic}/u, `${role} ${s.key}`);
+      assert.ok(s.short.length <= 9, `${role} ${s.key}: ${s.short}`);
+    }
   }
-  assert.deepEqual([599, 600, 1280, 2560].map((w) => navOf(w, 'kid')), ['tabs', 'rail', 'rail', 'rail']);
+  assert.equal(sectionsFor('parent').find((s) => s.key === 'claude').short, 'Claude');
+  assert.equal(sectionsFor('admin').find((s) => s.key === 'notifications').short, 'Alerts');
+  for (const s of [...KID_SECTIONS, ...SETTINGS_TABS]) assert.match(s.emoji, /\p{Extended_Pictographic}/u, s.key);
 });

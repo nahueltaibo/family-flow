@@ -47,7 +47,7 @@ test('a parent’s phone keeps its own tab bar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const tabs = page.getByRole('navigation', { name: 'Sections' });
-  await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'More']);
+  await expect(tabs.getByRole('button')).toHaveText(['🏠Today', '📅Calendar', '✅Routines', '⭐Rewards', '☰More']);
   await expect(page.getByRole('button', { name: /^Job board/ })).toHaveCount(0);
 });
 

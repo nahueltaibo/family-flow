@@ -131,9 +131,11 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   await expect.poll(() => phone.locator('.days-strip').evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).scrollSnapType.startsWith('x'))).toBe(true);
 
   const tabs = phone.getByRole('navigation', { name: 'Sections' });
-  await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'More']);
+  await expect(tabs.getByRole('button')).toHaveText(['🏠Today', '📅Calendar', '✅Routines', '⭐Rewards', '☰More']);
   await tabs.getByRole('button', { name: 'More' }).click();
   const more = phone.locator('section.panel', { has: phone.getByRole('heading', { name: 'More' }) });
+  // Each section in More carries its emoji, like the tabs.
+  await expect(more.getByRole('button', { name: 'Activity' })).toContainText('📈');
   await expect(more.getByRole('button').last()).toHaveText('Sign out');
 });
 

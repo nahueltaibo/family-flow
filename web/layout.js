@@ -2,8 +2,8 @@ import { h } from './dom.js';
 
 /** Where each layout starts, in CSS px of the window's width. Kept in step with styles.css. */
 export const BREAKPOINTS = { tablet: 640, laptop: 1024, wide: 1600 };
-/** Where the menu moves: tabs at the bottom, then a rail, then the labelled side menu. */
-export const NAV_FROM = { rail: 600, side: 1280 };
+/** Where the menu moves from tabs at the bottom to the rail. */
+export const NAV_FROM = { rail: 600 };
 
 export function layoutOf(width) {
   if (width >= BREAKPOINTS.wide) return 'wide';
@@ -28,13 +28,9 @@ export function dealColumns(panels, count) {
   return columns;
 }
 
-/**
- * The menu for a width: tabs under 600 px, an 88 px rail to 1279 px, the 240 px labelled
- * side menu from 1280 px. Kids keep the rail on a wide screen.
- */
-export function navOf(width, role) {
-  if (width < NAV_FROM.rail) return 'tabs';
-  return role === 'kid' || width < NAV_FROM.side ? 'rail' : 'side';
+/** The menu for a width, for every role: tabs under 600 px, the 88 px rail from there. */
+export function navOf(width) {
+  return width < NAV_FROM.rail ? 'tabs' : 'rail';
 }
 
 /** Calls back when the window crosses a breakpoint, for the content's layout or for the menu. */
@@ -54,21 +50,11 @@ export function watchLayout(onChange) {
 }
 
 const PATHS = {
-  today: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
-  calendar: 'M3.5 7.5a2.5 2.5 0 012.5-2.5h12a2.5 2.5 0 012.5 2.5v10a2.5 2.5 0 01-2.5 2.5H6a2.5 2.5 0 01-2.5-2.5zM3.5 10h17M8 3v4M16 3v4',
-  routines: 'M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8',
-  rewards: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z',
-  family: 'M9 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2',
-  claude: 'M4 6h16v10H9l-5 4zM8 10h8M8 13h5',
-  activity: 'M3 12h4l3-7 4 14 3-7h4',
-  notifications: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4',
-  settings: 'M12 9a3 3 0 110 6 3 3 0 010-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
   phone: 'M9.5 2.5h5A2.5 2.5 0 0117 5v14a2.5 2.5 0 01-2.5 2.5h-5A2.5 2.5 0 017 19V5a2.5 2.5 0 012.5-2.5zM11 18.5h2',
   tablet: 'M6.5 3h11A2.5 2.5 0 0120 5.5v13a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18.5v-13A2.5 2.5 0 016.5 3zM11 17.5h2',
   laptop: 'M6.5 5h11A1.5 1.5 0 0119 6.5V16H5V6.5A1.5 1.5 0 016.5 5zM2.5 19h19',
   screen: 'M4.5 5h15a2 2 0 012 2v9a2 2 0 01-2 2h-15a2 2 0 01-2-2V7a2 2 0 012-2zM9 21h6',
   display: 'M4.5 4h15A1.5 1.5 0 0121 5.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 14.5v-9A1.5 1.5 0 014.5 4zM12 16v4M8 20h8',
-  signout: 'M7 11h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2v-6a2 2 0 012-2zM8 11V7a4 4 0 017.6-1.8M12 15v2',
 };
 
 export function icon(name) {
@@ -89,16 +75,21 @@ export function icon(name) {
  */
 export function sectionsFor(role) {
   return [
-    ['today', 'Today'],
+    ['today', '🏠', 'Today'],
     // The rail's 88 px fit a short label; the full one stays the link's name.
-    ['notifications', 'Notifications', 'Alerts'],
-    ['calendar', 'Calendar'],
-    ['routines', 'Routines'],
-    ['rewards', 'Rewards'],
-    role !== 'admin' && ['claude', 'Claude and email', 'Claude'],
-    ['activity', 'Activity'],
-    role === 'admin' && ['settings', 'Settings'],
-  ].filter(Boolean).map(([key, label, short = label]) => ({ key, label, short }));
+    ['notifications', '🔔', 'Notifications', 'Alerts'],
+    ['calendar', '📅', 'Calendar'],
+    ['routines', '✅', 'Routines'],
+    ['rewards', '⭐', 'Rewards'],
+    role !== 'admin' && ['claude', '✉️', 'Claude and email', 'Claude'],
+    ['activity', '📈', 'Activity'],
+    role === 'admin' && ['settings', '⚙️', 'Settings'],
+  ].filter(Boolean).map(([key, emoji, label, short = label]) => ({ key, emoji, label, short }));
+}
+
+/** A menu item's emoji. Screen readers skip it: the item's name says it. */
+export function menuEmoji(emoji) {
+  return h('span', { class: 'menu-emoji', 'aria-hidden': 'true' }, emoji);
 }
 
 /** Settings' four parts, in tab order. Each is in the address as #settings/<key>. */
@@ -177,22 +168,22 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
 }
 
 /**
- * The parent menu from 600 px: an 88 px rail when `collapsed`, the labelled side menu otherwise.
+ * The parent menu from 600 px: an 88 px rail, each item an emoji over a short label.
  * Notifications, Settings and Sign out sit at the bottom, under a rule.
  */
-export function sideNav({ role, current, household, onPick, onSignOut, badges = {}, collapsed = false, onToggle }) {
+export function sideNav({ role, current, household, onPick, onSignOut, badges = {} }) {
   const link = (s) => h('a', {
     href: `#${s.key}`,
     'aria-current': s.key === current ? 'page' : false,
     title: s.label,
     'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
     onclick: (e) => { e.preventDefault(); onPick(s.key); },
-  }, icon(s.key), h('span', { class: 'grow side-label' }, collapsed ? s.short : s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
+  }, menuEmoji(s.emoji), h('span', { class: 'side-label' }, s.short), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
   const notifications = sections.find((s) => s.key === 'notifications');
-  return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
-    h('div', { class: 'side-brand' }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: '', width: 32, height: 32 }), h('b', { class: 'side-label' }, household)),
+  return h('aside', { class: 'side' },
+    h('div', { class: 'side-brand', title: household }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: household, width: 32, height: 32 })),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
       sections.filter((s) => s !== settings && s !== notifications).map(link),
       h('div', { class: 'side-end' },
@@ -200,9 +191,5 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
         notifications && link(notifications),
         settings && link(settings),
         onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
-          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')))),
-    onToggle && h('button', {
-      class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
-      'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,
-    }, collapsed ? '»' : '«'));
+          menuEmoji('👋'), h('span', { class: 'side-label' }, 'Sign out')))));
 }

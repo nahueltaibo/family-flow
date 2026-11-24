@@ -1,6 +1,5 @@
 :root {
   --rail: 88px;
-  --side: 240px;
 }
 
 * { box-sizing: border-box; }
@@ -449,36 +448,31 @@ a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -
   .topbar-hello h1 { white-space: nowrap; }
 }
 
-/* --- The shell: one grid for every role. Tabs under 600 px, an 88 px rail to 1279 px, the labelled
-   240 px side menu from 1280 px (kids keep the rail). Bars are rows and columns of the grid, never
-   fixed boxes, so they can't widen the page. --- */
+/* --- The shell: one grid for every role. Tabs under 600 px, the 88 px rail from there at any width.
+   Bars are rows and columns of the grid, never fixed boxes, so they can't widen the page. --- */
 body.framed .page { max-width: none; padding: 0; }
 body.framed .brand { display: none; }
 .frame { width: 100%; max-width: 1920px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-.frame.with-nav { grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: none; }
-.frame.with-nav.menu-folded, .frame.kid-frame { grid-template-columns: var(--rail) minmax(0, 1fr); }
+.frame.with-nav { grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: none; }
 /* Flow mode: the page scrolls, at a comfortable reading width. */
 .frame-flow { width: 100%; max-width: 480px; margin: 0 auto; padding: var(--gutter); display: flex; flex-direction: column; gap: var(--card-gap); min-width: 0; }
 @media (min-width: 640px) {
   .frame-flow { max-width: 1040px; }
 }
-.side { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden auto; padding: 24px 14px; display: flex; flex-direction: column; gap: 16px; background: var(--surface-raised); border-right: 1px solid var(--line); }
-.side-brand { display: flex; align-items: center; gap: 10px; padding: 0 10px; font: 600 18px/24px var(--font-display); }
-.side-nav { display: flex; flex-direction: column; gap: 2px; }
-.side-nav a { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-weight: 500; }
-.side-nav a:hover { background: var(--surface); }
-.side-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
-.side-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.side-nav .chip { margin: 0; }
-.side-toggle { min-height: var(--tap); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-muted); font: 600 18px/1 var(--font-sans); cursor: pointer; }
-.side-toggle:hover { background: var(--surface); }
-/* The rail: the same menu, each item an icon over a short label. */
-.menu-folded .side { padding: 16px 6px; gap: 12px; }
-.menu-folded .side-brand { justify-content: center; padding: 0; }
-.menu-folded .side-brand .side-label { display: none; }
-.menu-folded .side-nav a, .menu-folded .side-item { position: relative; min-height: 52px; padding: 4px 2px; flex-direction: column; justify-content: center; gap: 2px; font: 600 12px/14px var(--font-sans); text-align: center; }
-.menu-folded .side-label { flex: none; max-width: 100%; }
-.menu-folded .side-nav .chip { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; }
+/* A parent's rail: each item an emoji over a short label; the full name is its tooltip and accessible name. */
+.side { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden auto; padding: 16px 6px; display: flex; flex-direction: column; gap: 12px; background: var(--surface-raised); border-right: 1px solid var(--line); }
+.side-brand { display: flex; justify-content: center; }
+.side-nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.side-nav a, .side-item { position: relative; min-height: 52px; padding: 4px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); text-decoration: none; font: 600 12px/14px var(--font-sans); text-align: center; cursor: pointer; }
+.side-nav a:hover, .side-item:hover { background: var(--surface); }
+.side-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.side-nav a:focus-visible, .side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side-label { max-width: 100%; }
+.side-nav .chip { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 18px; margin: 0; padding: 0 5px; font-size: 11px; line-height: 18px; }
+.side-end { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
+.side-rule { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+/* Every menu's emoji: the rail, the phone's tabs and the More list. */
+.menu-emoji { flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; }
 
 /* --- Phones, tablets and kids: Today on one page --- */
 .narrow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -562,9 +556,6 @@ body.framed .brand { display: none; }
 }
 
 /* Settings: admins only. Tabs from 640 px, a list of four pages on a phone. */
-.side-end { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
-.side-rule { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
-.side-nav { flex: 1; }
 .settings { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .settings-title { margin: 0; font: 600 28px/34px Outfit, Inter, sans-serif; }
 .set-head .muted { margin: 4px 0 0; }
@@ -649,10 +640,6 @@ body.framed .brand { display: none; }
 .person-row .avatar { width: 32px; height: 32px; font-size: 13px; }
 .device-end { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .device-end p { margin: 0; }
-/* --- The side menu's foot: a rule, then Sign out --- */
-.side-item { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: 500 16px/24px var(--font-sans); text-align: left; cursor: pointer; }
-.side-item:hover { background: var(--surface); }
-.side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* --- A parent's Today in the display's grid: the well, then header, events and tasks, the days --- */
 .dash-card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); }
