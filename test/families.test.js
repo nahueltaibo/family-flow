@@ -117,7 +117,7 @@ test('two people racing one invite: only one family is made', async () => {
 
 test('the invite routes are rate-limited', async () => {
   const { rateLimiter } = await import('../src/ratelimit.js');
-  const { app, invite } = await hostWithInvite({ limiter: rateLimiter({ limits: { invite: [2, 60] } }) });
+  const { app, invite } = await hostWithInvite({ limiter: rateLimiter({ limits: { inviteLink: [2, 60] } }) });
   const c = client(app);
   assert.equal((await c.get(`/api/v1/invites/${invite.token}`)).statusCode, 200);
   assert.equal((await c.get('/api/v1/invites/x')).statusCode, 200);

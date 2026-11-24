@@ -13,12 +13,12 @@ export default async function inviteAcceptRoutes(app) {
   const { db } = app;
 
   // Anyone with the link may look, so it says only whether it still works and its label.
-  app.get('/api/v1/invites/:token', { config: { access: 'public', rateLimit: 'invite' }, schema: { params: tokenParams } }, async (request) => {
+  app.get('/api/v1/invites/:token', { config: { access: 'public', rateLimit: 'inviteLink' }, schema: { params: tokenParams } }, async (request) => {
     const invite = findInvite(db, request.params.token, app.nowIso());
     return invite ? { live: true, label: invite.label } : { live: false };
   });
 
-  app.post('/api/v1/invites/:token/accept', { config: { access: 'public', rateLimit: 'invite' }, schema: { params: tokenParams, body: setupBody } }, async (request, reply) => {
+  app.post('/api/v1/invites/:token/accept', { config: { access: 'public', rateLimit: 'inviteLink' }, schema: { params: tokenParams, body: setupBody } }, async (request, reply) => {
     if (request.device) return reply.code(409).send({ error: 'This device already belongs to a family. Open the link on a device that isn’t set up yet.' });
     const { token } = request.params;
     if (!findInvite(db, token, app.nowIso())) return reply.code(410).send({ error: DEAD });

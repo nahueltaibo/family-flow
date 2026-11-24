@@ -4,7 +4,8 @@ export const RATE_LIMITS = {
   join: [10, 15 * 60],
   // Codes are six digits; this keeps an admin of one family from guessing another's waiting device.
   pair: [30, 15 * 60],
-  invite: [20, 15 * 60],
+  inviteLink: [20, 15 * 60],
+  invites: [20, 15 * 60],
   signin: [30, 60],
   mcp: [120, 60],
 };
