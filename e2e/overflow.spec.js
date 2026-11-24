@@ -1,0 +1,105 @@
+import { ADMIN_STATE, addTask, call, ensureMember, expect, test, today } from './fixtures.js';
+
+// A 320 px phone: the narrowest the app supports. isMobile honours the viewport tag, like Chrome on Android.
+const PHONE = { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true };
+// No word break point, so only overflow-wrap can fit it.
+const LONG = 'Supercalifragilisticexpialidocious-homework';
+
+/**
+ * Scales every font size and line height by `factor`, like Android's larger text.
+ * Measured first and set after, so nested elements don't compound.
+ */
+async function enlargeText(page, factor) {
+  await page.evaluate((f) => {
+    const all = [...document.body.querySelectorAll('*')];
+    const sizes = all.map((el) => {
+      const cs = getComputedStyle(el);
+      return [parseFloat(cs.fontSize), cs.lineHeight.endsWith('px') ? parseFloat(cs.lineHeight) : null];
+    });
+    all.forEach((el, i) => {
+      el.style.fontSize = `${sizes[i][0] * f}px`;
+      if (sizes[i][1] != null) el.style.lineHeight = `${sizes[i][1] * f}px`;
+    });
+  }, factor);
+}
+
+/** The page's own width with the html backstop lifted, so the check sees what the content needs. */
+const pageWidth = (page) => page.evaluate(() => {
+  document.documentElement.style.overflowX = 'visible';
+  const width = document.documentElement.scrollWidth;
+  // The innermost boxes and text past the edge, so a failure names its cause.
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walk.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(walk.currentNode);
+    if (range.getBoundingClientRect().right > 320.5) texts.push(walk.currentNode.parentElement);
+  }
+  const past = [...new Set([...document.body.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > 320.5).concat(texts))];
+  const causes = past.filter((el) => !past.some((other) => other !== el && el.contains(other)))
+    .slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} "${el.textContent.slice(0, 30)}"`);
+  document.documentElement.style.overflowX = '';
+  return { width, window: window.innerWidth, ...(width > 320 && { causes }) };
+});
+
+/** Opens each tab fresh, at normal and at 130 % text, and checks nothing makes the page wider than the phone. */
+async function fitsEveryTab(page, tabs) {
+  let load = 0;
+  for (const [hash, shown] of tabs) {
+    for (const factor of [1, 1.3]) {
+      // A new query string loads the page afresh; a new hash alone would keep the enlarged text.
+      await page.goto(`/?load=${(load += 1)}#${hash}`);
+      await expect(await shown(page)).toBeVisible();
+      if (factor !== 1) await enlargeText(page, factor);
+      expect(await pageWidth(page), `#${hash} at ${factor * 100} % text`).toEqual({ width: 320, window: 320 });
+    }
+  }
+}
+
+let fennel;
+test.beforeEach(async ({ admin }) => {
+  fennel = await ensureMember(admin, { name: 'Fennel', pin: '4826' });
+});
+
+test('at 320 px and 130 % text no parent tab is wider than the phone', async ({ admin, devices }) => {
+  await addTask(admin, fennel, LONG, { stars: 150 });
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: `${LONG} fair`, allDay: true, startDate: date, endDate: date, memberIds: [fennel.id] });
+  const page = await devices.blank({ ...PHONE, storageState: ADMIN_STATE });
+  const tab = (name) => (p) => p.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: new RegExp(`^${name}`) }).and(p.locator('[aria-current="page"]'));
+  await fitsEveryTab(page, [
+    // The phone shows one kid at a time; other specs' kids may come first.
+    ['today', async (p) => {
+      await expect(p.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Today/ })).toHaveAttribute('aria-current', 'page');
+      const pill = p.getByRole('group', { name: 'Whose tasks' }).getByRole('button', { name: /^Fennel/ });
+      if (await pill.count()) await pill.click();
+      return p.getByText(LONG, { exact: true }).first();
+    }],
+    ['calendar', tab('Calendar')],
+    ['routines', tab('Routines')],
+    ['rewards', tab('Rewards')],
+    ['more', tab('More')],
+    ['notifications', (p) => p.getByRole('heading', { name: 'Notifications', exact: true })],
+    ['activity', (p) => p.getByRole('heading', { name: 'Activity', exact: true })],
+    ['settings', tab('More')],
+  ]);
+});
+
+test('at 320 px and 130 % text no kid tab is wider than the phone', async ({ admin, devices }) => {
+  await addTask(admin, fennel, LONG, { stars: 150 });
+  const page = await devices.as(fennel, PHONE);
+  const tab = (name) => (p) => p.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: new RegExp(`^${name}`) }).and(p.locator('[aria-current="page"]'));
+  await fitsEveryTab(page, [
+    ['today', (p) => p.getByText(LONG, { exact: true }).first()],
+    ['jobs', tab('Job board')],
+    ['rewards', tab('Rewards')],
+    ['calendar', tab('Calendar')],
+    ['notifications', (p) => p.getByRole('heading', { name: 'Notifications', exact: true })],
+  ]);
+});
+
+test('at 320 px and 130 % text the family screen is no wider than the phone', async ({ admin, devices }) => {
+  await addTask(admin, fennel, LONG, { stars: 150 });
+  const page = await devices.screen('Narrow screen', PHONE);
+  await fitsEveryTab(page, [['', (p) => p.getByText(LONG).first()]]);
+});
