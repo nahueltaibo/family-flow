@@ -1,17 +1,17 @@
 import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
 
 // Kids of their own, so the counts here don't depend on other specs.
-let wren;
-let ezra;
+let juniper;
+let bram;
 test.beforeEach(async ({ admin }) => {
-  wren = await ensureMember(admin, { name: 'Juniper', pin: '8264' });
-  ezra = await ensureMember(admin, { name: 'Bram', pin: '9175' });
+  juniper = await ensureMember(admin, { name: 'Juniper', pin: '8264' });
+  bram = await ensureMember(admin, { name: 'Bram', pin: '9175' });
 });
 
 test('a parent’s Today on a laptop: the well, the header, events beside tasks, and six days', async ({ page, admin }) => {
-  await addTask(admin, wren, 'Water the plants');
+  await addTask(admin, juniper, 'Water the plants');
   const date = await today(admin);
-  await call(admin, 'POST', '/events', { title: 'Juniper’s kite day', allDay: true, startDate: date, endDate: date, memberIds: [wren.id] });
+  await call(admin, 'POST', '/events', { title: 'Juniper’s kite day', allDay: true, startDate: date, endDate: date, memberIds: [juniper.id] });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
 
@@ -63,8 +63,8 @@ test('after the night start, Today turns to Tonight and Tomorrow, and the tasks 
 test('an admin approves a device asking to join from Needs you, and a parent who isn’t admin doesn’t see it', async ({ page, admin, devices }) => {
   const tablet = await devices.blank();
   const { join } = await call(tablet.request, 'POST', '/devices/join', { deviceName: 'Spare tablet' });
-  await call(admin, 'POST', '/devices/pair', { code: join.code, memberIds: [ezra.id] });
-  await call(tablet.request, 'POST', '/devices/request', { memberId: wren.id });
+  await call(admin, 'POST', '/devices/pair', { code: join.code, memberIds: [bram.id] });
+  await call(tablet.request, 'POST', '/devices/request', { memberId: juniper.id });
 
   const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
   const parent = await devices.as(sasha);
@@ -78,7 +78,7 @@ test('an admin approves a device asking to join from Needs you, and a parent who
   await asking.getByRole('button', { name: 'Approve' }).click();
   await expect(asking).toHaveCount(0);
   const { devices: list } = await call(admin, 'GET', '/devices');
-  expect(list.find((d) => d.name === 'Spare tablet').members.find((l) => l.memberId === wren.id).status).toBe('approved');
+  expect(list.find((d) => d.name === 'Spare tablet').members.find((l) => l.memberId === juniper.id).status).toBe('approved');
 });
 
 test('Sign out sits in the side menu under the rule, for a parent who isn’t admin too', async ({ admin, devices }) => {
@@ -95,8 +95,8 @@ test('Sign out sits in the side menu under the rule, for a parent who isn’t ad
 });
 
 test('on a phone, Today is one column in order, the pills switch kids, and Sign out is last in More', async ({ admin, devices }) => {
-  await addTask(admin, wren, 'Feed the cat');
-  await addTask(admin, ezra, 'Fold the towels');
+  await addTask(admin, juniper, 'Feed the cat');
+  await addTask(admin, bram, 'Fold the towels');
   const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
   const phone = await devices.as(sasha, { viewport: { width: 390, height: 844 } });
   // The order is read once, so wait until Today has drawn its last part.
@@ -127,7 +127,7 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
 });
 
 test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Mark done under a narrow task', async ({ page, admin }) => {
-  await addTask(admin, wren, 'Sort the recycling bins');
+  await addTask(admin, juniper, 'Sort the recycling bins');
   // A countdown three days out, so the header has cards to wrap.
   const inThree = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
   await call(admin, 'POST', '/events', { title: 'Juniper’s school play', allDay: true, startDate: inThree, endDate: inThree, memberIds: [], countdown: true });
@@ -144,12 +144,30 @@ test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Ma
 });
 
 test('Send back in Needs you returns the task to the kid’s list', async ({ page, admin, devices }) => {
-  await addTask(admin, ezra, 'Hang up the coat', { needsApproval: true });
-  const kid = await devices.as(ezra);
+  await addTask(admin, bram, 'Hang up the coat', { needsApproval: true });
+  const kid = await devices.as(bram);
   await kid.getByRole('button', { name: 'Done: Hang up the coat' }).click();
   await page.goto('/');
   const asking = page.locator('.need', { hasText: 'Bram · Hang up the coat' });
   await asking.getByRole('button', { name: 'Send back' }).click();
   await expect(asking).toHaveCount(0);
   await expect(page.locator('.kidc', { hasText: 'Bram' }).locator('.tk', { hasText: 'Hang up the coat' }).getByRole('button', { name: /^Mark done/ })).toBeVisible();
+});
+
+test('at 1920 px the Yesterday list sits under the kid cards, never over them', async ({ page, admin }) => {
+  // Enough tasks to make the panel taller than its row, so it has to scroll.
+  for (const title of ['Stack the logs', 'Sweep the porch', 'Rake the leaves', 'Wash the bowls', 'Fold the blankets', 'Fill the bird feeder', 'Wipe the table', 'Sort the shoes', 'Pair the socks', 'Dust the shelf']) {
+    await addTask(admin, juniper, title);
+  }
+  const yesterday = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  await call(admin, 'POST', '/tasks', {
+    memberId: juniper.id, date: yesterday, title: 'Oil the hinges', icon: '🔧', showAt: '00:00', expiresAt: '02:00', reward: { amount: 2 },
+  });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/');
+  const list = page.locator('.yesterday');
+  await expect(list).toContainText('Oil the hinges');
+  // Each card's own bottom: a squeezed grid box can end above cards that spill out of it.
+  const bottoms = await page.locator('.kidc').evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().bottom));
+  expect((await list.boundingBox()).y).toBeGreaterThanOrEqual(Math.max(...bottoms));
 });
