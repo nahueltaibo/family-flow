@@ -72,14 +72,14 @@ test('the waiting count adds people asking and screens asking', () => {
 test('Lists is gone from every menu and from the permissions', () => {
   for (const role of ['admin', 'parent']) assert.ok(!sectionsFor(role).some((s) => s.key === 'lists'), role);
   assert.ok(!KID_SECTIONS.some((s) => s.key === 'lists'));
-  // The kid tab bar leaves Notifications on the bell, so four tabs.
-  assert.equal(KID_SECTIONS.filter((s) => s.key !== 'notifications').length, 4);
+  // The kid tab bar leaves Notifications on the bell and Help under Today, so four tabs.
+  assert.equal(KID_SECTIONS.filter((s) => s.key !== 'notifications' && s.key !== 'help').length, 4);
   assert.ok(!Object.keys(ACTIONS).some((a) => a.startsWith('lists.')));
   assert.ok(![...AI_FOR_MEMBER, ...AI_ON_ITS_OWN].some((a) => a.startsWith('lists.')));
 });
 
 test('a kid’s menu holds only sections a kid can open, the job board second', () => {
-  const needs = { today: 'tasks.read', jobs: 'tasks.read', rewards: 'rewards.read', calendar: 'events.read', notifications: 'session.own' };
+  const needs = { today: 'tasks.read', jobs: 'tasks.read', rewards: 'rewards.read', calendar: 'events.read', notifications: 'session.own', help: 'session.own' };
   assert.deepEqual(KID_SECTIONS.map((s) => s.key), Object.keys(needs));
   for (const s of KID_SECTIONS) assert.ok(can('kid', needs[s.key]), s.key);
   assert.deepEqual(KID_SECTIONS[1], { key: 'jobs', label: 'Job board', emoji: '🧰' });

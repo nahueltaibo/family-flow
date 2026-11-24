@@ -31,11 +31,11 @@ test('a parent gets emoji tabs under 600 px and the 88 px emoji rail at every wi
     expect(await fitsWindow(page), `${w} px`).toBe(true);
   }
 
-  // At desktop width: sections first, then Notifications, Settings and Sign out under the rule,
+  // At desktop width: sections first, then Notifications, Help, Settings and Sign out under the rule,
   // each with its emoji. A shortened label keeps the full name for screen readers and as a tooltip.
   await expect(page.locator('.side-nav > a')).toHaveText(['🏠Today', '📅Calendar', '✅Routines', '⭐Rewards', '📈Activity']);
   await expect(page.locator('.side-end').getByRole('link').or(page.locator('.side-end').getByRole('button')))
-    .toHaveText(['🔔Alerts', '⚙️Settings', '👋Sign out']);
+    .toHaveText(['🔔Alerts', '❓Help', '⚙️Settings', '👋Sign out']);
   const alerts = nav.getByRole('link', { name: 'Notifications' });
   await expect(alerts).toHaveAttribute('title', 'Notifications');
   await expect(page.locator('.side .menu-emoji').first()).toHaveAttribute('aria-hidden', 'true');

@@ -83,6 +83,7 @@ export function sectionsFor(role) {
     ['rewards', '⭐', 'Rewards'],
     role !== 'admin' && ['claude', '✉️', 'Claude and email', 'Claude'],
     ['activity', '📈', 'Activity'],
+    ['help', '❓', 'Help'],
     role === 'admin' && ['settings', '⚙️', 'Settings'],
   ].filter(Boolean).map(([key, emoji, label, short = label]) => ({ key, emoji, label, short }));
 }
@@ -138,6 +139,7 @@ export const KID_SECTIONS = [
   { key: 'rewards', label: 'Rewards', emoji: '⭐' },
   { key: 'calendar', label: 'Calendar', emoji: '📅' },
   { key: 'notifications', label: 'Notifications', emoji: '🔔' },
+  { key: 'help', label: 'Help', emoji: '❓' },
 ];
 
 function kidItem(s, current, onPick, badges) {
@@ -149,10 +151,10 @@ function kidItem(s, current, onPick, badges) {
   count ? h('span', { class: 'kid-badge', 'aria-hidden': 'true' }, String(count)) : null);
 }
 
-/** A kid's menu under 600 px: four tabs at the bottom. */
+/** A kid's menu under 600 px: four tabs at the bottom. Help is a link under Today. */
 export function kidTabBar({ current, onPick, badges = {} }) {
   return h('nav', { class: 'kid-tabs', 'aria-label': 'Sections' },
-    KID_SECTIONS.filter((s) => s.key !== 'notifications').map((s) => kidItem(s, current, onPick, badges)));
+    KID_SECTIONS.filter((s) => s.key !== 'notifications' && s.key !== 'help').map((s) => kidItem(s, current, onPick, badges)));
 }
 
 /** A kid's menu from 600 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
@@ -169,7 +171,7 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
 
 /**
  * The parent menu from 600 px: an 88 px rail, each item an emoji over a short label.
- * Notifications, Settings and Sign out sit at the bottom, under a rule.
+ * Notifications, Help, Settings and Sign out sit at the bottom, under a rule.
  */
 export function sideNav({ role, current, household, onPick, onSignOut, badges = {} }) {
   const link = (s) => h('a', {
@@ -182,13 +184,15 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
   const notifications = sections.find((s) => s.key === 'notifications');
+  const help = sections.find((s) => s.key === 'help');
   return h('aside', { class: 'side' },
     h('div', { class: 'side-brand', title: household }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: household, width: 32, height: 32 })),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
-      sections.filter((s) => s !== settings && s !== notifications).map(link),
+      sections.filter((s) => s !== settings && s !== notifications && s !== help).map(link),
       h('div', { class: 'side-end' },
         h('hr', { class: 'side-rule' }),
         notifications && link(notifications),
+        link(help),
         settings && link(settings),
         onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
           menuEmoji('👋'), h('span', { class: 'side-label' }, 'Sign out')))));
