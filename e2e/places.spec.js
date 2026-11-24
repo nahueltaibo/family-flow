@@ -48,7 +48,7 @@ test('on a phone the link is on Today and the kid’s own day', async ({ page, d
   const kid = await devices.as(marlowe, phone);
   // Maps answers locally, so the run never leaves the machine.
   await kid.context().route('https://www.google.com/**', (route) => route.fulfill({ body: 'Maps' }));
-  const [popup] = await Promise.all([kid.waitForEvent('popup'), directions(kid.locator('.today-card')).click()]);
+  const [popup] = await Promise.all([kid.waitForEvent('popup'), directions(kid.getByRole('region', { name: /^(My day|Tonight)$/ })).click()]);
   expect(popup.url()).toContain('google.com/maps');
   await popup.close();
 });

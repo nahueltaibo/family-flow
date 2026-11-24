@@ -102,50 +102,63 @@ export function action(ctx, fn, errorLine) {
 
 // --- The member's own tasks -------------------------------------------------
 
-export function myTasksPanel(ctx) {
+/**
+ * A kid's own tasks as tiles: what to tick now, a taken job tinted as theirs, and what opens
+ * later. Finished ones fold behind a count. `title` says the part of the day; `entry` closes
+ * the panel, the way in to the job board.
+ */
+export function myTasksPanel(ctx, { title = 'My tasks', entry = null } = {}) {
   const tz = ctx.state.household.timezone;
   const all = ctx.tasks.tasks.filter((t) => t.memberId === ctx.state.member.id);
   // Taken jobs sit in the list to tick, but only required tasks count toward the day.
   const mine = all.filter((t) => t.kind !== 'optional');
   const jobs = all.filter((t) => t.kind === 'optional' && t.state !== 'missed');
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const visible = [...mine, ...jobs].filter((t) => t.state === 'open' || t.state === 'done');
-  const later = mine.filter((t) => t.state === 'upcoming');
   const missed = mine.filter((t) => t.state === 'missed');
   hideUndoOnTime(ctx, mine);
 
-  const card = (task) => {
+  const tile = (task) => {
     const done = task.state === 'done';
-    return h('div', { class: `task-card${done ? ' done' : ''}` },
-      h('span', { class: 'task-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
-      h('div', { class: 'grow' },
-        h('b', { class: 'task-title' }, task.kind === 'optional' ? `🧰 ${task.title}` : task.title),
-        stateLine(stateOf(task), `${task.kind === 'optional' ? 'Job · ' : ''}${status(task, tz)}`)),
-      h('span', { class: 'reward' }, starsText(task.reward.amount)),
+    const job = task.kind === 'optional';
+    const s = done ? 'done' : task.state === 'upcoming' ? 'later' : job ? 'job' : 'open';
+    const stars = job ? `${starsText(task.reward.amount)} extra` : starsText(task.reward.amount);
+    return h('div', { class: 'tile task-card', 'data-s': s },
+      h('span', { class: 'ic', 'aria-hidden': 'true' }, task.icon || '⭐'),
+      h('span', { class: 'tile-body' },
+        h('b', { class: 'task-title' }, task.title),
+        h('span', { class: 'tile-meta' }, stateLine(stateOf(task), `${job ? 'Your job · ' : ''}${status(task, tz)}`), h('span', { class: 'reward' }, stars))),
       done
-        ? canUndoOwn(task) && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo')
-        : h('button', {
-          class: 'btn btn-primary btn-big',
-          type: 'button',
-          'aria-label': `Done: ${task.title}`,
-          onclick: action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error),
-        }, '✓'));
+        ? (canUndoOwn(task) ? h('button', { class: 'btn btn-mini', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo') : h('span'))
+        : s === 'later' ? h('span')
+          : h('button', {
+            class: 'go', type: 'button', 'aria-label': `Done: ${task.title}`,
+            onclick: action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error),
+          }, '✓'));
   };
 
-  const finished = visible.filter((t) => t.state === 'done');
-  const toDo = visible.filter((t) => t.state !== 'done');
+  const shown = [...mine, ...jobs];
+  const finished = shown.filter((t) => t.state === 'done');
+  // Open first, then a job they took, then what opens later.
+  const toDo = [...mine.filter((t) => t.state === 'open'), ...jobs.filter((t) => t.state === 'open' || t.state === 'upcoming'), ...mine.filter((t) => t.state === 'upcoming')];
   const unfolded = openDone.has('me');
-  return h('section', { class: 'panel' },
-    h('h2', {}, `My tasks · ${mine.filter((t) => t.state === 'done').length} of ${mine.length}`),
+  const done = mine.filter((t) => t.state === 'done').length;
+  const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
+  return h('section', { class: 'panel my-tasks', 'aria-label': title },
+    h('div', { class: 'my-tasks-head' },
+      h('h2', { class: 'grow' }, `${title} · ${done} of ${mine.length}`),
+      mine.length > 0 && h('span', {
+        class: 'progress', role: 'progressbar', 'aria-label': `${done} of ${mine.length} done`,
+        'aria-valuemin': '0', 'aria-valuemax': String(mine.length), 'aria-valuenow': String(done),
+      }, h('span', { style: `width:${pct}%` }))),
     finished.length > 0 && h('button', {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
       onclick: () => { if (unfolded) openDone.delete('me'); else openDone.add('me'); ctx.rerender(); },
-    }, unfolded ? `✓ ${finished.length} done · hide` : `✓ ${finished.length} done · show`),
-    visible.length ? h('div', { class: 'task-grid' }, [...(unfolded ? finished : []), ...toDo].map(card))
-      : h('p', { class: 'muted' }, later.length ? 'Nothing to do right now.' : 'Nothing today.'),
-    later.length > 0 && stateLine('later', `Later today: ${later.map((t) => `${t.title} (${clock(t.showAt, tz)})`).join(', ')}`),
+    }, `✓ ${finished.length} completed · ${unfolded ? 'hide' : 'show'}`),
+    toDo.length || unfolded ? h('div', { class: 'tile-grid' }, [...(unfolded ? finished : []), ...toDo].map(tile))
+      : h('p', { class: 'muted' }, finished.length ? 'All done for today!' : 'Nothing today.'),
     missed.length > 0 && stateLine('missed', `Missed: ${missed.map((t) => t.title).join(', ')}`),
-    error);
+    error,
+    entry);
 }
 
 // --- Parents: today across the family ----------------------------------------

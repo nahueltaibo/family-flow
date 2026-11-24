@@ -72,3 +72,8 @@ test('finished tasks fold behind their count, and earlier events only when the d
   assert.equal(foldsEarlier({ past: 2, scrollHeight: 500, clientHeight: 500 }), false);
   assert.equal(foldsEarlier({ past: 0, scrollHeight: 900, clientHeight: 500 }), false);
 });
+
+test('a kid is greeted without the "Good"', async () => {
+  const { kidGreeting } = await import('../web/today.js');
+  assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => kidGreeting(at(t), 'UTC', 'Juno')), ['Morning, Juno', 'Afternoon, Juno', 'Evening, Juno']);
+});

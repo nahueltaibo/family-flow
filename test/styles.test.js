@@ -47,7 +47,7 @@ test('no weight heavier than the fonts we load', () => {
 test('kids get the same tap size as everyone, and the current menu item is more than colour', () => {
   assert.match(block(':root {'), /--tap: 44px/);
   assert.doesNotMatch(css, /--tap-kid|--tap-adult/);
-  assert.ok(block('.btn-big {').includes('min-height: var(--tap)'));
+  assert.ok(block('.tile .go {').includes('height: var(--tap)'));
   assert.match(block('.kid-item {'), /min-height: 52px/);
   assert.match(block('.kid-rail .kid-item {'), /min-height: 56px/);
   assert.ok(block('.kid-tabs .kid-item[aria-current="page"] .kid-emoji {').includes('background: var(--accent-soft)'));

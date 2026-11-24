@@ -8,7 +8,7 @@ test.beforeEach(async ({ admin }) => {
 /** A kid's done task card. Done cards start folded away. */
 async function doneCard(kid, title) {
   await expect(kid.getByRole('button', { name: `Done: ${title}` })).toHaveCount(0);
-  await kid.getByRole('button', { name: /done · show$/ }).click();
+  await kid.getByRole('button', { name: /completed · show$/ }).click();
   return kid.locator('.task-card', { hasText: title });
 }
 
@@ -122,7 +122,7 @@ test('an open task has no icon until Gone at; later and missed show theirs in th
   await expect(open.locator('.state-line')).toContainText('Closes in');
   await expect(open.locator('.state-icon')).toHaveCount(0);
   await expect(open).not.toContainText(/late|due/i);
-  await expect(kid.locator('.state-line.is-later')).toContainText('Practise piano');
+  await expect(kid.locator('.tile[data-s="later"]', { hasText: 'Practise piano' }).locator('.state-line.is-later')).toBeVisible();
   await expect(kid.locator('.state-line.is-missed')).toContainText('Feed the cat');
   await expect(kid.locator('.state-line.is-missed')).toHaveCSS('color', 'rgb(179, 38, 30)');
 
