@@ -32,10 +32,11 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   await expect(events.getByRole('button', { name: '+ Add an event' })).toBeVisible();
   const tasks = page.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
   await expect(tasks.locator('.kidc', { hasText: 'Juniper' })).toContainText('Water the plants');
-  // This morning gets the wider column.
+  // Events take a third of the row, This morning the other two.
   const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];
   expect(Math.abs(e.y - t.y)).toBeLessThan(2);
-  expect(t.width).toBeGreaterThan(e.width);
+  expect(t.width / e.width).toBeGreaterThan(1.9);
+  expect(t.width / e.width).toBeLessThan(2.1);
 
   await expect(page.locator('.dash-days .dash-day')).toHaveCount(6);
 
@@ -170,4 +171,49 @@ test('at 1920 px the Yesterday list sits under the kid cards, never over them', 
   // Each card's own bottom: a squeezed grid box can end above cards that spill out of it.
   const bottoms = await page.locator('.kidc').evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().bottom));
   expect((await list.boundingBox()).y).toBeGreaterThanOrEqual(Math.max(...bottoms));
+});
+
+test('finished tasks fold behind a count, not their titles', async ({ page, admin }) => {
+  const task = await addTask(admin, juniper, 'Shell the peas');
+  await call(admin, 'POST', `/tasks/${task.id}/complete`);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/');
+  const card = page.locator('.kidc', { hasText: 'Juniper' });
+  const fold = card.locator('.fold');
+  await expect(fold).toHaveText(/^✓ \d+ completed · show$/);
+  await expect(card.locator('.tk', { hasText: 'Shell the peas' })).toHaveCount(0);
+  await fold.click();
+  await expect(card.locator('.fold')).toHaveText(/^✓ \d+ completed · hide$/);
+  await expect(card.locator('.tk', { hasText: 'Shell the peas' })).toBeVisible();
+});
+
+test('earlier events fold only when the day doesn’t fit', async ({ page, admin, devices }) => {
+  const date = await today(admin);
+  // Ten events that ended just after midnight in the family's zone, where it's about noon now.
+  const made = [];
+  for (let i = 0; i < 10; i += 1) {
+    const at = `00:${String(i * 5).padStart(2, '0')}`;
+    const end = `00:${String(i * 5 + 4).padStart(2, '0')}`;
+    made.push((await call(admin, 'POST', '/events', { title: `Juniper’s early bell ${i + 1}`, allDay: false, startDate: date, startTime: at, endDate: date, endTime: end, memberIds: [juniper.id] })).event);
+  }
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/');
+    const events = page.getByRole('region', { name: /^(Today|Tonight)$/ });
+    const fold = events.getByRole('button', { name: /^↑ \d+ earlier events · show$/ });
+    await expect(fold).toBeVisible();
+    await expect(events.getByText('Juniper’s early bell 1', { exact: true })).toBeHidden();
+    await fold.click();
+    await expect(events.getByText('Juniper’s early bell 1', { exact: true })).toBeVisible();
+    await expect(fold).toBeHidden();
+
+    // A phone's list grows with the page, so it always fits and never folds.
+    const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
+    const phone = await devices.as(sasha, { viewport: { width: 390, height: 844 } });
+    const list = phone.getByRole('region', { name: /^(Today|Tonight)$/ });
+    await expect(list.getByText('Juniper’s early bell 1', { exact: true })).toBeVisible();
+    await expect(list.getByRole('button', { name: /earlier events/ })).toBeHidden();
+  } finally {
+    for (const e of made) await call(admin, 'DELETE', `/events/${e.id}`);
+  }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { greeting, isNight, needsList, tasksTitle } from '../web/today.js';
+import { doneFold, earlierFold, foldsEarlier, greeting, isNight, needsList, tasksTitle } from '../web/today.js';
 import { addMemberWithDevice, setUpFamily, testApp } from './helpers.js';
 
 const at = (hhmm) => Date.parse(`2026-11-23T${hhmm}:00Z`);
@@ -60,4 +60,15 @@ test('every parent gets the night window for Tonight and Before bed; a kid doesn
   const s = (await kid.device.get('/api/v1/session')).json();
   assert.equal(s.nightStart, undefined);
   assert.equal(s.nightEnd, undefined);
+});
+
+test('finished tasks fold behind their count, and earlier events only when the day overflows', () => {
+  assert.equal(doneFold(3, false), '✓ 3 completed · show');
+  assert.equal(doneFold(1, true), '✓ 1 completed · hide');
+  assert.equal(earlierFold(2), '↑ 2 earlier events · show');
+  assert.equal(earlierFold(1), '↑ 1 earlier event · show');
+  assert.equal(foldsEarlier({ past: 2, scrollHeight: 900, clientHeight: 500 }), true);
+  // A day that fits keeps everything, and so does one with nothing finished to fold.
+  assert.equal(foldsEarlier({ past: 2, scrollHeight: 500, clientHeight: 500 }), false);
+  assert.equal(foldsEarlier({ past: 0, scrollHeight: 900, clientHeight: 500 }), false);
 });
