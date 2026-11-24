@@ -195,3 +195,15 @@ test('links made before email invites stop working', () => {
   migrate(db);
   assert.ok(db.prepare("SELECT revoked_at FROM household_invites WHERE id = 'old'").get().revoked_at);
 });
+
+test('a reply to an invite goes to the inviter, once their address is confirmed', async () => {
+  const { admin, outbox } = await family();
+  await sendInvite(admin, outbox, 'first@example.net');
+  assert.equal(lastMail(outbox, 'first@example.net').replyTo, undefined);
+
+  assert.equal((await admin.post('/api/v1/me/email', { email: 'owner@example.org' })).statusCode, 202);
+  const code = lastMail(outbox, 'owner@example.org').text.match(/\d{6}/)[0];
+  assert.equal((await admin.post('/api/v1/me/email/verify', { code })).statusCode, 200);
+  await sendInvite(admin, outbox, 'second@example.net');
+  assert.equal(lastMail(outbox, 'second@example.net').replyTo, 'owner@example.org');
+});

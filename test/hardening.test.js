@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { loadConfig } from '../src/config.js';
+import { gmailMailer, gmailSender } from '../src/mail/gmail.js';
 import { isLocalAddress, parseTrustedProxies } from '../src/net.js';
 import { rateLimiter } from '../src/ratelimit.js';
 import { HEARTBEAT_MS } from '../src/routes/stream.js';
@@ -98,4 +99,26 @@ test('behind Fly, two hops in is the client, whatever it prepends', async () => 
   app.get('/whoami', { config: { access: 'public' } }, async (request) => ({ ip: request.ip }));
   const res = await app.inject({ url: '/whoami', remoteAddress: '66.241.124.217', headers: { 'x-forwarded-for': '127.0.0.1, 203.0.113.7, 66.241.124.217' } });
   assert.equal(res.json().ip, '203.0.113.7');
+});
+
+test('outgoing mail can go through another SMTP service, which needs all of its settings', () => {
+  const base = { FF_MAIL_USER: 'flow@example.org', FF_MAIL_PASSWORD: 'app pass word', FF_MAIL_ADDRESS: 'flow@family.example' };
+  assert.equal(loadConfig(base).mail.send, null);
+  const send = { FF_SMTP_HOST: 'smtp.resend.com', FF_SMTP_USER: 'resend', FF_SMTP_PASSWORD: 're_x', FF_MAIL_FROM: 'Family Flow <family@mail.example>' };
+  assert.deepEqual(loadConfig({ ...base, ...send }).mail.send, { host: 'smtp.resend.com', port: 465, user: 'resend', password: 're_x', from: 'Family Flow <family@mail.example>' });
+  assert.equal(loadConfig({ ...base, ...send, FF_SMTP_PORT: '587' }).mail.send.port, 587);
+  assert.throws(() => loadConfig({ ...base, ...send, FF_MAIL_FROM: '' }), /FF_MAIL_FROM/);
+  assert.throws(() => loadConfig({ ...base, FF_SMTP_HOST: 'smtp.resend.com' }), /FF_SMTP_USER/);
+});
+
+test('mail sent through another service replies to the family inbox, unless the message says otherwise', async () => {
+  const sent = [];
+  const transport = { sendMail: async (m) => { sent.push(m); } };
+  const mailer = gmailMailer(transport, 'Family Flow <family@mail.example>', 'flow@family.example');
+  await mailer({ to: 'kim@example.net', subject: 'Code', text: '123456' });
+  await mailer({ to: 'kim@example.net', subject: 'Invite', text: 'x', replyTo: 'owner@example.org' });
+  assert.deepEqual(sent.map((m) => [m.from, m.replyTo]), [['Family Flow <family@mail.example>', 'flow@family.example'], ['Family Flow <family@mail.example>', 'owner@example.org']]);
+  await gmailSender(transport, 'Family Flow <family@mail.example>', 'flow@family.example')({ from: 'kim@example.net', subject: 'Swim', messageId: '<a@x>', references: [] }, 'Done');
+  assert.equal(sent[2].replyTo, 'flow@family.example');
+  assert.equal(sent[2].subject, 'Re: Swim');
 });

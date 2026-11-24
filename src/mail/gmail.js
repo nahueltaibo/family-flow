@@ -41,21 +41,25 @@ export function gmailInbox({ user, password, host = 'imap.gmail.com', logger = f
   };
 }
 
-export function gmailTransport({ user, password, host = 'smtp.gmail.com' }) {
-  return nodemailer.createTransport({ host, port: 465, secure: true, auth: { user, pass: password } });
+export function gmailTransport({ user, password, host = 'smtp.gmail.com', port = 465 }) {
+  return nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass: password } });
 }
 
-/** Sends one plain message, like a verification code. */
-export function gmailMailer(transport, from) {
-  return ({ to, subject, text }) => transport.sendMail({ from, to, subject, text });
+/**
+ * Sends one plain message, like a verification code. `replyTo` defaults to the family's address,
+ * since the sending address may be one nobody reads.
+ */
+export function gmailMailer(transport, from, defaultReplyTo = null) {
+  return ({ to, subject, text, replyTo }) => transport.sendMail({ from, to, subject, text, replyTo: replyTo ?? defaultReplyTo ?? undefined });
 }
 
 /** Replies from the agent's address to the verified sender, never to Reply-To, in the same thread. */
-export function gmailSender(transport, from) {
+export function gmailSender(transport, from, replyTo = null) {
   return async (msg, text) => {
     const subject = /^re:/i.test(msg.subject) ? msg.subject : `Re: ${msg.subject}`;
     await transport.sendMail({
       from,
+      replyTo: replyTo ?? undefined,
       to: msg.from,
       subject,
       text,

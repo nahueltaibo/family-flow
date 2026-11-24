@@ -50,8 +50,11 @@ export default async function inviteRoutes(app) {
     const invite = createInvite(db, { email, createdBy: member.id, nowIso: now });
     const link = `${request.protocol}://${request.host}/#/invite/${invite.token}`;
     try {
+      // A reply goes to the inviter, when they've confirmed an address.
+      const replyTo = member.email && member.email_verified_at ? member.email : undefined;
       await app.mailer({
         to: email,
+        replyTo,
         subject: `${member.name} invited you to Family Flow`,
         text: `${member.name} invited you to set up your family on their Family Flow.
 

@@ -16,7 +16,13 @@ const HOUR_MS = 60 * 60 * 1000;
 
 const config = loadConfig();
 const db = openDatabase(config.dbFile);
-const transport = config.mail ? gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }) : null;
+const send = config.mail?.send;
+const transport = !config.mail ? null : send
+  ? gmailTransport({ user: send.user, password: send.password, host: send.host, port: send.port })
+  : gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost });
+// Mail sent through another service comes from its own address; replies still reach the family's inbox.
+const mailFrom = send?.from ?? config.mail?.user;
+const replyTo = send ? config.mail.address : null;
 // Mail goes out from the Gmail account itself: it can't send as the forwarding address without extra setup.
 const devMailer = async ({ to, subject, text }) => {
   app.log.warn({ to, subject, text }, 'dev mail, not sent');
@@ -33,7 +39,7 @@ const app = buildApp({
   vapidPublicKey: vapid.publicKey,
   secretKey: loadSecretKey(process.env, config.dataDir),
   mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
-  mailer: transport ? gmailMailer(transport, config.mail.user) : config.devMail ? (m) => devMailer(m) : null,
+  mailer: transport ? gmailMailer(transport, mailFrom, replyTo) : config.devMail ? (m) => devMailer(m) : null,
 });
 
 // Hourly check, so the day's snapshot lands within an hour of FF_BACKUP_HOUR and a restart never skips a day.
@@ -53,7 +59,7 @@ const stopRefresher = startOutsideRefresher(app);
 const stopMail = config.mail
   ? startMailAgent(app, {
     inbox: gmailInbox({ user: config.mail.user, password: config.mail.password, host: config.mail.imapHost }),
-    send: gmailSender(transport, config.mail.user),
+    send: gmailSender(transport, mailFrom, replyTo),
     askClaude: (args) => askClaude({ ...config.claude, ...args }),
   }, config.mail.everyMs)
   : () => {};
