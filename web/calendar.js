@@ -347,25 +347,8 @@ function eventForm(ctx, event, date) {
 
 let feedsOpen = false;
 
-function holidaysLine(ctx, holidays, act) {
-  const admin = ctx.state.member.role === 'admin';
-  const status = holidays.region
-    ? (holidays.error ? `Couldn’t update: ${holidays.error}` : `${holidays.count} holidays · they become holiday days for everyone`)
-    : 'Off. Set your town in Weather, or pick a region.';
-  const region = h('select', { 'aria-label': 'Holiday region', disabled: !admin },
-    h('option', { value: '' }, 'No holidays'),
-    holidays.regions.map((r) => h('option', { value: r.code, selected: r.code === holidays.region }, r.name)));
-  region.onchange = act(() => api('/household/holidays', { method: 'PUT', body: { region: region.value || null } }), region);
-  return h('div', { class: 'item' },
-    h('span', { class: 'dot-sm', style: 'background:#e8a33d', 'aria-hidden': 'true' }),
-    h('div', { class: 'grow' },
-      h('b', {}, 'Public holidays'),
-      h('span', { class: `small block${holidays.error ? ' error' : ' muted'}` }, status)),
-    region);
-}
-
 async function feedsSection(ctx) {
-  const [{ feeds }, holidays] = await Promise.all([api('/feeds'), api('/household/holidays')]);
+  const { feeds } = await api('/feeds');
   const error = errorLine();
   const who = (id) => ctx.state.members.find((m) => m.id === id)?.name;
   const act = (fn, control) => async (event) => {
@@ -389,8 +372,8 @@ async function feedsSection(ctx) {
     return link ? api(`/feeds/${f.id}`, { method: 'PATCH', body: { url: link.trim().replace(/^webcal:/i, 'https:') } }) : Promise.resolve();
   };
   return h('details', { class: 'history', open: feedsOpen, ontoggle: (e) => { feedsOpen = e.currentTarget.open; } },
-    h('summary', {}, `Calendars (${feeds.length + (holidays.region ? 1 : 0)})`),
-    holidaysLine(ctx, holidays, act),
+    h('summary', {}, `Calendars (${feeds.length})`),
+    h('p', { class: 'muted small' }, ctx.state.member.role === 'admin' ? 'Public holidays are in Settings › Home and schedule.' : 'An admin sets public holidays in Settings.'),
     feeds.map((f) => h('div', { class: `item${f.enabled ? '' : ' muted'}` },
       h('span', { class: 'dot-sm', style: `background:${f.color}`, 'aria-hidden': 'true' }),
       h('div', { class: 'grow' },

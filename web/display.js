@@ -280,7 +280,7 @@ function pairView(join) {
       h('h1', { class: 'pair-title' }, 'Set up this display'),
       h('p', { class: 'pair-lead' }, 'It shows the family’s day and nothing else. An admin approves it once, from their phone.'),
       h('ol', { class: 'steps' },
-        h('li', {}, h('span', { class: 'step-n' }, '1'), h('span', {}, 'On your phone, open ', h('b', {}, 'Family and devices'), '.')),
+        h('li', {}, h('span', { class: 'step-n' }, '1'), h('span', {}, 'On your phone, open ', h('b', {}, 'Settings › Devices'), '.')),
         h('li', {}, h('span', { class: 'step-n' }, '2'), h('span', {}, 'Tap ', h('b', {}, 'Add a device'), ', type the code and pick ', h('b', {}, 'A wall display'), '.')),
         h('li', {}, h('span', { class: 'step-n' }, '3'), h('span', {}, 'Approve it. This screen fills in by itself.')))),
     h('section', { class: 'panel code-card' },
@@ -307,7 +307,7 @@ function draw() {
   if (view.mode === 'pair') stage.replaceChildren(pairView(view.session.join));
   else if (view.mode === 'setup') stage.replaceChildren(messageView('Family Flow isn’t set up yet', 'Set it up from a phone or laptop first. This screen checks again by itself.'));
   else if (view.mode === 'other') {
-    stage.replaceChildren(messageView('This screen isn’t a display', `An admin approved “${view.session.device.name}” for people, not as a wall display. They can revoke it under Family and devices, and it asks again with a new code.`));
+    stage.replaceChildren(messageView('This screen isn’t a display', `An admin approved “${view.session.device.name}” for people, not as a wall display. They can revoke it under Settings › Devices, and it asks again with a new code.`));
   } else if (view.down) stage.replaceChildren(messageView('Can’t reach Family Flow', 'This screen tries again by itself.', 'Trying again…'));
 }
 

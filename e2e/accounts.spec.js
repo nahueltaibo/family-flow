@@ -1,16 +1,16 @@
-import { enterPin, ensureMember, expect, openSection, test } from './fixtures.js';
+import { enterPin, ensureMember, expect, openSettings, test } from './fixtures.js';
 
 test('an admin adds a member and approves their new device', async ({ page, devices }) => {
   await page.goto('/');
-  await openSection(page, 'Family and devices');
-  await page.getByRole('button', { name: 'Add someone' }).click();
+  await openSettings(page, 'Family');
+  await expect(page).toHaveURL(/#settings\/family$/);
+  await page.getByRole('button', { name: 'Add someone', exact: true }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('Name', { exact: true }).fill('Juno');
   await form.getByLabel('Role').selectOption('kid');
   await form.getByLabel('4-digit PIN').fill('3141');
   await form.getByRole('button', { name: 'Add', exact: true }).click();
-  const family = page.locator('section', { has: page.getByRole('heading', { name: 'Family', exact: true }) });
-  await expect(family.locator('.item', { hasText: 'Juno' })).toContainText('Kid');
+  await expect(page.getByRole('article', { name: 'Juno' })).toContainText('Kid');
 
   // A second device is its own browser, with no cookies. It sees no names, only a code to show.
   const tablet = await devices.blank();
@@ -23,9 +23,10 @@ test('an admin adds a member and approves their new device', async ({ page, devi
   const code = (await tablet.locator('.join-code').textContent()).replace(/\s/g, '');
   expect(code).toMatch(/^\d{6}$/);
 
-  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
-  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
-  const pairForm = devicesPanel.locator('form.subform');
+  await openSettings(page, 'Devices');
+  await expect(page).toHaveURL(/#settings\/devices$/);
+  await page.getByRole('button', { name: 'Add a device', exact: true }).click();
+  const pairForm = page.getByRole('form', { name: 'Add a device' });
   // A wrong code is refused, and nothing is approved.
   await pairForm.getByLabel('Code on the new device').fill(code === '000000' ? '111 111' : '000 000');
   await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
@@ -41,7 +42,11 @@ test('an admin adds a member and approves their new device', async ({ page, devi
   expect(await (await tablet.request.get('/api/v1/session')).json()).toMatchObject({ household: null, members: [] });
   await pairForm.getByRole('checkbox', { name: 'Juno' }).check();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
-  await expect(devicesPanel.locator('.device', { hasText: 'Juno tablet' })).toContainText('Can use it');
+  const row = page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Juno tablet' });
+  await expect(row).toContainText('Juno');
+  await row.getByRole('button', { name: 'Manage Juno tablet' }).click();
+  await expect(page.getByRole('form', { name: 'Juno tablet' })).toContainText('Can use it');
+  await page.getByRole('form', { name: 'Juno tablet' }).getByRole('button', { name: 'Close' }).click();
 
   // The tablet notices the approval by itself and shows Juno.
   await expect(tablet.getByRole('button', { name: /Juno/ })).toContainText('Enter PIN');

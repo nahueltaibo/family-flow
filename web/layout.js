@@ -52,6 +52,12 @@ const PATHS = {
   claude: 'M4 6h16v10H9l-5 4zM8 10h8M8 13h5',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   notifications: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4',
+  settings: 'M12 9a3 3 0 110 6 3 3 0 010-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
+  phone: 'M9.5 2.5h5A2.5 2.5 0 0117 5v14a2.5 2.5 0 01-2.5 2.5h-5A2.5 2.5 0 017 19V5a2.5 2.5 0 012.5-2.5zM11 18.5h2',
+  tablet: 'M6.5 3h11A2.5 2.5 0 0120 5.5v13a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18.5v-13A2.5 2.5 0 016.5 3zM11 17.5h2',
+  laptop: 'M6.5 5h11A1.5 1.5 0 0119 6.5V16H5V6.5A1.5 1.5 0 016.5 5zM2.5 19h19',
+  screen: 'M4.5 5h15a2 2 0 012 2v9a2 2 0 01-2 2h-15a2 2 0 01-2-2V7a2 2 0 012-2zM9 21h6',
+  display: 'M4.5 4h15A1.5 1.5 0 0121 5.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 14.5v-9A1.5 1.5 0 014.5 4zM12 16v4M8 20h8',
 };
 
 export function icon(name) {
@@ -66,7 +72,10 @@ export function icon(name) {
   return svg;
 }
 
-/** The sections a parent moves between on a laptop or wider. Kids have KID_SECTIONS. */
+/**
+ * The sections a parent moves between. Kids have KID_SECTIONS. An admin's Claude and email
+ * lives in Settings, so only other parents get it in the menu.
+ */
 export function sectionsFor(role) {
   return [
     ['today', 'Today'],
@@ -74,10 +83,43 @@ export function sectionsFor(role) {
     ['calendar', 'Calendar'],
     ['routines', 'Routines'],
     ['rewards', 'Rewards'],
-    role === 'admin' && ['family', 'Family and devices'],
-    ['claude', 'Claude and email'],
+    role !== 'admin' && ['claude', 'Claude and email'],
     ['activity', 'Activity'],
+    role === 'admin' && ['settings', 'Settings'],
   ].filter(Boolean).map(([key, label]) => ({ key, label }));
+}
+
+/** Settings' four parts, in tab order. Each is in the address as #settings/<key>. */
+export const SETTINGS_TABS = [
+  { key: 'family', label: 'Family', emoji: '👨‍👩‍👧' },
+  { key: 'devices', label: 'Devices', emoji: '📱' },
+  { key: 'home', label: 'Home and schedule', emoji: '🏡' },
+  { key: 'claude', label: 'Claude and email', emoji: '✉️' },
+];
+
+/** "#settings/devices/abc" → { section: 'settings', sub: 'devices/abc' }. */
+export function parseSection(hash = '') {
+  const [section = '', ...rest] = hash.replace(/^#/, '').split('/');
+  return { section, sub: rest.join('/') };
+}
+
+/** People and screens asking to join, which an admin decides. */
+export function waitingCount(devices) {
+  return devices.reduce((n, d) => n + d.members.filter((l) => l.status === 'pending').length + (d.shared === 'pending' ? 1 : 0), 0);
+}
+
+export const STALE_DAYS = 30;
+
+/** Shared screens first, then devices in use, then ones not seen for 30 days; each last seen first. */
+export function groupDevices(devices, now = Date.now()) {
+  const recent = (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt);
+  const shared = (d) => d.shared === 'approved' || d.display;
+  const stale = (d) => now - Date.parse(d.lastSeenAt) > STALE_DAYS * 86_400_000;
+  return {
+    shared: devices.filter(shared).sort(recent),
+    inUse: devices.filter((d) => !shared(d) && !stale(d)).sort(recent),
+    stale: devices.filter((d) => !shared(d) && stale(d)).sort(recent),
+  };
 }
 
 /** What a kid can open, in menu order. Notifications sit on the header's bell under 1024 px. */
@@ -117,15 +159,20 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
 }
 
 export function sideNav({ role, current, household, onPick, badges = {}, collapsed = false, onToggle }) {
+  const link = (s) => h('a', {
+    href: `#${s.key}`,
+    'aria-current': s.key === current ? 'page' : false,
+    title: s.label,
+    'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
+    onclick: (e) => { e.preventDefault(); onPick(s.key); },
+  }, icon(s.key), h('span', { class: 'grow side-label' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
+  const sections = sectionsFor(role);
+  const settings = sections.find((s) => s.key === 'settings');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
     h('div', { class: 'side-brand' }, h('span', { class: 'brand-mark' }), h('b', { class: 'side-label' }, household)),
-    h('nav', { class: 'side-nav', 'aria-label': 'Sections' }, sectionsFor(role).map((s) => h('a', {
-      href: `#${s.key}`,
-      'aria-current': s.key === current ? 'page' : false,
-      title: s.label,
-      'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
-      onclick: (e) => { e.preventDefault(); onPick(s.key); },
-    }, icon(s.key), h('span', { class: 'grow side-label' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null))),
+    h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
+      sections.filter((s) => s !== settings).map(link),
+      settings && h('div', { class: 'side-end' }, h('hr', { class: 'side-rule' }), link(settings))),
     onToggle && h('button', {
       class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
       'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,
