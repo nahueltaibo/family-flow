@@ -82,9 +82,9 @@ test('a kid’s Today on a phone: one column in order, and a taken job tinted as
   await kid.locator('section.job-board').getByRole('button', { name: 'I’ll do it: Sweep the steps' }).click();
   await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
   await expect(kid.getByRole('region', { name: /^(My day|Tonight)$/ })).toBeVisible();
-  await expect(kid.locator('#view > .days-strip')).toBeVisible();
+  await expect(kid.locator('.frame-flow > .days-strip')).toBeVisible();
 
-  const order = await kid.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
+  const order = await kid.evaluate(() => [...document.querySelectorAll('.frame-flow > *, .frame > nav')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
   const sequence = [/narrow-head/, /^Now$/, /^(My tasks|Before bed)$/, /^(My day|Tonight)$/, /days-strip/, /^Sections$/];
   expect(sequence.map(at), order.join(' | ')).not.toContain(-1);

@@ -51,12 +51,12 @@ test('a parent’s phone keeps its own tab bar', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Job board/ })).toHaveCount(0);
 });
 
-test('a portrait tablet gets the tab bar, and taking a job updates its count', async ({ admin, devices }) => {
+test('a portrait tablet gets the rail, and taking a job updates its count', async ({ admin, devices }) => {
   const juniper = await ensureMember(admin, { name: 'Juniper', pin: '3916' });
   await addJob(admin, [juniper], 'Sort the socks', { stars: 5, requiredFirst: false });
   const kid = await devices.as(juniper, { viewport: { width: 800, height: 1280 } });
-  await expect(kid.locator('.kid-tabs')).toBeVisible();
-  await expect(kid.locator('.kid-rail')).toHaveCount(0);
+  await expect(kid.locator('.kid-rail')).toBeVisible();
+  await expect(kid.locator('.kid-tabs')).toHaveCount(0);
 
   const tabs = kid.getByRole('navigation', { name: 'Sections' });
   await tabs.getByRole('button', { name: 'Job board, 1' }).click();

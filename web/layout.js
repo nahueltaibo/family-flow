@@ -2,8 +2,8 @@ import { h } from './dom.js';
 
 /** Where each layout starts, in CSS px of the window's width. Kept in step with styles.css. */
 export const BREAKPOINTS = { tablet: 640, laptop: 1024, wide: 1600 };
-/** From here the side menu stays open by default; narrower screens fold it to icons. */
-export const MENU_OPEN_FROM = 2200;
+/** Where the menu moves: tabs at the bottom, then a rail, then the labelled side menu. */
+export const NAV_FROM = { rail: 600, side: 1280 };
 
 export function layoutOf(width) {
   if (width >= BREAKPOINTS.wide) return 'wide';
@@ -28,19 +28,29 @@ export function dealColumns(panels, count) {
   return columns;
 }
 
-/** Calls back when the window crosses a breakpoint. */
+/**
+ * The menu for a width: tabs under 600 px, an 88 px rail to 1279 px, the 240 px labelled
+ * side menu from 1280 px. Kids keep the rail on a wide screen.
+ */
+export function navOf(width, role) {
+  if (width < NAV_FROM.rail) return 'tabs';
+  return role === 'kid' || width < NAV_FROM.side ? 'rail' : 'side';
+}
+
+/** Calls back when the window crosses a breakpoint, for the content's layout or for the menu. */
 export function watchLayout(onChange) {
-  let current = layoutOf(window.innerWidth);
-  for (const width of Object.values(BREAKPOINTS)) {
+  const stage = (width) => `${layoutOf(width)}:${navOf(width)}`;
+  let current = stage(window.innerWidth);
+  for (const width of [...Object.values(BREAKPOINTS), ...Object.values(NAV_FROM)]) {
     window.matchMedia(`(min-width: ${width}px)`).addEventListener('change', () => {
-      const next = layoutOf(window.innerWidth);
+      const next = stage(window.innerWidth);
       if (next !== current) {
         current = next;
-        onChange(next);
+        onChange(layoutOf(window.innerWidth));
       }
     });
   }
-  return () => current;
+  return () => layoutOf(window.innerWidth);
 }
 
 const PATHS = {
@@ -80,14 +90,15 @@ export function icon(name) {
 export function sectionsFor(role) {
   return [
     ['today', 'Today'],
-    ['notifications', 'Notifications'],
+    // The rail's 88 px fit a short label; the full one stays the link's name.
+    ['notifications', 'Notifications', 'Alerts'],
     ['calendar', 'Calendar'],
     ['routines', 'Routines'],
     ['rewards', 'Rewards'],
-    role !== 'admin' && ['claude', 'Claude and email'],
+    role !== 'admin' && ['claude', 'Claude and email', 'Claude'],
     ['activity', 'Activity'],
     role === 'admin' && ['settings', 'Settings'],
-  ].filter(Boolean).map(([key, label]) => ({ key, label }));
+  ].filter(Boolean).map(([key, label, short = label]) => ({ key, label, short }));
 }
 
 /** Settings' four parts, in tab order. Each is in the address as #settings/<key>. */
@@ -129,7 +140,7 @@ export function groupDevices(devices, now = Date.now()) {
   };
 }
 
-/** What a kid can open, in menu order. Notifications sit on the header's bell under 1024 px. */
+/** What a kid can open, in menu order. Notifications sit on the header's bell under 600 px. */
 export const KID_SECTIONS = [
   { key: 'today', label: 'Today', emoji: '🏠' },
   { key: 'jobs', label: 'Job board', emoji: '🧰' },
@@ -147,13 +158,13 @@ function kidItem(s, current, onPick, badges) {
   count ? h('span', { class: 'kid-badge', 'aria-hidden': 'true' }, String(count)) : null);
 }
 
-/** A kid's menu under 1024 px: four tabs at the bottom. */
+/** A kid's menu under 600 px: four tabs at the bottom. */
 export function kidTabBar({ current, onPick, badges = {} }) {
   return h('nav', { class: 'kid-tabs', 'aria-label': 'Sections' },
     KID_SECTIONS.filter((s) => s.key !== 'notifications').map((s) => kidItem(s, current, onPick, badges)));
 }
 
-/** A kid's menu from 1024 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
+/** A kid's menu from 600 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
 export function kidRail({ me, current, onPick, onDone, badges = {} }) {
   const [top, bottom] = [KID_SECTIONS.slice(0, 5), KID_SECTIONS.slice(5)];
   return h('nav', { class: 'kid-rail', 'aria-label': 'Sections' },
@@ -165,7 +176,10 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
         h('span', { class: 'kid-emoji', 'aria-hidden': 'true' }, '👋'), h('span', { class: 'kid-label' }, 'Done'))));
 }
 
-/** The parent menu from 1024 px. Sign out and Settings sit at the bottom, under a rule. */
+/**
+ * The parent menu from 600 px: an 88 px rail when `collapsed`, the labelled side menu otherwise.
+ * Notifications, Settings and Sign out sit at the bottom, under a rule.
+ */
 export function sideNav({ role, current, household, onPick, onSignOut, badges = {}, collapsed = false, onToggle }) {
   const link = (s) => h('a', {
     href: `#${s.key}`,
@@ -173,18 +187,20 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
     title: s.label,
     'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
     onclick: (e) => { e.preventDefault(); onPick(s.key); },
-  }, icon(s.key), h('span', { class: 'grow side-label' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
+  }, icon(s.key), h('span', { class: 'grow side-label' }, collapsed ? s.short : s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
+  const notifications = sections.find((s) => s.key === 'notifications');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
     h('div', { class: 'side-brand' }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: '', width: 32, height: 32 }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
-      sections.filter((s) => s !== settings).map(link),
-      (onSignOut || settings) && h('div', { class: 'side-end' },
+      sections.filter((s) => s !== settings && s !== notifications).map(link),
+      h('div', { class: 'side-end' },
         h('hr', { class: 'side-rule' }),
+        notifications && link(notifications),
+        settings && link(settings),
         onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
-          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')),
-        settings && link(settings))),
+          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')))),
     onToggle && h('button', {
       class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
       'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,

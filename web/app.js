@@ -1,6 +1,6 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { calendarPanel } from './calendar.js';
-import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, kidTabBar, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
+import { KID_SECTIONS, columnCount, dealColumns, icon, kidRail, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
@@ -84,7 +84,7 @@ async function render() {
   clearTimeout(joinTimer);
   applyScreenTheme(state.screen, state.device?.theme);
   document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
-  if (!state.member || state.screen) document.body.classList.remove('shell', 'with-tabbar', 'with-kid-tabs', 'kid-rail-on');
+  if (!state.member || state.screen) document.body.classList.remove('shell', 'framed');
   document.body.classList.toggle('signed-out', !state.member && !state.screen);
   const invite = inviteToken();
   if (invite) return show(await inviteView(invite));
@@ -494,8 +494,8 @@ let { section, sub } = parseSection(location.hash || (() => {
 })());
 if (!section) section = 'today';
 let drawerOpened = false;
-// The side menu folds to icons below MENU_OPEN_FROM; the toggle overrides that until reload.
-let menuOpen = null;
+// The side menu is open from 1280 px; its toggle folds it to the rail until reload.
+let menuOpen = true;
 function openNotifications() {
   goSection('notifications');
 }
@@ -546,8 +546,9 @@ async function homeView() {
   const me = state.member;
   const layout = currentLayout();
   const shell = me.role !== 'kid' && (layout === 'laptop' || layout === 'wide');
+  const nav = navOf(window.innerWidth, me.role);
   document.body.classList.toggle('shell', shell);
-  if (shell) document.body.classList.remove('with-tabbar', 'with-kid-tabs', 'kid-rail-on');
+  document.body.classList.add('framed');
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
   const notices = await bell({ openNotifications });
   const signOutNow = async () => {
@@ -572,7 +573,7 @@ async function homeView() {
     goSection,
     openNotifications,
   };
-  if (!shell) return narrowView(ctx, notices, signOut, layout);
+  if (!shell) return narrowView(ctx, notices, signOut, layout, nav);
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) fallBackToToday();
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
@@ -587,13 +588,13 @@ async function homeView() {
       h('h1', {}, `Hi, ${me.name}`)),
     h('span', { class: 'grow' }),
     notices.button);
-  const collapsed = menuOpen === null ? window.innerWidth < MENU_OPEN_FROM : !menuOpen;
-  return [h('div', { class: `app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
+  const collapsed = nav === 'rail' || !menuOpen;
+  return [h('div', { class: `frame with-nav app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
     sideNav({
       role: me.role, current: section, household: state.household.name, onPick: goSection, collapsed,
       badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(devices) },
       onSignOut: signOutNow,
-      onToggle: () => { menuOpen = collapsed; render().catch(() => {}); },
+      onToggle: nav === 'side' ? () => { menuOpen = collapsed; render().catch(() => {}); } : null,
     }),
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
 }
@@ -623,10 +624,10 @@ function moreMenu(role, signOut, badges) {
 }
 
 /**
- * Phones, tablets, and kids on any screen: Today on one page, everything
- * else a tap away. Parents get a tab bar; kids a tab bar, or a rail from 1024 px.
+ * Phones, tablets, and kids on any screen: Today on one page, everything else a tap away.
+ * The menu is a tab bar under 600 px and a rail from there.
  */
-async function narrowView(ctx, notices, signOut, layout) {
+async function narrowView(ctx, notices, signOut, layout, nav) {
   const me = ctx.state.member;
   const kid = me.role === 'kid';
   const allowed = kid ? KID_SECTIONS.map((s) => s.key) : [...sectionsFor(me.role).map((s) => s.key), 'more'];
@@ -635,22 +636,23 @@ async function narrowView(ctx, notices, signOut, layout) {
   const current = section;
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const wide = layout === 'laptop' || layout === 'wide';
-  const rail = kid && wide;
+  const rail = nav !== 'tabs';
   const board = kid ? await loadBoard(me.id).catch(() => ({ jobs: [] })) : null;
   if (kid) signOut.textContent = 'Done';
-  // The rail carries the avatar, the bell and Done, so the header drops them.
+  // A kid's rail carries the avatar, the bell and Done, so the header drops them.
   // A parent's Today has the date in its Now card, so its header greets instead.
   const greets = !kid && current === 'today';
   const onKidToday = kid && current === 'today';
-  const head = !(rail && onKidToday) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
+  const stars = kid ? await starsChip(ctx) : null;
+  const head = !(rail && onKidToday && wide) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
       h('span', { class: `muted small block${greets ? ' keep' : ''}` }, greets
         ? greeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone)
         : new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', { class: 'hello' }, onKidToday ? kidGreeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone, me.name) : `Hi, ${me.name}`)),
-    kid && await starsChip(ctx),
-    !rail && notices.button,
+    stars,
+    !(kid && rail) && notices.button,
     kid && !rail && signOut);
 
   let body;
@@ -674,22 +676,29 @@ async function narrowView(ctx, notices, signOut, layout) {
     body = [columns(await sectionPanels(current, ctx, layout), layout, { full: current === 'calendar' || current === 'activity' })];
   }
 
-  document.body.classList.toggle('with-tabbar', !kid);
-  document.body.classList.toggle('with-kid-tabs', kid && !rail);
-  document.body.classList.toggle('kid-rail-on', rail);
+  const flow = (...parts) => h('div', { class: 'frame-flow' }, ...parts.filter(Boolean));
   if (kid) {
     const badges = { jobs: board.jobs.filter((j) => j.status === 'open').length, notifications: notices.data.unread };
     if (rail) {
       const menu = kidRail({
-        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name)], current, onPick: goSection, badges, onDone: () => signOut.click(),
+        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name), h('span', { class: 'rail-stars' }, stars.textContent)],
+        current, onPick: goSection, badges, onDone: () => signOut.click(),
       });
-      return [h('div', { class: 'kid-shell' }, menu, h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body))];
+      return [h('div', { class: 'frame with-nav kid-frame' }, menu,
+        wide ? h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body) : flow(head, ...body))];
     }
-    return [head, ...body, kidTabBar({ current, onPick: goSection, badges })].filter(Boolean);
+    return [h('div', { class: 'frame' }, flow(head, ...body), kidTabBar({ current, onPick: goSection, badges }))];
+  }
+  if (rail) {
+    const menu = sideNav({
+      role: me.role, current, household: ctx.state.household.name, onPick: goSection, collapsed: true,
+      badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(ctx.devices) },
+      onSignOut: () => signOut.click(),
+    });
+    return [h('div', { class: 'frame with-nav menu-folded' }, menu, flow(head, ...body))];
   }
   const inMore = ['settings', 'claude', 'activity', 'notifications'].includes(current);
-  return [head, ...body, tabBar(inMore ? 'more' : current, { today: waiting, more: waitingCount(ctx.devices) })]
-    .filter(Boolean);
+  return [h('div', { class: 'frame' }, flow(head, ...body), tabBar(inMore ? 'more' : current, { today: waiting, more: waitingCount(ctx.devices) }))];
 }
 
 /** What each section shows. Only that section's data is fetched. */

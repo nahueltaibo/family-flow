@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS, AI_FOR_MEMBER, AI_ON_ITS_OWN, can } from '../src/permissions.js';
-import { KID_SECTIONS, SETTINGS_TABS, settingsTabs, columnCount, dealColumns, groupDevices, layoutOf, parseSection, sectionsFor, waitingCount } from '../web/layout.js';
+import { KID_SECTIONS, NAV_FROM, SETTINGS_TABS, navOf, settingsTabs, columnCount, dealColumns, groupDevices, layoutOf, parseSection, sectionsFor, waitingCount } from '../web/layout.js';
 import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
 
 test('each width gets its layout, and columns never outnumber panels', () => {
@@ -127,4 +127,12 @@ test('the week’s hours stretch to fit early and late events', () => {
   const days = [placeDay([event('Swim', '2026-11-23T06:30', '2026-11-23T07:30'), event('Show', '2026-11-23T21:00', '2026-11-23T22:15')], '2026-11-23', tz)];
   assert.deepEqual(hourRange(days), [6, 23]);
   assert.deepEqual(hourRange([{ timed: [], allDay: [] }]), [7, 21]);
+});
+
+test('the menu is tabs under 600 px, a rail to 1279 px and the side menu from 1280 px; kids keep the rail', () => {
+  assert.deepEqual(NAV_FROM, { rail: 600, side: 1280 });
+  for (const role of ['admin', 'parent']) {
+    assert.deepEqual([320, 599, 600, 1024, 1279, 1280, 2560].map((w) => navOf(w, role)), ['tabs', 'tabs', 'rail', 'rail', 'rail', 'side', 'side'], role);
+  }
+  assert.deepEqual([599, 600, 1280, 2560].map((w) => navOf(w, 'kid')), ['tabs', 'rail', 'rail', 'rail']);
 });

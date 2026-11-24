@@ -109,9 +109,9 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
   const phone = await devices.as(sasha, { viewport: { width: 390, height: 844 } });
   // The order is read once, so wait until Today has drawn its last part.
-  await expect(phone.locator('#view > .days-strip')).toBeVisible();
+  await expect(phone.locator('.frame-flow > .days-strip')).toBeVisible();
 
-  const order = await phone.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
+  const order = await phone.evaluate(() => [...document.querySelectorAll('.frame-flow > *, .frame > nav')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
   const sequence = [/narrow-head/, /^Now$/, /^Needs you/, /^Coming up$/, /^(This|Before)/, /^(Today|Tonight)$/, /days-strip/, /tabbar/];
   const found = sequence.map(at).filter((i) => i >= 0);

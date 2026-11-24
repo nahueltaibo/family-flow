@@ -1,6 +1,6 @@
 :root {
-  /* A kid's rail is wider than the parent's folded one, so labels fit under the emoji. */
-  --kid-rail: 104px;
+  --rail: 88px;
+  --side: 240px;
 }
 
 * { box-sizing: border-box; }
@@ -365,18 +365,6 @@ button.wg-event, button.wg-chip { cursor: pointer; }
 @media (min-width: 1024px) {
   .page { max-width: 1400px; }
 
-  body.shell .page { max-width: none; padding: 0; }
-  body.shell .brand { display: none; }
-  .app-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-  .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 24px 14px; display: flex; flex-direction: column; gap: 20px; background: var(--surface-raised); border-right: 1px solid var(--line); }
-  .side-brand { display: flex; align-items: center; gap: 10px; padding: 0 10px; font: 600 18px/24px Outfit, Inter, sans-serif; }
-  .side-nav { display: flex; flex-direction: column; gap: 2px; }
-  .side-nav a { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-weight: 500; }
-  .side-nav a:hover { background: var(--surface); }
-  .side-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
-  .side-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .side-nav .chip { margin: 0; }
-
   .shell-main { min-width: 0; max-width: 2200px; padding: 0 32px 32px; display: flex; flex-direction: column; gap: 20px; }
   .topbar { position: sticky; top: 0; z-index: 2; padding: 18px 0; display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
   .topbar h1, .topbar .grow > span { font-size: 26px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -453,49 +441,65 @@ a.where-link { display: block; max-width: 100%; margin: -10px 0; padding: 12px 0
 a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 
 @media (min-width: 1024px) {
-  /* The app stops growing at 1920 px; wider screens center it. */
-  .app-shell { width: 100%; max-width: 1920px; margin: 0 auto; }
-  .side { overflow-x: hidden; }
-  .app-shell.menu-folded { grid-template-columns: 72px minmax(0, 1fr); }
-  .side { gap: 16px; }
-  .side-toggle { margin-top: auto; min-height: var(--tap); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-muted); font: 600 18px/1 Inter, sans-serif; cursor: pointer; }
-  .side-toggle:hover { background: var(--surface); }
-  .menu-folded .side { padding: 20px 10px; align-items: center; }
-  .menu-folded .side-label { display: none; }
-  .menu-folded .side-nav a { position: relative; width: 52px; justify-content: center; padding: 0; }
-  .menu-folded .side-nav .chip { position: absolute; top: 2px; right: 0; min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; }
   .topbar-hello { flex: none; min-width: 140px; }
   .topbar-hello h1 { white-space: nowrap; }
 }
 
-/* --- Phones, tablets and kids: Today on one page, a tab bar for parents --- */
+/* --- The shell: one grid for every role. Tabs under 600 px, an 88 px rail to 1279 px, the labelled
+   240 px side menu from 1280 px (kids keep the rail). Bars are rows and columns of the grid, never
+   fixed boxes, so they can't widen the page. --- */
+body.framed .page { max-width: none; padding: 0; }
+body.framed .brand { display: none; }
+.frame { width: 100%; max-width: 1920px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.frame.with-nav { grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: none; }
+.frame.with-nav.menu-folded, .frame.kid-frame { grid-template-columns: var(--rail) minmax(0, 1fr); }
+/* Flow mode: the page scrolls, at a comfortable reading width. */
+.frame-flow { width: 100%; max-width: 480px; margin: 0 auto; padding: var(--gutter); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (min-width: 640px) {
+  .frame-flow { max-width: 1040px; }
+}
+.side { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden auto; padding: 24px 14px; display: flex; flex-direction: column; gap: 16px; background: var(--surface-raised); border-right: 1px solid var(--line); }
+.side-brand { display: flex; align-items: center; gap: 10px; padding: 0 10px; font: 600 18px/24px var(--font-display); }
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav a { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-weight: 500; }
+.side-nav a:hover { background: var(--surface); }
+.side-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.side-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.side-nav .chip { margin: 0; }
+.side-toggle { min-height: var(--tap); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-muted); font: 600 18px/1 var(--font-sans); cursor: pointer; }
+.side-toggle:hover { background: var(--surface); }
+/* The rail: the same menu, each item an icon over a short label. */
+.menu-folded .side { padding: 16px 6px; gap: 12px; }
+.menu-folded .side-brand { justify-content: center; padding: 0; }
+.menu-folded .side-brand .side-label { display: none; }
+.menu-folded .side-nav a, .menu-folded .side-item { position: relative; min-height: 52px; padding: 4px 2px; flex-direction: column; justify-content: center; gap: 2px; font: 600 12px/14px var(--font-sans); text-align: center; }
+.menu-folded .side-label { flex: none; max-width: 100%; }
+.menu-folded .side-nav .chip { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; }
+
+/* --- Phones, tablets and kids: Today on one page --- */
 .narrow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .narrow-head .hello { font-size: var(--step-3); line-height: 1.2; }
 .narrow-head .btn { flex: none; }
 /* The greeting is never narrower than its longest word; past that the buttons wrap under it. */
 .narrow-head > .grow { flex: 1 1 4em; min-width: auto; overflow-wrap: break-word; }
 .stars-chip { border-color: transparent; background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; }
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
+.tabbar { position: sticky; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; cursor: pointer; }
 .tabbar button[aria-current="page"] { color: var(--accent); }
 .tab-badge { position: absolute; top: 2px; left: 55%; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 18px; }
-body.with-tabbar .page { padding-bottom: 96px; }
-/* A kid's menu: five tabs under 1024 px, a rail that never folds from 1024 px. */
-.kid-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
+/* A kid's menu: four tabs under 600 px, a rail that never folds from 600 px. */
+.kid-tabs { position: sticky; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
 .kid-item { position: relative; min-height: 52px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; text-align: center; cursor: pointer; }
 .kid-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .kid-item[aria-current="page"] { color: var(--accent); }
 .kid-emoji { width: 48px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 22px; line-height: 1; }
 .kid-tabs .kid-item[aria-current="page"] .kid-emoji { background: var(--accent-soft); }
 .kid-badge { position: absolute; top: 2px; left: calc(50% + 10px); min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px Inter, sans-serif; font-variant-numeric: tabular-nums; }
-body.with-kid-tabs .page { padding-bottom: 96px; }
-body.kid-rail-on .page { max-width: none; padding: 0; }
-body.kid-rail-on .brand { display: none; }
-.kid-shell { width: 100%; max-width: 1920px; margin: 0 auto; display: grid; grid-template-columns: var(--kid-rail) minmax(0, 1fr); min-height: 100vh; }
-.kid-rail { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 16px 8px; background: var(--surface-raised); border-right: 1px solid var(--line); }
+.kid-rail { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 16px 8px; background: var(--surface-raised); border-right: 1px solid var(--line); }
 .kid-rail .kid-item { min-height: 56px; }
 .kid-rail .kid-item[aria-current="page"] { background: var(--accent-soft); }
 .kid-me { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font: 600 14px/18px Inter, sans-serif; text-align: center; overflow-wrap: anywhere; }
+.rail-stars { padding: 0 8px; border-radius: 999px; background: var(--points-soft); color: var(--points); font: 600 13px/24px var(--font-sans); font-variant-numeric: tabular-nums; }
 .kid-rail-end { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 .kid-main { min-width: 0; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 639px) {
@@ -554,10 +558,7 @@ body.kid-rail-on .brand { display: none; }
 /* Settings: admins only. Tabs from 640 px, a list of four pages on a phone. */
 .side-end { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
 .side-rule { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
-@media (min-width: 1024px) {
-  .side-nav { flex: 1; }
-  .menu-folded .side-rule { width: 40px; }
-}
+.side-nav { flex: 1; }
 .settings { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .settings-title { margin: 0; font: 600 28px/34px Outfit, Inter, sans-serif; }
 .set-head .muted { margin: 4px 0 0; }
@@ -643,14 +644,9 @@ body.kid-rail-on .brand { display: none; }
 .device-end { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .device-end p { margin: 0; }
 /* --- The side menu's foot: a rule, then Sign out --- */
-@media (min-width: 1024px) {
-  .menu-folded .side-rule { align-self: center; }
-  .side-item { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: 500 16px/24px Inter, sans-serif; text-align: left; cursor: pointer; }
-  .side-item:hover { background: var(--surface); }
-  .side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .menu-folded .side-item { width: 52px; justify-content: center; padding: 0; }
-  .side-toggle { margin-top: 0; }
-}
+.side-item { min-height: var(--tap); padding: 0 12px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: 500 16px/24px var(--font-sans); text-align: left; cursor: pointer; }
+.side-item:hover { background: var(--surface); }
+.side-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* --- A parent's Today in the display's grid: the well, then header, events and tasks, the days --- */
 .dash-card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -780,7 +776,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 }
 /* From 1440 px the grid fills the window like the wall display, and each panel scrolls inside. */
 @media (min-width: 1440px) and (min-height: 760px) {
-  .shell-main.today-main { height: 100vh; }
+  .shell-main.today-main { height: 100vh; height: 100dvh; }
   .dash { flex: 1; min-height: 0; align-items: stretch; }
   .dash-well { min-height: 0; overflow-y: auto; }
   .dash-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1.8fr) minmax(0, 1fr); }
