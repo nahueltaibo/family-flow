@@ -3,6 +3,9 @@ import path from 'node:path';
 
 // Helpers that make a recorded page watchable: a caption bar, a ring where each tap lands, slow typing.
 
+/** Set by record.js when a voice is available: `speak(text)` resolves once the line is ready, with its length. */
+export const narrator = { speak: null, cues: [] };
+
 export const SIZES = {
   laptop: { width: 1280, height: 800 },
   tablet: { width: 800, height: 1180 },
@@ -19,20 +22,26 @@ export async function device(browser, base, kind, state) {
     hasTouch: kind === 'tablet', isMobile: kind === 'tablet',
   });
   const page = await context.newPage();
+  // The clip's clock starts here, so voice cues line up with the video.
+  page.bornAt = Date.now();
   page.on('dialog', (d) => d.accept());
   // The caption survives reloads: it's drawn again on each load.
   page.on('load', () => { if (page.captionText) paint(page).catch(() => {}); });
   return { context, page, size, kind };
 }
 
-export const pause = (page, ms = 1200) => page.waitForTimeout(ms);
+// With a voice, the spoken caption already holds each result on screen, so the extra pauses shrink.
+export const pause = (page, ms = 1200) => page.waitForTimeout(narrator.speak ? ms * 0.35 : ms);
 
 /** Shows `text` in a bar at the bottom of the page, with an optional label on the left like "Kid's tablet". */
 export async function caption(page, text, label) {
   page.captionText = text;
   if (label !== undefined) page.captionLabel = label;
   await paint(page);
-  await pause(page, 900);
+  if (!narrator.speak) return pause(page, 900);
+  const { file, seconds } = await narrator.speak(text);
+  narrator.cues.push({ at: Date.now(), file });
+  await page.waitForTimeout(seconds * 1000 + 200);
 }
 
 function paint(page) {

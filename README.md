@@ -37,9 +37,10 @@ npm run e2e
 
 ## Walkthrough video
 
-`npm run walkthrough` records a 3-minute tour of the app with a made-up family, on its own throwaway server on port 18075. Re-run it after UI changes; the steps live in `scripts/walkthrough/steps.js`.
+`npm run walkthrough` records a narrated tour of the app with a made-up family, on its own throwaway server on port 18095. Re-run it after UI changes; the steps live in `scripts/walkthrough/steps.js`.
 
 - **It joins the clips into `walkthrough.mp4`** with ffmpeg, in the temp dir (`WALKTHROUGH_OUT` to change it). Without ffmpeg you get the raw clips in step order.
+- **Captions are spoken** by Kokoro, from the venv in `../pagecast` (`WALKTHROUGH_PYTHON` to point elsewhere, `none` for silence). Background music is generated, so nobody else owns it.
 - **The video never goes in the repo.**
 
 ## How it fits together
