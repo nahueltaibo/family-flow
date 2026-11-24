@@ -13,6 +13,11 @@ test.beforeEach(async ({ admin }) => {
 });
 
 const columns = (locator) => locator.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+/** True when no two lanes' boxes cross. */
+const apart = (lanes) => lanes.evaluateAll((all) => {
+  const boxes = all.map((l) => l.getBoundingClientRect());
+  return boxes.every((a, i) => boxes.every((b, j) => i === j || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
+});
 
 test('a parent’s Today shows every kid’s lane, three across at most, nothing hidden past the third', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -28,12 +33,26 @@ test('a parent’s Today shows every kid’s lane, three across at most, nothing
   }
 });
 
+test('in a tight panel lanes drop a column instead of going under 180 px', async ({ page }) => {
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const lanes = page.locator('.kid-lanes .lane');
+    await expect(lanes.filter({ hasText: 'Alder' })).toBeVisible();
+    const widths = await lanes.evaluateAll((all) => all.map((l) => l.getBoundingClientRect().width));
+    expect(Math.min(...widths), `${width} px`).toBeGreaterThanOrEqual(180);
+    expect(await apart(lanes), `${width} px`).toBe(true);
+  }
+});
+
 test('a lane under 230 px drops the task icon and keeps the title and its button', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   const lane = page.locator('.kid-lanes .lane', { hasText: 'Alder' });
   await expect(lane).toBeVisible();
-  expect((await lane.boundingBox()).width).toBeLessThan(230);
+  // Pin the lanes at 220 px to see the lane's own container query at work.
+  await page.locator('.kid-lanes').evaluate((el) => { el.style.gridTemplateColumns = 'repeat(auto-fill, 220px)'; });
+  await expect.poll(async () => (await lane.boundingBox()).width).toBe(220);
   const row = lane.locator('.tk', { hasText: 'Water Alder’s plant' }).first();
   await expect(row.locator('.tk-icon')).toBeHidden();
   await expect(row.getByRole('button', { name: /^Mark done/ })).toBeVisible();
@@ -59,6 +78,8 @@ test('the family screen shows every kid’s lane on a tablet, and one at a time 
   const lanes = screen.locator('.kid-lanes');
   for (const name of NAMES) await expect(lanes.locator('.fkid', { hasText: name })).toHaveCount(1);
   expect(await columns(lanes)).toBe(3);
+  // A tall lane pushes the next row down; it never runs under it.
+  expect(await apart(lanes.locator('.fkid'))).toBe(true);
   await expect(screen.getByRole('group', { name: 'Whose tasks' })).toBeHidden();
 
   await screen.setViewportSize({ width: 390, height: 844 });

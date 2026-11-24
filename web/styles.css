@@ -22,7 +22,8 @@ html { overflow-x: clip; }
 /* Fill mode: the box takes the room it's given and the part marked fill-scroll scrolls inside. */
 .fill { min-height: 0; overflow: hidden; }
 .fill > .fill-scroll { min-height: 0; overflow-y: auto; }
-.lanes { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: var(--card-gap); min-height: 0; }
+/* Up to --cols lanes across, never narrower than 180 px: a tight panel drops a column instead. */
+.lanes { --lane-min: 180px; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(min(100%, var(--lane-min)), (100% - (var(--cols, 1) - 1) * var(--card-gap)) / var(--cols, 1)), 1fr)); gap: var(--card-gap); min-height: 0; }
 .lane { container: lane / inline-size; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--row-gap); padding: var(--lane-pad); border-radius: var(--radius-md); background: var(--surface-sunken); }
 /* Inter and Outfit load up to 600, so bold would be synthesized. */
 b, strong { font-weight: 600; }
@@ -912,6 +913,8 @@ body.on-screen .fscreen .kidc { padding: var(--lane-pad); background: var(--surf
   .fscreen .dash-panel { min-height: 0; overflow: hidden; }
   .fscreen .dash-scroll { flex: 1; overflow-y: auto; }
   .fscreen .dash-panel.dash-tasks { overflow-y: auto; }
+  /* The lanes keep their height and the panel scrolls, so a tall lane never runs under the next row. */
+  .fscreen .dash-tasks > * { flex-shrink: 0; }
   .fscreen .dash-days { min-height: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 1440px) {
