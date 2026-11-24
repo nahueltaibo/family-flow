@@ -305,7 +305,7 @@ The box needs a one-time setup before the first deploy:
 
 [fly.toml](fly.toml) runs Family Flow as `tranquil-night-853` in Toronto: one 512 MB machine that never stops, with the database on a 1 GB volume at `/app/data`. `fly deploy` builds the Dockerfile's `fly` stage on Fly's builder. That stage hands the volume, which Fly mounts as root, to uid 1000 and runs as it. The homelab build is unchanged.
 
-- **Set it up before it's public.** A new app's first visitor gets the setup form and owns the server. Deploy with `fly deploy --no-public-ips`, then run `fly proxy 8071:8071` and do setup at `http://localhost:8071`. Add the public address only after that, with `fly ips allocate-v6` and `fly ips allocate-v4 --shared`.
+- **Set it up before it's public.** A new app's first visitor gets the setup form and owns the server. Deploy with `fly deploy --no-public-ips`, then run `fly proxy 8071:8071`. The app listens on IPv6 too (`HOST = "::"`), since the proxy arrives that way and do setup at `http://localhost:8071`. Add the public address only after that, with `fly ips allocate-v6` and `fly ips allocate-v4 --shared`.
 - **Fly's edge connects from private addresses,** like `172.19.x.x`, which the app counts as the home network. `FF_TRUSTED_PROXIES` names Fly's private ranges, so the app reads each visitor's own address from `X-Forwarded-For`. Without it, every visitor could use the home-network claim and shared one rate-limit bucket.
 - **Mail and Claude secrets** go in with `fly secrets set`, under the same names as the compose file.
 - **Backups stay on the volume.** Fly snapshots volumes daily, but a copy off Fly is still to do.

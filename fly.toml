@@ -9,6 +9,8 @@ primary_region = "yyz"
 
 [env]
   TZ = "America/Toronto"
+  # Both IPv4 and IPv6: `fly proxy` and the private network arrive over IPv6.
+  HOST = "::"
   # Fly's edge and health checks reach the app from private addresses (172.19.x.x seen), which the
   # app counts as the home network. Trusting them makes it read the visitor's address instead.
   FF_TRUSTED_PROXIES = "172.16.0.0/12,fdaa::/16"
