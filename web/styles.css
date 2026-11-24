@@ -578,6 +578,13 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 @media (max-width: 639px) {
   .narrow-head .muted.small { display: none; }
   .narrow-head .hello { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* A kid's header holds the avatar, greeting, stars, bell and Done in one row. */
+  .narrow-head { gap: 8px; }
+  .narrow-head > .avatar-lg { width: var(--tap); height: var(--tap); font-size: 18px; }
+  .narrow-head > .grow { min-width: 0; }
+  .kid-head .hello { white-space: normal; overflow-wrap: anywhere; line-height: 24px; }
+  .narrow-head .stars-chip { padding: 0 10px; }
+  .narrow-head > .btn { padding: 0 12px; }
 }
 
 /* One task form, the job board and Take stars. */
@@ -875,10 +882,12 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 
 /* --- A kid's Today in the parent grid: tiles to tick, their stars in the well --- */
 .my-tasks-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.my-tasks-head .progress { flex: 0 1 160px; margin: 0; }
+.my-tasks-head h2 { flex: 0 1 auto; white-space: nowrap; }
+.my-tasks-head .progress { flex: 1 1 80px; max-width: 160px; margin: 0 0 0 auto; }
 .my-tasks .progress > span { background: var(--accent); }
 .my-tasks .job-entry { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); grid-auto-rows: max-content; gap: 10px; }
+.tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .tile { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; padding: 10px 12px; border: 2px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .tile .ic { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 26px; line-height: 1; }
 .tile-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -908,9 +917,17 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .kid-dash .dash-mid { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
   .kid-dash .dash-panel { min-height: 0; overflow: hidden; }
   .kid-dash .dash-scroll { flex: 1; overflow-y: auto; }
-  .kid-dash .my-tasks { min-height: 0; overflow-y: auto; }
+  /* The tiles scroll; the Job board entry stays in view under them. */
+  .kid-dash .my-tasks { min-height: 0; overflow: hidden; }
+  .kid-dash .my-tasks > * { flex-shrink: 0; }
+  .kid-dash .my-tasks > .tile-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
   .kid-dash .dash-days { min-height: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 1440px) {
   .kid-dash { grid-template-columns: 360px minmax(0, 1fr); gap: 24px; }
+}
+/* A 250 px well takes the display's smaller clock. */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .kid-dash .dash-clock { font-size: 56px; line-height: 60px; }
+  .kid-dash .dash-date { font-size: 16px; line-height: 22px; }
 }

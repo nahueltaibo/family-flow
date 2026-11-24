@@ -496,6 +496,8 @@ async function narrowView(ctx, notices, signOut, layout) {
   const kid = me.role === 'kid';
   const allowed = kid ? KID_SECTIONS.map((s) => s.key) : [...sectionsFor(me.role).map((s) => s.key), 'more'];
   if (!allowed.includes(section)) fallBackToToday();
+  // Fixed for this render: a tap may change the section while it awaits.
+  const current = section;
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const wide = layout === 'laptop' || layout === 'wide';
   const rail = kid && wide;
@@ -503,9 +505,9 @@ async function narrowView(ctx, notices, signOut, layout) {
   if (kid) signOut.textContent = 'Done';
   // The rail carries the avatar, the bell and Done, so the header drops them.
   // A parent's Today has the date in its Now card, so its header greets instead.
-  const greets = !kid && section === 'today';
-  const onKidToday = kid && section === 'today';
-  const head = !(rail && onKidToday) && h('header', { class: 'narrow-head' },
+  const greets = !kid && current === 'today';
+  const onKidToday = kid && current === 'today';
+  const head = !(rail && onKidToday) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
       h('span', { class: `muted small block${greets ? ' keep' : ''}` }, greets
@@ -519,22 +521,22 @@ async function narrowView(ctx, notices, signOut, layout) {
   let body;
   if (onKidToday) {
     body = await kidToday(ctx, { wide, jobs: await jobsEntry(ctx, board) });
-  } else if (section === 'today') {
+  } else if (current === 'today') {
     body = await parentTodayPhone(ctx);
-  } else if (section === 'notifications') {
+  } else if (current === 'notifications') {
     body = [columns(await notificationsPage(ctx, notices.data), layout)];
-  } else if (section === 'more') {
+  } else if (current === 'more') {
     body = [moreMenu(me.role, signOut, { settings: waitingCount(ctx.devices) })];
-  } else if (section === 'settings') {
+  } else if (current === 'settings') {
     body = [await settingsPage(ctx)];
-  } else if (kid && section === 'jobs') {
+  } else if (kid && current === 'jobs') {
     body = await jobBoardPage(ctx, board);
   } else if (kid) {
-    const panels = section === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
+    const panels = current === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
       : [await calendarPanel(ctx)];
     body = [columns(panels, layout)];
   } else {
-    body = [columns(await sectionPanels(section, ctx, layout), layout, { full: section === 'calendar' || section === 'activity' })];
+    body = [columns(await sectionPanels(current, ctx, layout), layout, { full: current === 'calendar' || current === 'activity' })];
   }
 
   document.body.classList.toggle('with-tabbar', !kid);
@@ -544,14 +546,14 @@ async function narrowView(ctx, notices, signOut, layout) {
     const badges = { jobs: board.jobs.filter((j) => j.status === 'open').length, notifications: notices.data.unread };
     if (rail) {
       const menu = kidRail({
-        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name)], current: section, onPick: goSection, badges, onDone: () => signOut.click(),
+        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name)], current, onPick: goSection, badges, onDone: () => signOut.click(),
       });
       return [h('div', { class: 'kid-shell' }, menu, h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body))];
     }
-    return [head, ...body, kidTabBar({ current: section, onPick: goSection, badges })].filter(Boolean);
+    return [head, ...body, kidTabBar({ current, onPick: goSection, badges })].filter(Boolean);
   }
-  const inMore = ['settings', 'claude', 'activity', 'notifications'].includes(section);
-  return [head, ...body, tabBar(inMore ? 'more' : section, { today: waiting, more: waitingCount(ctx.devices) })]
+  const inMore = ['settings', 'claude', 'activity', 'notifications'].includes(current);
+  return [head, ...body, tabBar(inMore ? 'more' : current, { today: waiting, more: waitingCount(ctx.devices) })]
     .filter(Boolean);
 }
 

@@ -126,8 +126,7 @@ export function myTasksPanel(ctx, { title = 'My tasks', entry = null } = {}) {
       h('span', { class: 'ic', 'aria-hidden': 'true' }, task.icon || '⭐'),
       h('span', { class: 'tile-body' },
         h('b', { class: 'task-title' }, task.title),
-        stateLine(stateOf(task), `${job ? 'Your job · ' : ''}${status(task, tz)}`),
-        h('span', { class: 'reward' }, stars)),
+        h('span', { class: 'tile-meta' }, stateLine(stateOf(task), `${job ? 'Your job · ' : ''}${status(task, tz)}`), h('span', { class: 'reward' }, stars))),
       done
         ? (canUndoOwn(task) ? h('button', { class: 'btn btn-mini', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo') : h('span'))
         : s === 'later' ? h('span')

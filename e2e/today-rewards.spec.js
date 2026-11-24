@@ -81,6 +81,7 @@ test('a kid’s Today on a phone: one column in order, and a taken job tinted as
   await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Job board/ }).click();
   await kid.locator('section.job-board').getByRole('button', { name: 'I’ll do it: Sweep the steps' }).click();
   await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(kid.getByRole('region', { name: /^(My day|Tonight)$/ })).toBeVisible();
   await expect(kid.locator('#view > .dash-days')).toBeVisible();
 
   const order = await kid.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
@@ -94,4 +95,15 @@ test('a kid’s Today on a phone: one column in order, and a taken job tinted as
   await expect(job).toContainText('Your job');
   await expect(job.getByRole('button', { name: 'Done: Sweep the steps' })).toBeVisible();
   expect(await kid.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('a kid’s long list scrolls inside My tasks, keeping the Job board entry in view', async ({ admin, devices }) => {
+  const sorrel = await ensureMember(admin, { name: 'Sorrel', pin: '2741' });
+  for (const t of ['Brush teeth', 'Pack the bag', 'Make the bed', 'Feed the fish', 'Water the ferns', 'Read a book', 'Sweep the porch']) await call(admin, 'POST', '/tasks', {
+    memberId: sorrel.id, date: (await call(admin, 'GET', '/tasks')).today, title: t, icon: '⭐', showAt: '00:00', expiresAt: '23:59', reward: { amount: 5 },
+  });
+  const kid = await devices.as(sorrel, { viewport: { width: 1280, height: 800 } });
+  const entry = kid.getByRole('region', { name: /^(My tasks|Before bed)$/ }).locator('.job-entry');
+  await expect(entry).toBeInViewport({ ratio: 1 });
+  expect(await kid.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(800);
 });
