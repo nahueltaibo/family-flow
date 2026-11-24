@@ -9,9 +9,13 @@ const UNDO_MS = 10_000;
 let skew = 0;
 const now = () => Date.now() + skew;
 
-export async function loadTasks() {
+const dayBefore = (date) => new Date(Date.parse(`${date}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** Today's tasks. Parents also get yesterday's, since a missed task can still be marked done then. */
+export async function loadTasks({ yesterday = false } = {}) {
   const data = await api('/tasks');
   skew = Date.parse(data.now) - Date.now();
+  if (yesterday) data.yesterday = await api(`/tasks?date=${dayBefore(data.today)}`);
   return data;
 }
 
@@ -62,9 +66,10 @@ function status(task, tz) {
   if (task.state === 'upcoming') return `From ${clock(task.showAt, tz)}`;
   if (task.state === 'missed') return 'Missed';
   if (task.state === 'done') {
+    const late = task.afterGoneAt ? ' · after Gone at' : '';
     if (task.review === 'pending') return 'Done · waiting for a parent';
-    if (task.review === 'approved') return 'Done · approved';
-    return 'Done';
+    if (task.review === 'approved') return `Done · approved${late}`;
+    return `Done${late}`;
   }
   return `Closes in ${minutesUntil(task.expiresAt)}`;
 }
@@ -175,6 +180,8 @@ export function todayPanel(ctx) {
   const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
   const waitingTotal = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
 
+  const nameOf = (task) => ctx.state.members.find((m) => m.id === task.memberId)?.name;
+
   const row = (task) => h('div', { class: 'item' },
     h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, task.icon || '⭐'),
     h('div', { class: 'grow' },
@@ -184,13 +191,17 @@ export function todayPanel(ctx) {
       h('button', { class: 'btn btn-primary', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'approve' } }), error) }, 'Approve'),
       h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/review`, { method: 'POST', body: { decision: 'reject' } }), error) }, 'Send back'),
     ],
-    task.state === 'open' && h('button', {
+    // A missed task can still be marked done, for a kid who did it and forgot to tick.
+    (task.state === 'open' || task.state === 'missed') && h('button', {
       class: 'btn',
       type: 'button',
-      'aria-label': `Mark done: ${task.title} for ${ctx.state.members.find((m) => m.id === task.memberId)?.name ?? ''}`,
+      'aria-label': `Mark done: ${task.title} for ${nameOf(task) ?? ''}`,
       onclick: (event) => {
-        const who = ctx.state.members.find((m) => m.id === task.memberId)?.name ?? 'them';
-        if (confirm(`Mark “${task.title}” done for ${who}?`)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
+        const who = nameOf(task) ?? 'them';
+        const ask = task.state === 'missed'
+          ? `Mark “${task.title}” done for ${who}? It’s past Gone at, and ${who} still gets ${starsText(task.reward.amount)}.`
+          : `Mark “${task.title}” done for ${who}?`;
+        if (confirm(ask)) action(ctx, () => api(`/tasks/${task.id}/complete`, { method: 'POST' }), error)(event);
       },
     }, 'Mark done'),
     task.state === 'done' && task.review !== 'pending' && h('button', { class: 'btn', type: 'button', onclick: action(ctx, () => api(`/tasks/${task.id}/undo`, { method: 'POST' }), error) }, 'Undo'),
@@ -220,7 +231,20 @@ export function todayPanel(ctx) {
         }, h('span', { style: `width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%;background:${m.color}` })),
         foldedRows(ctx, m.id, theirs, row));
     })),
+    yesterdayRows(ctx, row),
     error);
+}
+
+/** Yesterday's missed tasks, and those marked done after Gone at so they can be undone. */
+function yesterdayRows(ctx, row) {
+  const tasks = (ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
+  if (!tasks.length) return null;
+  const missed = tasks.filter((t) => t.state === 'missed').length;
+  return h('div', { class: 'yesterday' },
+    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
+    ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'person-tasks' },
+      h('div', { class: 'row' }, avatar(m), h('b', {}, m.name)),
+      tasks.filter((t) => t.memberId === m.id).map(row))));
 }
 
 /** Finished tasks fold into "✓ 3 done · show", so what's still to do comes first. */

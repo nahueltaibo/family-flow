@@ -414,7 +414,7 @@ async function homeView() {
   const ctx = {
     state,
     layout,
-    tasks: await loadTasks(),
+    tasks: await loadTasks({ yesterday: state.member.role !== 'kid' }),
     form: screen.form,
     openForm,
     closeForm: () => { screen = { name: 'picker' }; },
@@ -863,7 +863,7 @@ function describe(entry) {
     case 'device.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
     case 'task.deleted': return `${actor} deleted “${target}”`;
-    case 'task.completed': return `${actor} ${entry.detail?.for ? `marked “${target}” done for ${entry.detail.for}` : `did “${target}”`}${entry.detail?.late ? ', late' : ''}`;
+    case 'task.completed': return `${actor} ${entry.detail?.for ? `marked “${target}” done for ${entry.detail.for}` : `did “${target}”`}${entry.detail?.afterGoneAt ? ', after Gone at' : entry.detail?.late ? ', late' : ''}`;
     case 'task.undone': return `${actor} undid “${target}”`;
     case 'task.approved': return `${actor} approved “${target}”`;
     case 'task.rejected': return `${actor} sent back “${target}”`;

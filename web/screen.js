@@ -136,7 +136,7 @@ function parentMenu(ctx, task, kid) {
   const actions = [
     task.review === 'pending' && ['approve', 'Approve'],
     task.review === 'pending' && ['reject', 'Send back'],
-    task.state === 'open' && ['complete', `Mark done for ${kid.name}`],
+    (task.state === 'open' || task.state === 'missed') && ['complete', `Mark done for ${kid.name}`],
   ].filter(Boolean);
   const close = () => sheet.remove();
   const choose = (action, label) => {

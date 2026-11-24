@@ -152,3 +152,17 @@ test('only an approved family screen ticks this way', async () => {
   const id = (await admin.post('/api/v1/tasks', task(kid.id))).json().task.id;
   assert.equal((await admin.post(`/api/v1/screen/tasks/${id}`, { action: 'complete', memberId: kid.id, pin: '2468' })).statusCode, 403);
 });
+
+test('on the family screen a parent’s PIN marks a missed task done; the kid’s can’t', async () => {
+  const { app, clock, admin, kid, screen } = await family();
+  const id = (await admin.post('/api/v1/tasks', task(kid.id))).json().task.id;
+  clock.set('2026-11-23T17:00:00Z'); // 12:00, past Gone at
+  const tick = (memberId, pin) => screen.post(`/api/v1/screen/tasks/${id}`, { action: 'complete', memberId, pin });
+
+  assert.equal((await tick(kid.id, '2468')).statusCode, 403);
+  const parent = (await admin.get('/api/v1/members')).json().members.find((m) => m.role === 'admin');
+  const done = await tick(parent.id, '1234');
+  assert.equal(done.statusCode, 200, done.body);
+  assert.equal(done.json().task.afterGoneAt, true);
+  assert.equal(app.db.prepare("SELECT SUM(amount) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(id).n, 5);
+});
