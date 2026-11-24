@@ -33,6 +33,9 @@ test('a parent gets tabs under 600 px, an 88 px rail to 1279 px and the labelled
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator('.frame.menu-folded')).toHaveCount(0);
+  // Sections first; Notifications, Settings and Sign out pinned to the bottom under the rule.
+  await expect(page.locator('.side-nav > a .side-label')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'Activity']);
+  await expect(page.locator('.side-end').getByRole('link').or(page.locator('.side-end').getByRole('button'))).toHaveText(['Notifications', 'Settings', 'Sign out']);
   await expect.poll(() => width(page.locator('.side'))).toBe(240);
   // The side menu still folds to the rail on request.
   await page.getByRole('button', { name: 'Hide the menu' }).click();
@@ -51,6 +54,8 @@ test('a kid gets tabs under 600 px and keeps the 88 px rail on any wider screen'
     await expect(kid.locator('.kid-rail')).toBeVisible();
     await expect.poll(() => width(kid.locator('.kid-rail')), { message: `${w} px` }).toBe(88);
     await expect(kid.locator('.kid-tabs')).toHaveCount(0);
+    // The kid's avatar, name and stars head the rail.
+    await expect(kid.locator('.kid-me')).toContainText(/Linnet\s*★ \d+/);
     expect(await fitsWindow(kid), `${w} px`).toBe(true);
   }
   // On a rail between 600 and 1023 px, Today is one column and greets the kid.

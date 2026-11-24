@@ -643,6 +643,7 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
   // A parent's Today has the date in its Now card, so its header greets instead.
   const greets = !kid && current === 'today';
   const onKidToday = kid && current === 'today';
+  const stars = kid ? await starsChip(ctx) : null;
   const head = !(rail && onKidToday && wide) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
@@ -650,7 +651,7 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
         ? greeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone)
         : new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', { class: 'hello' }, onKidToday ? kidGreeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone, me.name) : `Hi, ${me.name}`)),
-    kid && await starsChip(ctx),
+    stars,
     !(kid && rail) && notices.button,
     kid && !rail && signOut);
 
@@ -680,7 +681,8 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
     const badges = { jobs: board.jobs.filter((j) => j.status === 'open').length, notifications: notices.data.unread };
     if (rail) {
       const menu = kidRail({
-        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name)], current, onPick: goSection, badges, onDone: () => signOut.click(),
+        me: [avatar(me, 'avatar-lg'), h('b', {}, me.name), h('span', { class: 'rail-stars' }, stars.textContent)],
+        current, onPick: goSection, badges, onDone: () => signOut.click(),
       });
       return [h('div', { class: 'frame with-nav kid-frame' }, menu,
         wide ? h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body) : flow(head, ...body))];

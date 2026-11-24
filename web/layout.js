@@ -178,7 +178,7 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
 
 /**
  * The parent menu from 600 px: an 88 px rail when `collapsed`, the labelled side menu otherwise.
- * Sign out and Settings sit at the bottom, under a rule.
+ * Notifications, Settings and Sign out sit at the bottom, under a rule.
  */
 export function sideNav({ role, current, household, onPick, onSignOut, badges = {}, collapsed = false, onToggle }) {
   const link = (s) => h('a', {
@@ -190,15 +190,17 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
   }, icon(s.key), h('span', { class: 'grow side-label' }, collapsed ? s.short : s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
+  const notifications = sections.find((s) => s.key === 'notifications');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
     h('div', { class: 'side-brand' }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: '', width: 32, height: 32 }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
-      sections.filter((s) => s !== settings).map(link),
-      (onSignOut || settings) && h('div', { class: 'side-end' },
+      sections.filter((s) => s !== settings && s !== notifications).map(link),
+      h('div', { class: 'side-end' },
         h('hr', { class: 'side-rule' }),
+        notifications && link(notifications),
+        settings && link(settings),
         onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
-          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')),
-        settings && link(settings))),
+          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')))),
     onToggle && h('button', {
       class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
       'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,
