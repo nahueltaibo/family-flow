@@ -1,4 +1,4 @@
-import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
+import { addTask, call, ensureMember, expect, openSettings, test, today } from './fixtures.js';
 
 const FULL_HD = { viewport: { width: 1920, height: 1080 } };
 
@@ -17,18 +17,21 @@ test('a wall display shows its code, an admin approves it, and it keeps itself c
   expect(code).toMatch(/^\d{6}$/);
 
   await page.goto('/');
-  await openSection(page, 'Family and devices');
-  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
-  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
-  const pairForm = devicesPanel.locator('form.subform');
+  await openSettings(page, 'Devices');
+  await page.getByRole('button', { name: 'Add a device', exact: true }).click();
+  const pairForm = page.getByRole('form', { name: 'Add a device' });
   await pairForm.getByLabel('Code on the new device').fill(code);
   await pairForm.getByRole('checkbox', { name: /A wall display/ }).check();
   await expect(pairForm.getByRole('checkbox', { name: 'Sable' })).toBeDisabled();
   await expect(pairForm.getByRole('checkbox', { name: /The family screen/ })).toBeDisabled();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
-  const card = devicesPanel.locator('.device', { hasText: 'Wall display' }).last();
-  await expect(card).toContainText('Wall display ·');
-  await expect(card.locator('.device-people')).toHaveCount(0);
+  // It sits with the shared screens, and its panel has nobody to approve.
+  const row = page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Wall display · read-only' }).first();
+  await expect(row).toContainText('Nobody uses it');
+  await row.getByRole('button', { name: /^Manage/ }).click();
+  const card = page.locator('form.device-panel');
+  await expect(card).toContainText('Nobody signs in there');
+  await expect(card.getByRole('button', { name: 'Allow' })).toHaveCount(0);
 
   // It fills in by itself, at full HD with nothing scrolled or cut off.
   const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });

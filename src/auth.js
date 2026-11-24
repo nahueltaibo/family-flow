@@ -43,16 +43,25 @@ export function issueDeviceToken(request, reply) {
 }
 
 /** Adds a device the household trusts. Only setup, a claim or an admin's code approval may call this. */
-export function insertDevice(app, householdId, name, tokenHash) {
+export function insertDevice(app, householdId, name, tokenHash, kind = null) {
   const now = app.nowIso();
-  const device = { id: randomUUID(), household_id: householdId, name };
-  app.db.prepare('INSERT INTO devices (id, household_id, name, token_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(device.id, householdId, name, tokenHash, now, now);
+  const device = { id: randomUUID(), household_id: householdId, name, kind };
+  app.db.prepare('INSERT INTO devices (id, household_id, name, token_hash, created_at, last_seen_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(device.id, householdId, name, tokenHash, now, now, kind);
   return device;
 }
 
+/** Phone, tablet or laptop from a browser's user agent; null when it can't tell. An iPad asking for the desktop site reads as a laptop. */
+export function deviceKind(userAgent = '') {
+  if (/iPad|Tablet|Kindle|Silk/.test(userAgent)) return 'tablet';
+  if (/Android/.test(userAgent)) return /Mobile/.test(userAgent) ? 'phone' : 'tablet';
+  if (/iPhone|iPod|Mobile/.test(userAgent)) return 'phone';
+  if (/Windows|Macintosh|CrOS|X11|Linux/.test(userAgent)) return 'laptop';
+  return null;
+}
+
 export function createDevice(app, request, reply, householdId, name) {
-  return insertDevice(app, householdId, name, issueDeviceToken(request, reply));
+  return insertDevice(app, householdId, name, issueDeviceToken(request, reply), deviceKind(request.headers['user-agent']));
 }
 
 export function startSession(app, request, reply, deviceId, memberId, { idleSeconds = null } = {}) {

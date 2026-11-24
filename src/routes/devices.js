@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
-import { checkPin, createDevice, insertDevice, isDisplay, issueDeviceToken } from '../auth.js';
+import { checkPin, createDevice, deviceKind, insertDevice, isDisplay, issueDeviceToken } from '../auth.js';
 import { transaction } from '../db/index.js';
 import { PIN_PATTERN } from '../pin.js';
 import { canClaim, joinView } from './session.js';
@@ -77,8 +77,8 @@ export default async function deviceRoutes(app) {
       do code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       while (db.prepare('SELECT 1 FROM device_joins WHERE code = ?').get(code));
       const row = { id: randomUUID(), name, code, created_at: new Date(now).toISOString(), expires_at: new Date(now + JOIN_TTL_MS).toISOString() };
-      db.prepare('INSERT INTO device_joins (id, token_hash, name, code, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(row.id, issueDeviceToken(request, reply), row.name, row.code, row.created_at, row.expires_at);
+      db.prepare('INSERT INTO device_joins (id, token_hash, name, code, created_at, expires_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, issueDeviceToken(request, reply), row.name, row.code, row.created_at, row.expires_at, deviceKind(request.headers['user-agent']));
       return row;
     });
     if (!join) return reply.code(429).send({ error: 'Too many devices are waiting. Try again in a few minutes.' });
@@ -100,7 +100,7 @@ export default async function deviceRoutes(app) {
     const now = app.nowIso();
     const device = transaction(db, () => {
       db.prepare('DELETE FROM device_joins WHERE id = ?').run(join.id);
-      const added = insertDevice(app, householdId, join.name, join.token_hash);
+      const added = insertDevice(app, householdId, join.name, join.token_hash, join.kind);
       if (shared) db.prepare("UPDATE devices SET shared_status = 'approved', shared_requested_at = ? WHERE id = ?").run(now, added.id);
       if (display) db.prepare('UPDATE devices SET display = 1 WHERE id = ?').run(added.id);
       for (const m of members) {
@@ -189,7 +189,7 @@ export default async function deviceRoutes(app) {
   });
 
   app.get('/api/v1/devices', { config: { access: 'devices.manage' } }, async (request) => {
-    const devices = db.prepare('SELECT id, name, theme, created_at, last_seen_at, shared_status, shared_requested_at, display FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
+    const devices = db.prepare('SELECT id, name, theme, kind, created_at, last_seen_at, shared_status, shared_requested_at, display FROM devices WHERE household_id = ? AND revoked_at IS NULL ORDER BY created_at')
       .all(request.member.household_id);
     const links = db.prepare(`SELECT dm.device_id, dm.member_id, dm.status, dm.requested_at FROM device_members dm
       JOIN devices d ON d.id = dm.device_id WHERE d.household_id = ? AND d.revoked_at IS NULL`).all(request.member.household_id);
@@ -198,6 +198,7 @@ export default async function deviceRoutes(app) {
         id: d.id,
         name: d.name,
         theme: d.theme,
+        kind: d.kind,
         createdAt: d.created_at,
         lastSeenAt: d.last_seen_at,
         current: d.id === request.device.id,

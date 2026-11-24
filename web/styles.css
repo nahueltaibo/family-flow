@@ -501,15 +501,6 @@ button.wg-event, button.wg-chip { cursor: pointer; }
   .app-shell.drawer-open .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.device { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
-h2 + .device { border-top: 0; }
-.device-people { padding-left: 12px; border-left: 2px solid var(--line); }
-.device-people .item { padding: 6px 0; }
-.device-add { padding-top: 6px; }
-.device-add select { min-width: 0; }
-.device > .row > .grow { flex: 1 1 180px; }
-
-.device-theme select { min-height: 36px; }
 .wg-event.short { flex-direction: row; gap: 4px; align-items: center; }
 .wg-event.short .wg-time { flex: none; }
 .wg-event.tall .wg-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -680,3 +671,94 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 @media (min-width: 1024px) {
   .job-layout { grid-template-columns: minmax(0, 1fr) 360px; }
 }
+
+/* Settings: admins only. Tabs from 640 px, a list of four pages on a phone. */
+.side-end { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
+.side-rule { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+@media (min-width: 1024px) {
+  .side-nav { flex: 1; }
+  .menu-folded .side-rule { width: 40px; }
+}
+.settings { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.settings-title { margin: 0; font: 600 28px/34px Outfit, Inter, sans-serif; }
+.set-head .muted { margin: 4px 0 0; }
+.set-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.set-row h2 { margin: 0; font: 600 20px/26px Outfit, Inter, sans-serif; }
+.stabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.stabs a { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; color: var(--ink-muted); text-decoration: none; font: 600 15px/20px Inter, sans-serif; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.stabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+.stabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stabs .em { font-size: 18px; line-height: 1; }
+.stabs .n { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px Inter, sans-serif; text-align: center; }
+.chip-warn { background: var(--warning-soft); color: var(--warning); font-weight: 600; white-space: nowrap; }
+.back { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--tap); color: var(--accent); font: 600 15px/1 Inter, sans-serif; text-decoration: none; }
+.plist { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.prow { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 60px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.prow:first-child { border-top: 0; }
+.prow .em { font-size: 22px; line-height: 1; text-align: center; }
+.prow b, .prow small { display: block; }
+.prow small { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.prow .go { color: var(--ink-muted); font-size: 20px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+
+.member-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.member-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+.member-card b { font: 600 17px/22px Outfit, Inter, sans-serif; }
+.member-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 14px; line-height: 20px; }
+.member-card dt { color: var(--ink-muted); }
+.member-card dd { margin: 0; }
+.member-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 160px; padding: 16px; border: 2px dashed var(--line); border-radius: var(--radius-md); background: transparent; color: var(--accent); font: 600 15px/20px Inter, sans-serif; cursor: pointer; }
+.member-add:hover { border-color: var(--accent); }
+
+/* Devices: one row per device, grouped, in columns that line up down the page. */
+.dev-list { padding: 0; overflow: hidden; }
+.dev-cols { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 2fr) 130px 130px 112px; gap: 16px; align-items: center; }
+.dev-th { padding: 10px 18px; }
+.lbl { font: 600 12px/16px Inter, sans-serif; letter-spacing: .6px; text-transform: uppercase; color: var(--ink-muted); }
+.dev-group { padding: 14px 18px 6px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dev-row { padding: 10px 18px; min-height: 64px; border-top: 1px solid var(--line); cursor: pointer; }
+.dev-row:hover { background: var(--surface); }
+.dev-row.sel { background: var(--accent-soft); }
+.dev-row.stale .dev-name b { color: var(--ink-muted); }
+.dev-name { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; min-width: 0; }
+.dev-name b { display: block; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-name small { display: block; font-size: 13px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.this-device { margin-left: 6px; font-size: 12px; vertical-align: 1px; }
+.dev-ic { width: 40px; height: 40px; border-radius: 12px; background: var(--surface-sunken); display: grid; place-items: center; color: var(--ink); flex: none; }
+.dev-ic.shared { background: var(--accent-soft); color: var(--accent); }
+.dev-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dev-who .t { min-width: 0; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faces { display: flex; flex: none; padding-right: 6px; }
+.faces .avatar { width: 28px; height: 28px; font-size: 12px; margin-right: -6px; box-shadow: 0 0 0 2px var(--surface-raised); }
+.faces .avatar.ask { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--warning); }
+.faces .avatar.off { opacity: .4; }
+.seen { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; white-space: nowrap; }
+.seen .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-muted); }
+.seen .dot.on { background: var(--good); }
+.seen .dot.old { background: var(--warning); }
+.seen.old { color: var(--warning); font-weight: 600; }
+.theme-t { font-size: 14px; color: var(--ink-muted); white-space: nowrap; }
+/* Below a laptop the five columns don't fit: each row takes two lines and names wrap. */
+@media (max-width: 1023px) {
+  .hide-phone { display: none; }
+  .dev-name b, .dev-name small, .dev-who .t { white-space: normal; }
+  .dev-cols { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name btn" "who seen"; gap: 6px 12px; }
+  .dev-th, .theme-t { display: none; }
+  .dev-name { grid-area: name; }
+  .dev-who { grid-area: who; padding-left: 52px; }
+  .seen { grid-area: seen; justify-self: end; }
+  .dev-row > .btn { grid-area: btn; }
+}
+
+/* One device: in the 440 px side panel on a laptop, its own page below that. */
+.device-panel { gap: 16px; }
+.device-panel.keep-inline { border: 0; padding: 0; }
+.device-head { gap: 12px; }
+.device-title { margin: 0; font: 600 20px/26px Outfit, Inter, sans-serif; }
+.device-panel .field > .row input, .device-panel .field > .row select { flex: 1; min-width: 0; }
+.device-panel .seg { display: flex; }
+.device-panel .seg button { flex: 1; padding: 0 8px; white-space: nowrap; }
+.person-row { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.person-row .avatar { width: 32px; height: 32px; font-size: 13px; }
+.device-end { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.device-end p { margin: 0; }

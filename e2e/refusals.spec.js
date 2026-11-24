@@ -1,4 +1,4 @@
-import { ensureMember, expect, openSection, test, today } from './fixtures.js';
+import { ensureMember, expect, openSettings, test, today } from './fixtures.js';
 
 test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   const otis = await ensureMember(admin, { name: 'Otis', pin: '6060' });
@@ -14,6 +14,11 @@ test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   await kid.reload();
   await expect(kid.getByRole('heading', { name: /^My tasks/ })).toBeVisible();
   await expect(kid.getByRole('heading', { name: 'Tasks', exact: true })).toHaveCount(0);
+  // So does a link to Settings.
+  await kid.goto('/#settings/devices');
+  await expect(kid.getByRole('heading', { name: /^My tasks/ })).toBeVisible();
+  await expect(kid.getByRole('heading', { name: 'Settings' })).toHaveCount(0);
+  await expect(kid).toHaveURL(/#today$/);
 
   // And the API refuses what the page doesn't show.
   const task = { memberId: otis.id, date: await today(admin), title: 'Free stars', showAt: '00:00', expiresAt: '23:59', reward: { amount: 99 } };
@@ -36,8 +41,8 @@ test('empty forms don’t submit', async ({ page }) => {
   expect(await taskForm.getByLabel('What', { exact: true }).evaluate((el) => el.validity.valueMissing)).toBe(true);
   await taskForm.getByRole('button', { name: 'Cancel' }).click();
 
-  await openSection(page, 'Family and devices');
-  await page.getByRole('button', { name: 'Add someone' }).click();
+  await openSettings(page, 'Family');
+  await page.getByRole('button', { name: 'Add someone', exact: true }).click();
   const memberForm = page.locator('form.subform');
   await memberForm.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(memberForm).toBeVisible();
