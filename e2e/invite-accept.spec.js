@@ -16,6 +16,9 @@ test('a friend accepts an invite, sets up their family, and their kid sees only 
   await form.getByLabel('Your name').fill(GUEST.name);
   await form.getByRole('radio', { name: 'Purple' }).click();
   await form.getByLabel('Your 4-digit PIN').fill(GUEST.pin);
+  await form.getByLabel('PIN again').fill('1111');
+  await form.getByRole('button', { name: 'Create our family' }).click();
+  await expect(form.getByRole('alert')).toHaveText('The two PINs don’t match.');
   await form.getByLabel('PIN again').fill(GUEST.pin);
   await form.getByRole('button', { name: 'Create our family' }).click();
   await expect(phone.getByRole('heading', { name: `Hi, ${GUEST.name}` })).toBeVisible();
@@ -23,6 +26,10 @@ test('a friend accepts an invite, sets up their family, and their kid sees only 
   const session = await call(phone.request, 'GET', '/session');
   expect(session.household.name).toBe(GUEST.family);
   expect(session.member.color).toBe('#d7a6f5');
+  // An invited admin runs their family, not the server.
+  await phone.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Settings/ }).click();
+  await expect(phone.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Devices/ })).toBeVisible();
+  await expect(phone.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Families' })).toHaveCount(0);
 
   // Kim adds a kid and pairs a third device for them.
   const { member: kid } = await call(phone.request, 'POST', '/members', KID);
@@ -48,6 +55,8 @@ test('a friend accepts an invite, sets up their family, and their kid sees only 
   await late.goto(path);
   await expect(late.getByRole('heading', { name: 'This invite link doesn’t work any more' })).toBeVisible();
   await expect(late.getByLabel('Family name')).toHaveCount(0);
+  await late.goto('/#/invite/made-up-token');
+  await expect(late.getByRole('heading', { name: 'This invite link doesn’t work any more' })).toBeVisible();
 });
 
 test('a device that already has a family is told so, and goes back to its own', async ({ page, admin }) => {
