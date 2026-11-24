@@ -1,6 +1,6 @@
 import { api, avatar, h } from './dom.js';
 import { loadBoard } from './jobs.js';
-import { loadTasks, stateLine, stateOf, summarize } from './tasks.js';
+import { closesIn, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
 import { countdowns, daysRow, doneFold, eventsPanel, greeting, load, tasksTitle, wellTop } from './today.js';
 
 const SCREEN_DAYS = 5;
@@ -223,7 +223,7 @@ function jobsCard(ctx, boards, time) {
   const open = list.filter((j) => !j.holder);
   const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
   const who = (j) => (j.holder ? `${name(j.holder)} has it` : j.takers.length === 1 ? `For ${name(j.takers[0])}` : j.claim === 'each' ? 'Each kid' : 'Any kid');
-  const line = (j) => [who(j), `until ${time(j.expiresAt)}`].join(' · ');
+  const line = (j) => [who(j), closesIn(j.expiresAt)].join(' · ');
   const job = (j) => {
     const body = [h('span', { class: 'job-ic', 'aria-hidden': 'true' }, j.icon || '🧰'),
       h('span', { class: 'job-text' }, h('b', {}, j.title), h('small', {}, j.holder || j.takers.length ? line(j) : `${line(j)} · tasks first`)),
@@ -268,7 +268,7 @@ export async function familyView(ctx, openPin) {
   const taskRow = (t, m) => {
     const s = t.state === 'done' ? (t.review === 'pending' ? 'wait' : 'done') : t.state === 'upcoming' ? 'later' : t.state;
     const meta = s === 'wait' ? 'waiting for a parent' : s === 'done' ? 'done'
-      : s === 'later' ? `from ${time(t.showAt)}` : s === 'missed' ? 'missed' : `until ${time(t.expiresAt)}`;
+      : s === 'later' ? `from ${time(t.showAt)}` : s === 'missed' ? 'missed' : closesIn(t.expiresAt);
     return pressable(
       () => {
         if (t.state === 'open') actAs(view, t, m, 'complete', `${m.name}, your PIN to tick it`);

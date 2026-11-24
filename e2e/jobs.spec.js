@@ -49,7 +49,7 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   const yours = board(kid).locator('.job-held');
   await expect(yours).toContainText('Wash the car');
   // The hold lasts until the job's Gone at.
-  await expect(yours).toContainText('Finish by 11:59 PM, or it goes back on the board');
+  await expect(yours).toContainText(/Closes in \d.*, or it goes back on the board/);
   await yours.getByRole('button', { name: 'Done: Wash the car' }).click();
   await expect(board(kid).locator('.job-line', { hasText: 'Wash the car' })).toContainText('★ 40');
   // 5 for the room, 10 all-done bonus, 40 for the car.
@@ -112,7 +112,7 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
   await expect(pad).toBeHidden();
 
   // The taken job is one of Bea's rows now, ticked the same way.
-  const row = card.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
+  const row = card.getByRole('button', { name: /^Water the plants, Closes in / });
   await row.click();
   await expect(card.getByRole('button', { name: '✓ 1 completed · show' })).toBeVisible();
 });

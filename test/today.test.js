@@ -77,3 +77,10 @@ test('a kid is greeted without the "Good"', async () => {
   const { kidGreeting } = await import('../web/today.js');
   assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => kidGreeting(at(t), 'UTC', 'Juno')), ['Morning, Juno', 'Afternoon, Juno', 'Evening, Juno']);
 });
+
+test('a task or job says how long it stays open, never a clock time', async () => {
+  const { closesIn } = await import('../web/tasks.js');
+  const at = (min) => new Date(Date.now() + min * 60000 - 1000).toISOString();
+  assert.equal(closesIn(at(30)), 'Closes in 30 min');
+  assert.equal(closesIn(at(65)), 'Closes in 1 h 5 min');
+});
