@@ -2,6 +2,7 @@
 export const RATE_LIMITS = {
   setup: [10, 15 * 60],
   join: [10, 15 * 60],
+  invites: [20, 15 * 60],
   signin: [30, 60],
   mcp: [120, 60],
 };

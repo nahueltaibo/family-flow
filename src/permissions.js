@@ -32,7 +32,12 @@ export const ACTIONS = {
   'mail.read': ['admin', 'parent'],
   'ai.usage': ['admin', 'parent'],
   'ai.manage': ['admin'],
+  // Also needs members.super_admin: see allowed(). Server-wide, never another family's records.
+  'server.invites': ['admin'],
 };
+
+// The server owner's actions. Never through Claude.
+const SUPER_ADMIN_ACTIONS = new Set(['server.invites']);
 
 // Acting for a member, Claude gets that member's permissions, limited to these.
 // Never ticking tasks, approving, rewards, people, devices or calendar links.
@@ -52,6 +57,7 @@ export function can(role, action) {
 
 /** `member` is the caller as auth resolved it; an agent token adds `member.agent`. */
 export function allowed(member, action) {
+  if (SUPER_ADMIN_ACTIONS.has(action)) return !member.agent && member.super_admin === 1 && can(member.role, action);
   if (!member.agent || member.agent.asSelf) return can(member.role, action);
   if (!member.agent.memberId) return AI_ON_ITS_OWN.has(action);
   return AI_FOR_MEMBER.has(action) && can(member.role, action);

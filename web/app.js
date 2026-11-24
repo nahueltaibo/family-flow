@@ -600,6 +600,8 @@ function describe(entry) {
     case 'device.approved': return `${actor} approved “${target}” for ${entry.detail?.for}`;
     case 'device.rejected': return `${actor} turned off “${target}” for ${entry.detail?.for}`;
     case 'device.revoked': return `${actor} revoked “${target}”`;
+    case 'invite.created': return `${actor} made an invite link for “${target}”`;
+    case 'invite.revoked': return `${actor} revoked the invite link for “${target}”`;
     case 'device.theme': return `${actor} set “${target}” to ${{ system: 'follow the device’s theme', light: 'light', dark: 'dark' }[entry.detail?.theme] ?? entry.detail?.theme}`;
     case 'device.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;

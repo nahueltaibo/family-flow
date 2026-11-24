@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS, AI_FOR_MEMBER, AI_ON_ITS_OWN, can } from '../src/permissions.js';
-import { KID_SECTIONS, SETTINGS_TABS, columnCount, dealColumns, groupDevices, layoutOf, parseSection, sectionsFor, waitingCount } from '../web/layout.js';
+import { KID_SECTIONS, SETTINGS_TABS, settingsTabs, columnCount, dealColumns, groupDevices, layoutOf, parseSection, sectionsFor, waitingCount } from '../web/layout.js';
 import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
 
 test('each width gets its layout, and columns never outnumber panels', () => {
@@ -30,6 +30,9 @@ test('only admins see Settings, last in the menu; other parents keep Claude and 
   // Every part of Settings is something only an admin may change.
   assert.ok(['members.manage', 'devices.manage', 'household.manage', 'ai.manage'].every((a) => can('admin', a) && !can('parent', a) && !can('kid', a)));
   assert.deepEqual(SETTINGS_TABS.map((t) => t.key), ['family', 'devices', 'home', 'claude']);
+  // Families is the server owner's alone.
+  assert.deepEqual(settingsTabs({ role: 'admin', superAdmin: false }).map((t) => t.key), ['family', 'devices', 'home', 'claude']);
+  assert.deepEqual(settingsTabs({ role: 'admin', superAdmin: true }).map((t) => t.key), ['family', 'devices', 'home', 'claude', 'families']);
 });
 
 test('the address names the section and the part of it', () => {
