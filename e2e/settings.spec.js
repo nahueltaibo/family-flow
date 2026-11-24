@@ -126,3 +126,31 @@ test.describe('on a phone', () => {
     await expect(page.locator('.plist')).toBeVisible();
   });
 });
+
+test('Connect Claude makes a token, shows its command once, and Disconnect removes it', async ({ page, admin, devices }) => {
+  await page.goto('/');
+  await openSettings(page, 'Claude and email');
+  await page.getByRole('button', { name: 'Connect Claude' }).click();
+  await page.getByLabel('Name this connection').fill('Dana laptop');
+  await page.getByRole('checkbox', { name: /Claude on its own/ }).check();
+  await page.getByRole('button', { name: 'Make a token' }).click();
+  await expect(page.getByText('“Dana laptop” is ready. Copy this now: it won’t show again.')).toBeVisible();
+  await expect(page.locator('code.secret')).toContainText('claude mcp add --transport http family-flow');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('code.secret')).toHaveCount(0);
+  const row = page.locator('.item', { hasText: 'Dana laptop' });
+  await expect(row).toContainText('Claude on its own');
+  await row.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(row).toHaveCount(0);
+
+  // A parent who isn't an admin can connect Claude as themselves, but not on its own.
+  const linden = await ensureMember(admin, { name: 'Linden', role: 'parent', pin: '5827' });
+  const laptop = await devices.as(linden);
+  await laptop.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Claude and email' }).click();
+  await laptop.getByRole('button', { name: 'Connect Claude' }).click();
+  await expect(laptop.getByRole('checkbox', { name: /Claude on its own/ })).toHaveCount(0);
+  await laptop.getByLabel('Name this connection').fill('Linden laptop');
+  await laptop.getByRole('button', { name: 'Make a token' }).click();
+  await laptop.getByRole('button', { name: 'Done' }).click();
+  await expect(laptop.locator('.item', { hasText: 'Linden laptop' })).toContainText('Acts as you');
+});
