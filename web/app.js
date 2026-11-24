@@ -1,4 +1,4 @@
-import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
+import { api, avatar, guessDeviceName, h, timeAgo, useMembers } from './dom.js';
 import { calendarPanel } from './calendar.js';
 import { KID_SECTIONS, columnCount, dealColumns, icon, kidRail, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
@@ -38,6 +38,7 @@ function fail(line, err) {
 
 async function refresh() {
   state = await api('/session');
+  useMembers(state.members);
   connectStream();
   await render();
 }

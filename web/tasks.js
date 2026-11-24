@@ -1,4 +1,4 @@
-import { api, avatar, h } from './dom.js';
+import { api, avatar, avatarText, h } from './dom.js';
 import { autogrid } from './ui.js';
 
 export const ICONS = ['👕', '🦷', '🎒', '🥣', '🛏️', '📚', '🚿', '🧹', '🍽️', '🐶', '🎹', '⭐'];
@@ -459,7 +459,7 @@ export function daysPanel(ctx, days) {
       c.everyone && h('span', { class: 'dc-ring', 'aria-hidden': 'true' })),
     h('span', { class: 'dc-bottom' },
       c.personal.slice(0, 2).map((o) => h('span', { class: 'dc-who', style: `background:${o.member.color}`, 'aria-hidden': 'true' },
-        o.member.avatar || o.member.name.slice(0, 1).toUpperCase())),
+        avatarText(o.member))),
       h('span', { class: 'dc-note' }, c.text)));
   };
 
