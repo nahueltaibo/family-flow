@@ -16,7 +16,8 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 
 ## What it does
 
-- **Loads one address,** baked in at build time. `http://homelab-p1:8071` by default, so the kid's device needs Tailscale on.
+- **Loads one address,** baked in at build time: `https://family.taibo.ca` by default, so it works on any network without Tailscale.
+- **Keeps the Cloudflare Access sign-in in the app.** The first open asks for an allowed email and its one-time code, and the app keeps that cookie.
 - **Keeps the device approval:** cookies live in the WebView's store, which survives restarts, and the app writes them to disk whenever it goes to the background.
 - **Opens other links outside,** like Google Maps directions.
 - **Back** goes back a page, then closes the app. Family Flow's tabs aren't pages, so back from any tab closes it, same as the PWA.
@@ -33,7 +34,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-PfamilyFlowUrl=https://family.taibo.ca`. On the emulator, `-PfamilyFlowUrl=http://10.0.2.2:8071` reaches the computer's own server.
+The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-PfamilyFlowUrl=http://homelab-p1:8071`. On the emulator, `-PfamilyFlowUrl=http://10.0.2.2:8071` reaches the computer's own server.
 
 The [Android workflow](../.github/workflows/android.yml) builds it on every PR that touches `android/` or `web/icons/`, and uploads the APK as the `family-flow-android` artifact. Set the repository variable `FAMILY_FLOW_URL` to change the address it bakes in.
 
@@ -78,9 +79,9 @@ adb install family-flow.apk
 Then tidy up:
 
 5. Turn **Developer options** back off in Family Link.
-6. Open Family Flow on the device. It shows "Who are you?". Pick the kid, and approve the device from an admin's Family Flow.
+6. Open Family Flow on the device. Sign in to Cloudflare Access with an allowed email and its code. Then it shows "Who are you?". Pick the kid, and approve the device from an admin's Family Flow.
 
-Last, in Family Link: open the kid, then **Screen time**, then **App limits**, find **Family Flow**, and pick **Always allowed**. While you're there, set **Tailscale** to Always allowed too, or the app can't reach the server during downtime.
+Last, in Family Link: open the kid, then **Screen time**, then **App limits**, find **Family Flow**, and pick **Always allowed**.
 
 An update is the same `adb install -r family-flow.apk`, signed with the same key.
 

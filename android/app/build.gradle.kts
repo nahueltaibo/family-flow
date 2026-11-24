@@ -1,5 +1,5 @@
 // The server address is baked in at build time: -PfamilyFlowUrl=https://... to change it.
-val familyFlowUrl = (findProperty("familyFlowUrl") as String?) ?: "http://homelab-p1:8071"
+val familyFlowUrl = (findProperty("familyFlowUrl") as String?) ?: "https://family.taibo.ca"
 val webIcons = rootDir.resolve("../web/icons")
 val generatedRes = layout.buildDirectory.dir("generated/icons/res")
 

@@ -24,7 +24,7 @@ jobs:
       contents: write
     env:
       # Set the repository variable FAMILY_FLOW_URL to point the app somewhere else.
-      FAMILY_FLOW_URL: ${{ vars.FAMILY_FLOW_URL || 'http://homelab-p1:8071' }}
+      FAMILY_FLOW_URL: ${{ vars.FAMILY_FLOW_URL || 'https://family.taibo.ca' }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       TAG: ${{ inputs.tag }}
     steps:
