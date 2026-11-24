@@ -905,6 +905,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-scroll { flex: 1; overflow-y: auto; }
   /* The kid cards and Yesterday scroll together inside the tasks panel. */
   .dash-panel.dash-tasks { overflow-y: auto; }
+  .dash-tasks > * { flex-shrink: 0; }
   .dash-days { grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 0; }
   .app-shell.drawer-open .dash-mid { grid-template-columns: minmax(0, 1fr); }
   .app-shell.drawer-open .dash-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
