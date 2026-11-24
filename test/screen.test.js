@@ -162,3 +162,15 @@ test('on the family screen a parent’s PIN marks a missed task done; the kid’
   assert.equal(done.json().task.afterGoneAt, true);
   assert.equal(app.db.prepare("SELECT SUM(amount) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(id).n, 5);
 });
+
+test('the family screen reads each kid’s stars, and nothing else does', async () => {
+  const { admin, kid, screen } = await family();
+  const kidId = (await screen.get('/api/v1/members')).json().members.find((m) => m.name === 'Robin').id;
+  await admin.post('/api/v1/rewards/ledger', { memberId: kidId, amount: 12, note: 'Head start' });
+  const res = await screen.get('/api/v1/screen/stars');
+  assert.equal(res.statusCode, 200);
+  // Kids only: the admin's balance stays off the shared screen.
+  assert.deepEqual(res.json().members, [{ memberId: kidId, points: 12 }]);
+  assert.equal((await kid.device.get('/api/v1/screen/stars')).statusCode, 403);
+  assert.equal((await admin.get('/api/v1/screen/stars')).statusCode, 403);
+});

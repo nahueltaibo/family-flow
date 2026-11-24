@@ -36,7 +36,9 @@ test('a link with any other scheme gets no link at all', () => {
 
 test('the shared screen keeps locations as plain text', () => {
   const screen = readFileSync(new URL('../web/screen.js', import.meta.url), 'utf8');
-  assert.match(screen, /weekStrip\(view, \{ plain: true \}\)/);
+  assert.match(screen, /eventsPanel\(d, \{ screen: true \}\)/);
+  const today = readFileSync(new URL('../web/today.js', import.meta.url), 'utf8');
+  assert.match(today, /plain: screen/);
 });
 
 test('a location link is a 44px tap target', () => {

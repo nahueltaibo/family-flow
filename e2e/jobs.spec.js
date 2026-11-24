@@ -102,10 +102,9 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
 
   const screen = await devices.screen('Hall screen');
 
-  const card = screen.locator('.kitchen-person', { hasText: 'Bea' });
-  await card.getByRole('button', { name: /Job board/ }).click();
-  const sheet = screen.getByRole('dialog', { name: 'Bea’s job board' });
-  await sheet.getByRole('button', { name: 'I’ll do it: Water the plants' }).click();
+  const card = screen.locator('.fkid', { hasText: 'Bea' });
+  // Only Bea can take it, so the tap goes straight to her PIN.
+  await screen.getByRole('region', { name: 'Job board' }).getByRole('button', { name: 'Take Water the plants, ★ 10' }).click();
   const pad = screen.getByRole('dialog', { name: 'Bea, your PIN to take “Water the plants”' });
   await enterPin(pad, '0000');
   await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
@@ -115,7 +114,7 @@ test('the family screen takes a job with the kid’s PIN', async ({ page, admin,
   // The taken job is one of Bea's rows now, ticked the same way.
   const row = card.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
   await row.click();
-  await expect(card.getByRole('button', { name: '✓ 1 done · show' })).toBeVisible();
+  await expect(card.getByRole('button', { name: '✓ 1 completed · show' })).toBeVisible();
 });
 
 test('a kid with no jobs today still sees where the job board is', async ({ admin, devices }) => {
