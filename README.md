@@ -269,7 +269,8 @@ flowchart TD
 - **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines and day types. A kid's email adds nothing, and an email asking for a list item gets a reply that lists aren't in the app.
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
-- **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
+- **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Sending through Resend:** Gmail still receives, but outgoing mail can go through another SMTP service that signs for your domain, so it lands in inboxes, not spam. Set `FF_SMTP_HOST=smtp.resend.com`, `FF_SMTP_USER=resend`, `FF_SMTP_PASSWORD` (a sending-only Resend key) and `FF_MAIL_FROM="Family Flow <family@mail.taibo.ca>"`. Every message's Reply-To is `FF_MAIL_ADDRESS`, so replies reach the inbox the agent reads. An invite's Reply-To is the inviter's confirmed address. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
 
 ## The shared screen
 
@@ -316,7 +317,7 @@ Family Flow runs on Fly.io as `tranquil-night-853` in Toronto, at https://family
 [fly.toml](fly.toml) asks for one 512 MB machine that never stops, with the database on a 1 GB volume at `/app/data`. Fly builds the Dockerfile's `fly` stage, which hands the volume (Fly mounts it as root) to uid 1000 and runs as it.
 
 - **The deploy token** is the `FLY_API_TOKEN` repo secret, a deploy token for this app only. Make a new one with `fly tokens create deploy -a tranquil-night-853 --expiry 8760h` before it expires, a year after it's made.
-- **Secrets** (`FF_SECRET_KEY`, the mail settings, `CLAUDE_CODE_OAUTH_TOKEN`) live in Fly. Change them with `fly secrets set`.
+- **Secrets** (`FF_SECRET_KEY`, the mail and `FF_SMTP_*` settings, `CLAUDE_CODE_OAUTH_TOKEN`) live in Fly. Change them with `fly secrets set`.
 - **DNS:** `family` in taibo.ca has an A and an AAAA record for the app's addresses, set to DNS only. Behind Cloudflare's proxy every visitor would arrive from Cloudflare's addresses, so the per-visitor limits would merge.
 - **Fly's edge connects from varying addresses,** some private (`172.19.x.x`), which the app counts as the home network. `FF_TRUSTED_PROXIES = "2"` trusts that hop and the app's own IP, which Fly puts last in `X-Forwarded-For`, so the app reads the visitor just before it.
 - **A new app starts unclaimed.** Its first visitor gets the setup form. Deploy it with `fly deploy --no-public-ips`, run `fly proxy 8071:8071` and set it up at `http://localhost:8071`, then add addresses with `fly ips allocate-v6` and `fly ips allocate-v4 --shared`. The app listens on IPv6 (`HOST = "::"`) because the proxy arrives that way.
