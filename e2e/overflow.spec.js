@@ -140,3 +140,14 @@ test('at 320 px headings keep their words whole, and a kid’s header wraps its 
     expect(await wholeWords(), `greeting at ${width} px`).toBe(true);
   }
 });
+
+test('on a 390 px phone a kid’s Done stays on the greeting’s row, and sections sit 8 px apart', async ({ devices }) => {
+  const kid = await devices.as(fennel, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const head = kid.locator('.narrow-head');
+  const greeting = head.getByRole('heading', { level: 1 });
+  const done = head.getByRole('button', { name: 'Done' });
+  await expect(done).toBeVisible();
+  const [g, d] = [await greeting.boundingBox(), await done.boundingBox()];
+  expect(d.y).toBeLessThan(g.y + g.height);
+  expect(await kid.evaluate(() => getComputedStyle(document.querySelector('.frame-flow')).rowGap)).toBe('8px');
+});

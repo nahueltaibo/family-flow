@@ -42,15 +42,17 @@ test('in a tight panel lanes drop a column instead of going under 180 px', async
     const widths = await lanes.evaluateAll((all) => all.map((l) => l.getBoundingClientRect().width));
     expect(Math.min(...widths), `${width} px`).toBeGreaterThanOrEqual(180);
     expect(await apart(lanes), `${width} px`).toBe(true);
-    // A short title stays on one line beside or above its buttons, never a word per line.
+    // A short title beside its tick takes two lines at most, never a word per line.
     const title = lanes.filter({ hasText: 'Alder' }).locator('.tk-body b').first();
-    expect((await title.boundingBox()).height, `${width} px`).toBeLessThan(30);
+    const box = await title.boundingBox();
+    expect(box.height, `${width} px`).toBeLessThan(50);
+    expect(box.width, `${width} px`).toBeGreaterThan(80);
     // The kid's name in the lane head is never split mid-word.
     expect(await lanes.locator('.kidc-head > b').evaluateAll((all) => all.every((b) => { const w = b.textContent.split(' ')[0]; const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;white-space:nowrap'; probe.textContent = w; b.append(probe); const ok = b.clientWidth >= probe.getBoundingClientRect().width - 1; probe.remove(); return ok; })), `${width} px`).toBe(true);
   }
 });
 
-test('a lane under 230 px drops the task icon and keeps the title and its button', async ({ page }) => {
+test('a lane under 300 px drops the task icon and keeps the title and its tick', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   const lane = page.locator('.kid-lanes .lane', { hasText: 'Alder' });

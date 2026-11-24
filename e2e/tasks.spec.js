@@ -163,7 +163,7 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   const row = past.locator('.tk', { hasText: 'Water the fern' });
   await expect(row.locator('.state-line')).toContainText('Done · approved · after Gone at');
   await expect(past.getByRole('heading', { name: 'Yesterday', exact: true })).toBeVisible();
-  await row.getByRole('button', { name: 'Undo' }).click();
+  await row.getByRole('button', { name: 'Undo: Water the fern for Tansy' }).click();
   await expect(past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' })).toBeVisible();
 
   await kid.reload();
