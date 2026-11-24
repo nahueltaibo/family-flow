@@ -26,13 +26,10 @@ test('a shared screen needs an admin, then shows the family with no PIN', async 
   assert.equal(session.screen.idleSeconds, 20);
   assert.deepEqual([session.screen.nightStart, session.screen.nightEnd], ['20:30', '06:30']);
 
-  for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/lists', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24']) {
+  for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24']) {
     assert.equal((await screen.get(url)).statusCode, 200, url);
   }
-  // Anyone at the screen can add to a list, and the log names the screen.
-  const { lists } = (await screen.get('/api/v1/lists')).json();
-  assert.equal((await screen.post(`/api/v1/lists/${lists[0].id}/items`, { text: 'milk' })).statusCode, 201);
-  await admin.post('/api/v1/lists', { name: 'Trip' });
+  // The log names the screen.
   const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'device.paired');
   assert.deepEqual([logged.target.name, logged.detail.for], ['Kitchen', 'the family screen']);
 
@@ -43,7 +40,6 @@ test('a shared screen needs an admin, then shows the family with no PIN', async 
     ['get', `/api/v1/rewards/members/${kidId}`],
     ['get', '/api/v1/devices'],
     ['get', '/api/v1/audit'],
-    ['post', '/api/v1/lists', { name: 'X' }],
     ['get', '/api/v1/me/email'],
   ]) {
     assert.equal((await screen[method](url, body)).statusCode, 403, `${method} ${url}`);

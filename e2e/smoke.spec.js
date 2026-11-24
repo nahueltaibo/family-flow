@@ -7,12 +7,15 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: `Hi, ${ADMIN.name}` })).toBeVisible();
     const tabs = page.getByRole('navigation', { name: 'Sections' });
-    for (const tab of ['Today', 'Calendar', 'Lists', 'Rewards', 'More']) await expect(tabs.getByRole('button', { name: tab })).toBeVisible();
+    for (const tab of ['Today', 'Calendar', 'Routines', 'Rewards', 'More']) await expect(tabs.getByRole('button', { name: tab })).toBeVisible();
 
     await tabs.getByRole('button', { name: 'Calendar' }).click();
     await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
+    await tabs.getByRole('button', { name: 'Routines' }).click();
+    await expect(tabs.getByRole('button', { name: 'Routines' })).toHaveAttribute('aria-current', 'page');
     await tabs.getByRole('button', { name: 'More' }).click();
-    await expect(page.getByRole('button', { name: 'Routines' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Activity' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Lists' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 });

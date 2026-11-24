@@ -50,7 +50,7 @@ test('the device cookie a display gets when it asks to join lasts two years', as
   assert.match(res.headers['set-cookie'], /ff_device=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=63072000/);
 });
 
-test('the summary has today’s events, the next days, kids’ progress, shopping and countdowns', async () => {
+test('the summary has today’s events, the next days, kids’ progress and stars, and countdowns', async () => {
   const { admin, robin, wall, clock } = await family();
   await admin.post('/api/v1/events', { title: 'Dentist', allDay: false, startDate: '2026-11-23', startTime: '12:30', endDate: '2026-11-23', endTime: '13:00', memberIds: [robin.id], location: 'Oak Street Dental' });
   await admin.post('/api/v1/events', { title: 'Piano', allDay: false, startDate: '2026-11-24', startTime: '17:00', endDate: '2026-11-24', endTime: '18:00', memberIds: [] });
@@ -60,9 +60,6 @@ test('the summary has today’s events, the next days, kids’ progress, shoppin
   await admin.post('/api/v1/tasks', task('Get dressed', '07:30'));
   await admin.post('/api/v1/tasks', task('Practise piano', '18:00'));
   await robin.device.post(`/api/v1/tasks/${first.id}/complete`);
-  const { lists } = (await admin.get('/api/v1/lists')).json();
-  const shopping = lists.find((l) => l.kind === 'shopping');
-  for (const text of ['milk', 'eggs', 'bananas', 'bread']) await admin.post(`/api/v1/lists/${shopping.id}/items`, { text });
 
   const day = (await wall.get('/api/v1/display')).json();
   assert.deepEqual(day.events.map((e) => [e.startDate, e.title]), [['2026-11-23', 'Dentist'], ['2026-11-24', 'Piano']]);
@@ -71,7 +68,7 @@ test('the summary has today’s events, the next days, kids’ progress, shoppin
   assert.ok(!('notes' in dentist));
 
   assert.deepEqual(day.kids, [{ memberId: robin.id, done: 1, missed: 0, total: 3, next: 'Get dressed', points: 5 }]);
-  assert.deepEqual(day.shopping, { count: 4, first: ['milk', 'eggs', 'bananas'] });
+  assert.ok(!('shopping' in day));
   assert.deepEqual(day.countdowns, [{ title: 'Robin’s birthday', kind: 'birthday', daysAway: 5 }]);
   assert.equal(day.weather, null);
 
@@ -80,29 +77,24 @@ test('the summary has today’s events, the next days, kids’ progress, shoppin
   assert.equal((await wall.get('/api/v1/display')).json().today, '2026-11-24');
 });
 
-test('another family’s events, people and shopping never show', async () => {
+test('another family’s events and people never show', async () => {
   const { db, admin, wall } = await family();
-  await admin.get('/api/v1/lists');
   db.exec(`INSERT INTO households (id, name, timezone, created_at) VALUES ('h2', 'Others', 'America/Toronto', '2026-01-01');
     INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('m2', 'h2', 'Stranger', 'kid', '#000000', 'x', '2026-01-01');
     INSERT INTO events (id, household_id, title, start_date, start_time, end_date, end_time, created_at, created_by)
       VALUES ('e2', 'h2', 'Their party', '2026-11-23', '12:00', '2026-11-23', '13:00', '2026-01-01', 'm2');
-    INSERT INTO lists (id, household_id, name, kind, position, created_at) VALUES ('l2', 'h2', 'Shopping', 'shopping', 0, '2026-01-01');
-    INSERT INTO list_items (id, list_id, household_id, name, created_at) VALUES ('i2', 'l2', 'h2', 'caviar', '2026-01-01');`);
+`);
   const day = (await wall.get('/api/v1/display')).json();
   assert.ok(!day.members.some((m) => m.name === 'Stranger'));
   assert.ok(!day.events.some((e) => e.title === 'Their party'));
   assert.ok(!day.kids.some((k) => k.memberId === 'm2'));
-  assert.deepEqual(day.shopping, { count: 0, first: [] });
 });
 
-test('a display only reads its summary: no PIN, no lists, no tasks, no people', async () => {
+test('a display only reads its summary: no PIN, no tasks, no people', async () => {
   const { admin, adminId, robin, wall, wallId } = await family();
-  for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/lists', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24', '/api/v1/upcoming', `/api/v1/rewards/members/${robin.id}`, '/api/v1/devices']) {
+  for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24', '/api/v1/upcoming', `/api/v1/rewards/members/${robin.id}`, '/api/v1/devices']) {
     assert.equal((await wall.get(url)).statusCode, 403, url);
   }
-  const { lists } = (await admin.get('/api/v1/lists')).json();
-  assert.equal((await wall.post(`/api/v1/lists/${lists[0].id}/items`, { text: 'candy' })).statusCode, 403);
   // Nobody signs in on it, asks for a person on it, or turns it into the family screen.
   assert.equal((await wall.post('/api/v1/session', { memberId: robin.id, pin: kid.pin })).statusCode, 403);
   assert.equal((await wall.post('/api/v1/devices/request', { memberId: robin.id })).statusCode, 409);

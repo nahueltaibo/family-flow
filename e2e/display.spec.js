@@ -36,6 +36,11 @@ test('a wall display shows its code, an admin approves it, and it keeps itself c
   const junoRow = wall.getByRole('region', { name: 'Kids today' }).locator('.kid', { hasText: 'Sable' });
   await expect(junoRow).toContainText('Sable · 0 of 1');
   await expect(junoRow).toContainText('Next: Pack the violin');
+  // Stars, read-only, where the shopping card was.
+  const stars = wall.locator('.stars');
+  await expect(stars).toContainText('Stars');
+  await expect(stars.locator('.star-row', { hasText: 'Sable' })).toContainText('★');
+  await expect(wall.getByText(/^Shopping/)).toHaveCount(0);
   expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
 
   // A change elsewhere shows up without a reload.

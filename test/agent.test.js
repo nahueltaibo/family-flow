@@ -96,7 +96,7 @@ test('acting for a kid, Claude gets no more than the kid', async () => {
   assert.equal((await claude.post('/api/v1/tasks', task(kid.id))).statusCode, 403);
 });
 
-test('on its own, Claude adds events, list items and reward-free tasks, and nothing else', async () => {
+test('on its own, Claude adds events and reward-free tasks, and nothing else', async () => {
   const { app, admin, kid } = await family();
   const { token } = (await admin.post('/api/v1/agent/tokens', { name: 'Mail', onItsOwn: true })).json();
   const claude = bearer(app, token);
@@ -105,8 +105,6 @@ test('on its own, Claude adds events, list items and reward-free tasks, and noth
   assert.equal(me.today, '2026-11-23');
 
   assert.equal((await claude.post('/api/v1/events', event)).statusCode, 201);
-  const { lists } = (await claude.get('/api/v1/lists')).json();
-  assert.equal((await claude.post(`/api/v1/lists/${lists[0].id}/items`, { text: '2 avocados' })).statusCode, 201);
   assert.equal((await claude.post('/api/v1/tasks', task(kid.id, 0))).statusCode, 201);
   const paid = await claude.post('/api/v1/tasks', task(kid.id, 5));
   assert.equal(paid.statusCode, 403);
@@ -115,7 +113,6 @@ test('on its own, Claude adds events, list items and reward-free tasks, and noth
   for (const [method, url, body] of [
     ['post', '/api/v1/routines', { title: 'X', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:00', reward: { amount: 0 } }],
     ['put', '/api/v1/days/2026-11-24', { types: [] }],
-    ['post', '/api/v1/lists', { name: 'Mine' }],
     ['get', `/api/v1/rewards/members/${kid.id}`],
   ]) {
     assert.equal((await claude[method](url, body)).statusCode, 403, `${method} ${url}`);
@@ -154,24 +151,24 @@ test('a real MCP client connects, lists tools and calls them', async () => {
 
     const client = await connect({ authorization: `Bearer ${token}` });
     assert.match(client.getInstructions(), /whoami/);
+    assert.match(client.getInstructions(), /no lists/);
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    assert.ok(names.includes('whoami') && names.includes('add_list_item') && names.includes('add_routine'));
-    assert.ok(!names.some((n) => /approve|complete|ledger|device/.test(n)));
+    assert.ok(names.includes('whoami') && names.includes('add_routine'));
+    assert.ok(!names.some((n) => /approve|complete|ledger|device|list_item|_lists?$/.test(n)));
     assert.deepEqual(tools.find((t) => t.name === 'delete_event').inputSchema.required, ['id']);
 
     const who = JSON.parse((await client.callTool({ name: 'whoami', arguments: {} })).content[0].text);
     assert.equal(who.actingFor.name, 'Nahuel');
 
-    const { lists } = JSON.parse((await client.callTool({ name: 'list_lists', arguments: {} })).content[0].text);
-    const added = await client.callTool({ name: 'add_list_item', arguments: { id: lists[0].id, text: '2 avocados' } });
+    const added = await client.callTool({ name: 'add_event', arguments: { title: 'Piano', allDay: false, startDate: '2026-11-24', startTime: '17:00', endDate: '2026-11-24', endTime: '18:00' } });
     assert.equal(added.isError, false);
-    assert.equal(JSON.parse(added.content[0].text).item.quantity, '2');
+    assert.equal(JSON.parse(added.content[0].text).event.title, 'Piano');
 
     const bad = await client.callTool({ name: 'add_event', arguments: { title: 'X', allDay: false, startDate: '2026-11-24', endDate: '2026-11-23' } });
     assert.equal(bad.isError, true);
     const events = JSON.parse((await client.callTool({ name: 'list_events', arguments: { from: '2026-11-23', to: '2026-11-29' } })).content[0].text);
-    assert.deepEqual(events.occurrences, []);
+    assert.deepEqual(events.occurrences.map((e) => e.title), ['Piano']);
     await client.close();
 
     // A page on another site can't use the endpoint, even with a token.

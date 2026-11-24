@@ -5,7 +5,7 @@ import { actionsFor } from './agent.js';
 const { version } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
-const INSTRUCTIONS = `Family Flow is this family's app for routines, tasks, rewards, the calendar and shared lists.
+const INSTRUCTIONS = `Family Flow is this family's app for routines, tasks, rewards and the calendar. It has no lists.
 Call whoami first: it says who you act for, today's date and the family's time zone.
 Use list_family to turn names into member ids. Ask before deleting anything, and tell the person what you changed.
 You can't tick tasks, approve, or change rewards, people or devices; a person does those.`;

@@ -52,7 +52,10 @@ h1, h2 { margin: 0; font-family: var(--font-display); font-weight: 600; }
 .row { display: flex; gap: 14px; align-items: center; }
 .alert { padding: 14px 16px; border-radius: var(--radius-lg); background: var(--critical-soft); display: flex; gap: 12px; }
 .alert-title { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--critical); }
-.shopping { margin-top: auto; }
+.stars { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.star-row { gap: 12px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.star-row .avatar { width: 36px; height: 36px; font-size: 15px; }
+.grow { flex: 1; }
 .clip { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }

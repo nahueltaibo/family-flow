@@ -1,6 +1,6 @@
 # Family Flow
 
-A small family app: kids' routines and tasks that earn rewards, shared lists, and a family calendar. Everyone uses it from their own phone or tablet, and a shared screen like a kitchen frame is one more view. The plan, epics and stories live in the [Family Flow plan](https://claude.ai/artifact/RULP6zdJEM7hnVAKbzMnWh).
+A small family app: kids' routines and tasks that earn rewards, and a family calendar. Everyone uses it from their own phone or tablet, and a shared screen like a kitchen frame is one more view. The plan, epics and stories live in the [Family Flow plan](https://claude.ai/artifact/RULP6zdJEM7hnVAKbzMnWh).
 
 It's one Node server with SQLite (the one built into Node, so there's nothing native to compile) and a front end with no build step.
 
@@ -69,7 +69,7 @@ flowchart TD
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
 - **Tries are limited per address:** setup and joining 10 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
-- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no lists, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
+- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
@@ -86,7 +86,7 @@ flowchart TD
 | `POST /api/v1/devices/join` | open | A new device asks to join and gets a code |
 | `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people, as the family screen or as a wall display |
 | `POST /api/v1/devices/request` | known device, or open for the claim | Ask for one more person, or claim the first admin device from home |
-| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days, kids' progress and stars, shopping, countdowns, weather |
+| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days, kids' progress and stars, countdowns, weather |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
@@ -123,10 +123,6 @@ flowchart TD
 | `PUT /api/v1/household/holidays` | admin | Pick another holiday region, or none |
 | `GET /api/v1/weather` | signed in | Forecast, what to wear, alert |
 | `GET /api/v1/places?q=`, `PUT /api/v1/household/location` | admin | Find and set the town |
-| `GET /api/v1/lists`, `GET /api/v1/lists/:id` | signed in | Lists, and one list's items and buy-again |
-| `POST`, `PATCH`, `DELETE /api/v1/lists` | parent | Make, rename, delete lists |
-| `POST /api/v1/lists/:id/items`, `PATCH`, `DELETE /api/v1/items/:id` | signed in | Add, edit, tick, remove items |
-| `POST /api/v1/lists/:id/clear-done` | signed in | Clear ticked items |
 | `GET /api/v1/actions`, `GET /api/v1/agent/me` | signed in or Claude | The action catalog, and who Claude acts for |
 | `GET`, `POST`, `DELETE /api/v1/agent/tokens` | parent | Claude connections |
 | `POST /mcp` | Claude token | MCP over HTTP |
@@ -186,6 +182,7 @@ A task's reward is stars, the app's only currency. Stars go into a ledger: one r
 - **Streak:** all-done days in a row. Days with no tasks don't break it.
 - **Spending:** kids ask for things from a parent-made catalog. The stars are held until a parent approves or says not now.
 - **Screen time and money are rewards** like any other. Every family starts with "Screen time, 15 min" for 15 stars and "$1 to spend" for 100 stars, and parents can change or remove them. Family Flow only records what was spent; paying is up to you.
+- **Saving for:** each kid's next goal is the cheapest catalog reward they can't buy yet. Parents see every kid's on Today, beside what's asked for. A kid sees their own.
 - **Corrections:** a parent adds or takes away stars with a note, never below 0.
 - **Take stars** goes by house rules: fixed costs like "Rude words, 5 stars", most used first. "Something else" names a new one and saves it as a rule unless unticked. It takes what the kid has when that's less than the cost, so stars never go below 0. The kid gets a notice with the reason, and it shows in their history. There's no earn-back.
 - **This week:** per kid, done, waiting and missed required tasks, jobs done, all-done days, and the stars earned, spent and taken.
@@ -200,15 +197,6 @@ Family Flow holds the family's own events. Other calendars show up beside them, 
 - **A link stays private.** The API never sends it back, only its host. Its events are for the whole family. The person who added it is the only one who can replace it. An admin can turn any link off or remove it.
 - **A board with only a PDF calendar:** email the PDF to the family's address. Claude sets each PA day, and each break as one run of days.
 - **Weather** comes from [Open-Meteo](https://open-meteo.com), for the town an admin picks. It shows each day's forecast, what to wear today, and one alert when it matters. Only the town's coordinates leave the house.
-
-## Lists
-
-A family starts with a shopping list and a to-do list. Parents can add more, like a packing list, and rename or delete them; one list always stays.
-
-- **Anyone adds and ticks,** kids too, and every open page sees it at once.
-- **"2 avocados"** becomes the quantity 2 and the item "avocados". Adding an item that's already open updates it instead of listing it twice.
-- **Ticking a shopping item counts as buying it.** Items bought before come back as one-tap "buy again" chips, with their last quantity, once they're off the list.
-- **Items stay in the order they were added.** There are no aisles, since the family shops at different stores.
 
 ## Claude
 
@@ -227,7 +215,7 @@ flowchart TD
 
 - **One catalog.** [src/agent.js](src/agent.js) names each action Claude may use; its schema comes from the route itself. A new feature joins by adding a line there.
 - **Acting for a parent,** Claude can do what that parent can, except tick tasks, approve anything, or change rewards, people, devices or calendar links.
-- **On its own** (an admin's choice, for automations), Claude can only add events, list items and tasks with no reward.
+- **On its own** (an admin's choice, for automations), Claude can only add events and tasks with no reward.
 - **Permissions are checked before the request body,** so a refusal is always a plain 403.
 - **The endpoint is stateless JSON over HTTP.** It refuses requests from other sites' pages, and a token is shown only once.
 
@@ -248,7 +236,7 @@ flowchart TD
 
 - **Each person confirms their own address** under "Your email". A 6-digit code goes there, and they type it in while signed in, which proves they own both the mailbox and the account. Nobody can set someone else's address. Codes last 30 minutes, and 5 wrong ones cancel the request.
 - **Only confirmed addresses are read,** and only when Gmail's own DMARC result says that address sent the mail. Anything else is ignored without a reply.
-- **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines, list items and day types.
+- **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines and day types. A kid's email adds nothing, and an email asking for a list item gets a reply that lists aren't in the app.
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
 - **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
 - **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead.
@@ -257,7 +245,7 @@ flowchart TD
 
 A shared screen, like the kitchen frame, is a device approved for the whole family rather than for one person. A new device asks to join, and the admin ticks "The family screen" when typing in its code. A device already in use can ask from the "Who are you?" screen.
 
-- **The family view needs no PIN:** the time, the weather and what to wear, today's and tomorrow's events, each person's progress, and the shopping list, where anyone can add.
+- **The family view needs no PIN:** the time, the weather and what to wear, today's and tomorrow's events, each person's progress, and the job board, so kids see the extra stars they can earn.
 - **Your own view needs your PIN.** It shows your tasks to tick and your rewards. It closes after 20 seconds without a touch, or with Done. The server ends the session too, so nobody inherits it.
 - **Night mode:** between the night hours an admin sets (20:30 to 06:30 by default), the screen goes dark, dims, and shows tomorrow. By day it's light, whatever the device prefers.
 - **Offline:** when the server can't be reached, a banner says so and how old the view is; ticks can't be saved until it's back.
@@ -269,7 +257,7 @@ The bell counts what's new for you and opens the Notifications tab, which is als
 - **Parents hear about:** a task waiting for approval, a reward request, and tasks a kid missed (one notice per kid per pass). Admins also hear about devices asking for access.
 - **Kids hear about:** their task approved or sent back, their reward request decided, and stars a parent took, with why.
 - **A missed job** sends nothing: it just goes back on the board.
-- **The evening summary:** at a time an admin sets (19:30 by default), each parent gets one: how each kid did today, what's waiting for them, and tomorrow's day type, weather, events, tasks and shopping list. It goes to the bell, and by email to a confirmed address unless they turn that off.
+- **The evening summary:** at a time an admin sets (19:30 by default), each parent gets one: how each kid did today, what's waiting for them, and tomorrow's day type, weather, events and tasks. It goes to the bell, and by email to a confirmed address unless they turn that off.
 - **On the phone:** "Turn on notifications on this device" sends each notice as a push too. Browsers only allow this over HTTPS, so on plain Tailscale HTTP the button is replaced by a note. On iPhone it also needs the app added to the home screen.
 - **Keys:** push uses VAPID keys from `FF_VAPID_PUBLIC_KEY` and `FF_VAPID_PRIVATE_KEY`. Without them, the server makes `vapid.json` in the data folder once. Changing the keys drops every device's subscription.
 

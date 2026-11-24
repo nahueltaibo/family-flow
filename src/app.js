@@ -16,7 +16,6 @@ import eventRoutes from './routes/events.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
 import jobRoutes from './routes/jobs.js';
-import listRoutes from './routes/lists.js';
 import mailRoutes from './routes/mail.js';
 import mcpRoutes from './routes/mcp.js';
 import notificationRoutes from './routes/notifications.js';
@@ -106,7 +105,6 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(rewardRoutes);
   app.register(eventRoutes);
   app.register(weatherRoutes);
-  app.register(listRoutes);
   app.register(agentRoutes);
   app.register(mcpRoutes);
   app.register(mailRoutes);

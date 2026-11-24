@@ -63,7 +63,7 @@ export async function claudePanel(ctx) {
 
   return h('section', { class: 'panel' },
     h('h2', {}, 'Claude'),
-    h('p', { class: 'muted small' }, 'Let Claude add events, tasks, routines and list items for you. It acts as you, but it never ticks tasks, approves anything, or changes rewards, people or devices. Its changes show in Activity.'),
+    h('p', { class: 'muted small' }, 'Let Claude add events, tasks and routines for you. It acts as you, but it never ticks tasks, approves anything, or changes rewards, people or devices. Its changes show in Activity.'),
     freshBox,
     list,
     ctx.form === 'claude' ? connectForm(ctx, admin) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('claude') }, 'Connect Claude'),

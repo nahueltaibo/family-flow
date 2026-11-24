@@ -214,6 +214,32 @@ async function jobsSheet(ctx, kid) {
   sheet.focus();
 }
 
+const CLAIM = { one: 'One kid', each: 'Each kid' };
+
+/** Today's jobs for every kid, read-only, so kids see the extra stars they can earn. */
+function jobsPanel(members, boards, time) {
+  const jobs = new Map();
+  for (const [memberId, board] of boards) {
+    for (const job of board?.jobs ?? []) {
+      const seen = jobs.get(job.id) ?? { ...job, holder: null };
+      if (['mine', 'waiting', 'done'].includes(job.status) && job.claim === 'one') seen.holder = memberId;
+      if (job.takenBy) seen.holder = job.takenBy;
+      jobs.set(job.id, seen);
+    }
+  }
+  const list = [...jobs.values()];
+  const open = list.filter((j) => !j.holder).length;
+  const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
+  return h('section', { class: 'screen-card kitchen-board' },
+    h('h2', { class: 'kitchen-board-title' }, list.length ? `🧰 Job board · ${open} open` : '🧰 Job board'),
+    h('p', { class: 'muted small' }, list.length ? 'Extra stars. Tap Job board under your name to take one.' : 'No jobs today.'),
+    list.map((j) => h('div', { class: `kitchen-job${j.holder ? ' taken' : ''}` },
+      h('span', { class: 'job-icon', 'aria-hidden': 'true' }, j.icon || '🧰'),
+      h('span', { class: 'grow' }, h('b', { class: 'block' }, j.title),
+        h('span', { class: 'muted small' }, [j.holder ? `${name(j.holder)} has it` : CLAIM[j.claim], `until ${time(j.expiresAt)}`].join(' · '))),
+      h('span', { class: 'reward' }, `★ ${j.reward.amount}`))));
+}
+
 // Which people's finished tasks are unfolded.
 const openDone = new Set();
 
@@ -229,14 +255,11 @@ export async function familyView(ctx, openPin) {
   const night = isNight(ctx.state.screen);
   // The ahead.js pieces read these; nobody is signed in here.
   const view = { ...ctx, tasks, state: { ...ctx.state, member: { id: null } } };
-  const [{ lists }, { days }, coming, week] = await Promise.all([
-    api('/lists'),
+  const [{ days }, coming, week] = await Promise.all([
     api(`/days?from=${today}&to=${today}`).catch(() => ({ days: [] })),
     comingUp(view, { limit: 4 }),
     weekStrip(view, { plain: true }),
   ]);
-  const shopping = lists.find((l) => l.kind === 'shopping') ?? lists[0];
-  const list = shopping ? await api(`/lists/${shopping.id}`) : null;
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
   const type = days[0] && typeLabel(days[0]);
 
@@ -293,34 +316,11 @@ export async function familyView(ctx, openPin) {
         jobsButton(view, m, boards.get(m.id)));
     });
 
-  const error = h('p', { class: 'error', role: 'alert', hidden: true });
-  const item = h('input', { maxLength: 120, autocomplete: 'off', placeholder: 'Add to the list', 'aria-label': `Add to ${shopping?.name ?? 'the list'}`, 'data-focus-key': 'screen-add' });
-  const shop = list && h('section', { class: 'screen-card kitchen-shop' },
-    h('b', {}, `🛒 ${shopping.name} · ${list.items.filter((i) => !i.done).length}`),
-    h('ul', { class: 'screen-list' }, list.items.filter((i) => !i.done).slice(0, 10).map((i) => h('li', {}, [i.quantity, i.name].filter(Boolean).join(' ')))),
-    // Anyone at the screen can add to the list, no PIN needed.
-    h('form', {
-      class: 'row add-item',
-      onsubmit: async (e) => {
-        e.preventDefault();
-        if (!item.value.trim()) return;
-        try {
-          await api(`/lists/${shopping.id}/items`, { method: 'POST', body: { text: item.value } });
-          item.value = '';
-          await ctx.refresh();
-        } catch (err) {
-          error.textContent = err.message;
-          error.hidden = false;
-        }
-      },
-    }, item, h('button', { class: 'btn btn-primary', type: 'submit' }, '+ Add')),
-    error);
-
   return h('div', { class: 'kitchen' },
     head,
     night && h('p', { class: 'screen-night-note' }, 'Good night. Here’s what’s coming.'),
     flash,
-    h('div', { class: 'kitchen-top' }, h('div', { class: 'kitchen-people' }, people), shop),
+    h('div', { class: 'kitchen-top' }, h('div', { class: 'kitchen-people' }, people), jobsPanel(ctx.state.members, boards, time)),
     week);
 }
 
