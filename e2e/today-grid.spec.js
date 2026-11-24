@@ -87,8 +87,14 @@ test('Sign out sits in the side menu under the rule, for a parent who isn’t ad
   const parent = await devices.as(sasha, { viewport: { width: 1440, height: 900 } });
   const nav = parent.getByRole('navigation', { name: 'Sections' });
   const out = nav.getByRole('button', { name: 'Sign out' });
+  const rule = nav.locator('.side-rule');
   await expect(out).toBeVisible();
-  expect((await out.boundingBox()).y).toBeGreaterThan((await nav.locator('.side-rule').boundingBox()).y);
+  await expect(rule).toBeVisible();
+  // The menu can redraw between reads (the new device's change notices), so compare in one poll.
+  await expect.poll(async () => {
+    const [o, r] = await Promise.all([out.boundingBox(), rule.boundingBox()]);
+    return o && r ? o.y > r.y : null;
+  }).toBe(true);
   await openSection(parent, 'Calendar');
   await expect(parent.locator('.topbar').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await out.click();
