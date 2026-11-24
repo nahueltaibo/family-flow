@@ -130,7 +130,7 @@ input:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outl
 .panel.accent { border-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .panel.row { flex-direction: row; }
-.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.grow { flex: 1; min-width: 0; }
 .small { font-size: 13px; line-height: 18px; }
 .block { display: block; }
 .nowrap { white-space: nowrap; }
@@ -226,7 +226,7 @@ fieldset.field > legend { font-weight: 600; font-size: 14px; padding: 0; margin-
 .times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
 /* On a phone the buttons wrap under the text instead of squeezing it. */
-.item > .grow { flex: 1 1 220px; }
+.item > .grow { flex: 1 1 220px; overflow-wrap: anywhere; }
 .item > select { max-width: 100%; min-width: 0; }
 .progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
 .progress > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s; }
@@ -245,7 +245,7 @@ details.history > summary { cursor: pointer; min-height: var(--tap); display: fl
 .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-head.today b { color: var(--accent); }
 .event { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; flex-wrap: wrap; }
-.event > .grow { flex: 1 1 200px; }
+.event > .grow { flex: 1 1 200px; overflow-wrap: anywhere; }
 .dots { display: inline-flex; gap: 3px; flex-wrap: wrap; }
 .event > .dots { flex-direction: column; padding-top: 6px; }
 .dot-sm { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
@@ -262,6 +262,8 @@ details.history > summary { cursor: pointer; min-height: var(--tap); display: fl
 /* Days: a month of day types. Cells drop their note text when the panel is narrow. */
 .days-cal { container-type: inline-size; }
 .dc-head { gap: 8px; flex-wrap: nowrap; }
+/* The title keeps its word; the month label gives way with an ellipsis. */
+.dc-head > .grow { flex: 1 0 auto; }
 .dc-nav { width: var(--tap); padding: 0; font-size: 22px; flex: none; }
 .dc-month { min-width: 9em; text-align: center; }
 .dc-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
@@ -515,7 +517,7 @@ a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .narrow-head .hello { font-size: 24px; line-height: 30px; }
 .narrow-head .btn { flex: none; }
 /* The greeting keeps room for a few words; past that the buttons wrap under it. */
-.narrow-head > .grow { flex: 1 1 4em; }
+.narrow-head > .grow { flex: 1 1 4em; overflow-wrap: anywhere; }
 .stars-chip { border-color: transparent; background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; cursor: pointer; }

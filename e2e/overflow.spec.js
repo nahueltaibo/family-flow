@@ -103,3 +103,24 @@ test('at 320 px and 130 % text the family screen is no wider than the phone', as
   const page = await devices.screen('Narrow screen', PHONE);
   await fitsEveryTab(page, [['', (p) => p.getByText(LONG).first()]]);
 });
+
+test('at 320 px headings keep their words whole, and a kid’s header wraps its buttons only when it must', async ({ devices }) => {
+  const parent = await devices.blank({ ...PHONE, storageState: ADMIN_STATE });
+  await parent.goto('/#routines');
+  // One line of the Days heading, its word inside its own box rather than under the buttons.
+  const days = parent.getByRole('heading', { name: 'Days', exact: true });
+  await expect(days).toBeVisible();
+  expect((await days.boundingBox()).height).toBeLessThan(40);
+  expect(await days.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  const kid = await devices.as(fennel, PHONE);
+  const head = kid.locator('.narrow-head');
+  const greeting = head.getByRole('heading', { level: 1 });
+  const done = head.getByRole('button', { name: 'Done' });
+  await expect(done).toBeVisible();
+  // At 320 px Done drops under the greeting; at 390 px everything sits in one row.
+  expect((await done.boundingBox()).y).toBeGreaterThan((await greeting.boundingBox()).y + 10);
+  await kid.setViewportSize({ width: 390, height: 844 });
+  const middle = async (l) => { const box = await l.boundingBox(); return box.y + box.height / 2; };
+  await expect.poll(async () => Math.abs(await middle(done) - await middle(greeting))).toBeLessThan(12);
+});
