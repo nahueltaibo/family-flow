@@ -114,7 +114,9 @@ input:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outl
   align-items: center;
   justify-content: center;
   font: 600 18px/1 Outfit, sans-serif;
-  /* Member colours are light in both themes, so the initial is always dark. */
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  /* Member colours are light in both themes, so the letters are always dark. */
   color: #1d2529;
 }
 .avatar-sm { width: 32px; height: 32px; font-size: 14px; }
@@ -262,14 +264,16 @@ details.history > summary { cursor: pointer; min-height: var(--tap); display: fl
 .dc-top { justify-content: space-between; }
 .dc-n { font-weight: 600; font-variant-numeric: tabular-nums; }
 .dc-ring { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid currentColor; }
-.dc-who { width: 18px; height: 18px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 600 11px/1 Inter, sans-serif; color: #1d2529; }
+.dc-who { min-width: 18px; height: 18px; padding: 0 3px; box-sizing: border-box; flex: none; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 Inter, sans-serif; letter-spacing: -0.02em; white-space: nowrap; color: #1d2529; }
 .dc-note { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dc-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .dc-detail > .grow { flex: 1 1 220px; }
 @container (max-width: 400px) {
-  .dc-cell { height: 48px; padding: 3px 4px; }
+  /* Slim padding and a 1 px gap fit two kids' pills side by side in a 38 px cell. */
+  .dc-cell { height: 48px; padding: 3px 2px; }
+  .dc-bottom { gap: 1px; }
   .dc-note { display: none; }
-  .dc-who { width: 14px; height: 14px; font-size: 9px; }
+  .dc-who { min-width: 15px; height: 15px; padding: 0 1px; font-size: 8px; }
   .dc-head .grow { font-size: 18px; }
   .dc-month { min-width: 0; }
 }
