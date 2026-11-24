@@ -1,5 +1,4 @@
 import { boardFor, giveBack, takeJob } from '../jobs.js';
-import { completeTask } from './tasks.js';
 
 const boardQuery = {
   type: 'object',
@@ -22,7 +21,7 @@ export default async function jobRoutes(app) {
   app.post('/api/v1/jobs/:id/take', { config: { access: 'tasks.complete' } }, async (request, reply) => {
     const routine = db.prepare("SELECT * FROM routines WHERE id = ? AND household_id = ? AND kind = 'optional'").get(request.params.id, request.member.household_id);
     if (!routine) return reply.code(404).send({ error: 'No such job today.' });
-    const { code, body } = takeJob(app, routine, request.member, completeTask);
+    const { code, body } = takeJob(app, routine, request.member);
     return reply.code(code).send(body);
   });
 

@@ -65,7 +65,7 @@ test('the board opens once required tasks are done, unless the job says otherwis
   assert.equal((await m.device.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 201);
 });
 
-test('one kid takes a "one" job, holds one at a time, and "each" jobs need no taking', async () => {
+test('one kid takes a "one" job, holds one at a time, and "each" jobs are taken outside the slot', async () => {
   const { admin, milo: m, ivy: i } = await family();
   const car = await addJob(admin);
   const leaves = await addJob(admin, { title: 'Rake the leaves', reward: { amount: 50 } });
@@ -87,15 +87,22 @@ test('one kid takes a "one" job, holds one at a time, and "each" jobs need no ta
   assert.match(second.json().error, /already have a job/);
   assert.equal((await m.device.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 409);
 
-  // "Each" tasks don't use the slot: one tap and it's done, once per kid.
+  // "Each" jobs don't use the slot. Taking one puts it on the kid's list, still to do, once per kid.
   const made = await m.device.post(`/api/v1/jobs/${bed.id}/take`);
-  assert.equal(made.statusCode, 200);
-  assert.equal(made.json().task.state, 'done');
+  assert.equal(made.statusCode, 201);
+  const bedTask = made.json().task;
+  assert.equal(bedTask.state, 'open');
+  assert.equal(await statusOf(m.device, m.id, bed.id), 'mine');
+  assert.equal(await stars(admin, m.id), 0);
   assert.equal((await m.device.post(`/api/v1/jobs/${bed.id}/take`)).statusCode, 409);
   assert.equal(await statusOf(i.device, i.id, bed.id), 'open');
-  assert.equal((await i.device.post(`/api/v1/jobs/${bed.id}/take`)).statusCode, 200);
+  assert.equal((await i.device.post(`/api/v1/jobs/${bed.id}/take`)).statusCode, 201);
+  const mine = (await m.device.get('/api/v1/tasks')).json().tasks.filter((t) => t.memberId === m.id).map((t) => t.id);
+  assert.deepEqual(mine.sort(), [held.id, bedTask.id].sort());
 
-  // Ticking the held job pays it and frees the slot.
+  // Ticking each job from the list pays it, and the "one" job frees the slot.
+  assert.equal((await m.device.post(`/api/v1/tasks/${bedTask.id}/complete`)).statusCode, 200);
+  assert.equal(await statusOf(m.device, m.id, bed.id), 'done');
   assert.equal((await m.device.post(`/api/v1/tasks/${held.id}/complete`)).statusCode, 200);
   assert.equal(await stars(admin, m.id), 40 + 5);
   assert.equal(await statusOf(m.device, m.id, leaves.id), 'open');
@@ -132,6 +139,12 @@ test('a held job goes back on the board when its taker or a parent gives it back
 
   const again = (await i.device.post(`/api/v1/jobs/${car.id}/take`)).json().task;
   assert.equal((await admin.post(`/api/v1/tasks/${again.id}/give-back`)).statusCode, 204);
+
+  // An "each" job can be given back too, and taken again.
+  const bed = await addJob(admin, { title: 'Make your bed', claim: 'each', reward: { amount: 5 } });
+  const mineBed = (await m.device.post(`/api/v1/jobs/${bed.id}/take`)).json().task;
+  assert.equal((await m.device.post(`/api/v1/tasks/${mineBed.id}/give-back`)).statusCode, 204);
+  assert.equal(await statusOf(m.device, m.id, bed.id), 'open');
 
   // A required task can't be given back.
   await admin.post('/api/v1/routines', chore([m.id]));

@@ -197,7 +197,7 @@ async function jobsSheet(ctx, kid) {
   const open = board.jobs.filter((j) => ['open', 'later', 'locked', 'busy'].includes(j.status));
   const take = (job) => () => {
     close();
-    withPin(ctx, kid, `${kid.name}, your PIN to ${job.claim === 'each' ? 'tick' : 'take'} “${job.title}”`,
+    withPin(ctx, kid, `${kid.name}, your PIN to take “${job.title}”`,
       (pin) => api(`/screen/jobs/${job.id}`, { method: 'POST', body: { memberId: kid.id, ...(pin ? { pin } : {}) } }));
   };
   const locked = board.requiredLeft > 0 && board.jobs.some((j) => j.status === 'locked');

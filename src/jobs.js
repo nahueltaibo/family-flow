@@ -93,11 +93,11 @@ const REFUSAL = {
 };
 
 /**
- * `member` takes an optional task for today. A `one` job is held until its
- * Gone at time; an `each` job is done on the spot.
+ * `member` takes an optional task for today. It goes on their list until its
+ * Gone at time, and they tick it there. Only `one` jobs use the 1-job slot.
  * Returns { code, body }.
  */
-export function takeJob(app, routine, member, complete) {
+export function takeJob(app, routine, member) {
   const { db } = app;
   const now = app.now();
   const date = todayFor(app, member.household_id);
@@ -124,15 +124,14 @@ export function takeJob(app, routine, member, complete) {
     .run(id, member.household_id, member.id, routine.id, date, routine.title, routine.icon, new Date(now).toISOString(), until, until,
       routine.reward_amount, routine.needs_approval, routine.claim, app.nowIso(), member.id);
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-  if (routine.claim === 'each') return complete(app, task, member);
   recordAudit(app, member.household_id, { member, action: 'job.taken', target: { type: 'task', id, name: routine.title } });
   app.events.publish('tasks.changed', { householdId: member.household_id, id });
   return { code: 201, body: { task: publicTask(task, now) } };
 }
 
-/** Puts a held `one` job back on the board. Its taker or a parent can. Returns { code, body }. */
+/** Puts a taken job back on the board. Its taker or a parent can. Returns { code, body }. */
 export function giveBack(app, task, actor) {
-  if (task.kind !== 'optional' || task.claim !== 'one') return { code: 409, body: { error: 'Only a taken job can go back on the board.' } };
+  if (task.kind !== 'optional') return { code: 409, body: { error: 'Only a taken job can go back on the board.' } };
   if (task.member_id !== actor.id && !isParent(actor)) return { code: 403, body: { error: 'Only whoever took it, or a parent, can give it back.' } };
   if (task.done_at) return { code: 409, body: { error: 'Already done. Undo it first.' } };
   app.db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);

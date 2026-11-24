@@ -37,6 +37,7 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await entry.getByRole('button', { name: /Job board/ }).click();
   await expect(board(kid).getByRole('status')).toContainText('Finish your task first');
   await expect(board(kid).getByRole('button', { name: 'I’ll do it: Wash the car' })).toBeDisabled();
+  await expect(board(kid).getByRole('button', { name: 'I’ll do it: Wash the car' })).toHaveText('🔒 Tasks first');
 
   await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
   await kid.getByRole('button', { name: 'Done: Tidy your room' }).click();
@@ -55,7 +56,7 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await expect(kid.getByRole('button', { name: '55 stars, open rewards' })).toBeVisible();
 });
 
-test('one kid takes a job, the other sees it taken, and "each" jobs need no taking', async ({ admin, devices }) => {
+test('one kid takes a job, the other sees it taken, and "each" jobs are taken then ticked from the list', async ({ admin, devices }) => {
   await addJob(admin, [ezra, nell], 'Sweep the porch', { stars: 20 });
   await addJob(admin, [ezra, nell], 'Rake the leaves', { stars: 50 });
   await addJob(admin, [ezra, nell], 'Make your bed', { claim: 'each', stars: 5 });
@@ -67,11 +68,21 @@ test('one kid takes a job, the other sees it taken, and "each" jobs need no taki
   // One job at a time, but "each" jobs don't count.
   await expect(board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' })).toBeDisabled();
   await expect(board(kid).locator('.job-card', { hasText: 'Rake the leaves' })).toContainText('finish your job first');
-  await board(kid).getByRole('button', { name: 'Done: Make your bed' }).click();
+  await board(kid).getByRole('button', { name: 'I’ll do it: Make your bed' }).click();
+  await expect(board(kid).locator('.job-held', { hasText: 'Make your bed' })).toBeVisible();
+
+  // A taken job waits on the kid's own list, and Done there pays it.
+  const sections = kid.getByRole('navigation', { name: 'Sections' });
+  await sections.getByRole('button', { name: 'Today', exact: true }).click();
+  // Jobs never count toward the day's required tasks.
+  await expect(kid.getByRole('heading', { name: 'My tasks · 0 of 0' })).toBeVisible();
+  await kid.getByRole('button', { name: 'Done: Make your bed' }).click();
+  await expect(kid.getByRole('button', { name: '5 stars, open rewards' })).toBeVisible();
+  await kid.locator('.job-entry').getByRole('button', { name: /Job board/ }).click();
   await expect(board(kid).locator('.job-line', { hasText: 'Make your bed' })).toBeVisible();
 
   // Giving it back frees the slot.
-  await board(kid).getByRole('button', { name: 'Give back' }).click();
+  await board(kid).locator('.job-held', { hasText: 'Sweep the porch' }).getByRole('button', { name: 'Give back' }).click();
   await expect(board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' })).toBeEnabled();
   await board(kid).getByRole('button', { name: 'I’ll do it: Rake the leaves' }).click();
 
@@ -79,7 +90,10 @@ test('one kid takes a job, the other sees it taken, and "each" jobs need no taki
   await other.locator('.job-entry').getByRole('button', { name: /Job board/ }).click();
   await expect(board(other).locator('.job-line.sunken', { hasText: 'Rake the leaves' })).toBeVisible();
   await expect(board(other).getByRole('button', { name: 'I’ll do it: Sweep the porch' })).toBeEnabled();
-  await expect(board(other).getByRole('button', { name: 'Done: Make your bed' })).toBeEnabled();
+  // An "each kid" job can be given back too.
+  await board(other).getByRole('button', { name: 'I’ll do it: Make your bed' }).click();
+  await board(other).locator('.job-held', { hasText: 'Make your bed' }).getByRole('button', { name: 'Give back' }).click();
+  await expect(board(other).getByRole('button', { name: 'I’ll do it: Make your bed' })).toBeEnabled();
 });
 
 test('the family screen takes a job with the kid’s PIN', async ({ page, admin, devices }) => {
