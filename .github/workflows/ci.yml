@@ -28,6 +28,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.next.outputs.tag }}
+      android: ${{ steps.apk.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,12 +46,31 @@ jobs:
             next="v$major.$minor.$((patch + 1))"
           fi
           echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "latest: ${latest:-none}, next: $next"
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${{ steps.next.outputs.tag }}" --target "$GITHUB_SHA" --generate-notes
+
+      # The app is a WebView, so a release that leaves it alone reuses the last APK instead of a 4-minute build.
+      # Run the Android workflow by hand after changing FAMILY_FLOW_URL or the signing secrets.
+      - name: Reuse the last APK when the app didn't change
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.next.outputs.latest }}
+          NEXT: ${{ steps.next.outputs.tag }}
+        run: |
+          if [ -n "$LATEST" ] \
+            && git diff --quiet "$LATEST" HEAD -- android web/icons .github/workflows/android.yml \
+            && gh release download "$LATEST" -p family-flow.apk -D "$RUNNER_TEMP" \
+            && gh release upload "$NEXT" "$RUNNER_TEMP/family-flow.apk"; then
+            echo "Copied family-flow.apk from $LATEST"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     needs: release
@@ -64,6 +84,7 @@ jobs:
 
   android:
     needs: release
+    if: needs.release.outputs.android == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/android.yml
