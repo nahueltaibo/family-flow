@@ -236,8 +236,9 @@ function eventRow(d, o, date, { compact = false, plain = false } = {}) {
   return h('div', { class: 'ev', 'data-past': past ? 'true' : null, 'data-next': next ? 'true' : null },
     h('span', { class: 'ev-time' }, o.allDay || o.startDate !== date ? 'All day' : clock(o.start, d.tz)),
     h('span', { class: 'ev-body' },
-      h('b', { class: 'ev-title' }, o.title),
-      h('span', { class: 'ev-meta' }, dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { plain, cls: 'ev-where' }))),
+      // Compact rows name nobody, so the dots go beside the title instead of on a line of their own.
+      h('b', { class: 'ev-title' }, compact && dots(d, o), o.title),
+      (!compact || o.location) && h('span', { class: 'ev-meta' }, !compact && dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { plain, cls: 'ev-where' }))),
     next && soon > 0 && soon <= SOON_MIN
       ? h('span', { class: 'chip chip-accent nowrap' }, soon < 60 ? `In ${soon} min` : `In ${Math.floor(soon / 60)} h${soon % 60 ? ` ${soon % 60} min` : ''}`)
       : h('span'));
@@ -290,15 +291,18 @@ function taskRows(d, m, error) {
   const title = (t) => (t.kind === 'optional' ? `🧰 ${t.title}` : t.title);
   // A missed task can still be marked done, for a kid who did it and forgot to tick.
   const markDone = (t) => h('button', {
-    class: 'btn btn-mini', type: 'button', 'aria-label': `Mark done: ${t.title} for ${m.name}`,
+    class: 'tk-tick', type: 'button', 'aria-label': `Mark done: ${t.title} for ${m.name}`, title: 'Mark done',
     onclick: (event) => {
       const ask = t.state === 'missed'
         ? `Mark “${t.title}” done for ${m.name}? It’s past Gone at, and ${m.name} still gets ${starsText(t.reward.amount)}.`
         : `Mark “${t.title}” done for ${m.name}?`;
       if (confirm(ask)) run(() => api(`/tasks/${t.id}/complete`, { method: 'POST' }))(event);
     },
-  }, 'Mark done');
-  const undo = (t) => h('button', { class: 'btn btn-mini', type: 'button', onclick: run(() => api(`/tasks/${t.id}/undo`, { method: 'POST' })) }, 'Undo');
+  });
+  const undo = (t) => h('button', {
+    class: 'tk-tick', type: 'button', 'aria-label': `Undo: ${t.title} for ${m.name}`, title: 'Undo',
+    onclick: run(() => api(`/tasks/${t.id}/undo`, { method: 'POST' })),
+  }, '✓');
   const remove = (t) => !t.routineId && h('button', {
     class: 'btn btn-ghost btn-mini tk-delete', type: 'button', 'aria-label': `Delete ${t.title}`, title: 'Delete',
     onclick: (event) => confirm(`Delete “${t.title}”?`) && run(() => api(`/tasks/${t.id}`, { method: 'DELETE' }))(event),
@@ -306,7 +310,8 @@ function taskRows(d, m, error) {
   const kind = (t) => (t.state === 'done' ? 'done' : t.state === 'missed' ? 'missed' : t.state === 'upcoming' ? 'later' : 'open');
   const row = (t) => {
     const k = kind(t);
-    const buttons = { open: [markDone(t), remove(t)], later: [remove(t)], missed: [markDone(t)], done: [undo(t)] }[k];
+    // Delete sits before the tick, so the tick is always the row's last, right-hand button.
+    const buttons = { open: [remove(t), markDone(t)], later: [remove(t)], missed: [markDone(t)], done: [undo(t)] }[k];
     return h('div', { class: 'tk', 'data-s': k },
       h('span', { class: 'tk-icon', 'aria-hidden': 'true' }, t.icon || '⭐'),
       h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t)),

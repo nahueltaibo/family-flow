@@ -1,4 +1,4 @@
-import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
+import { ADMIN_STATE, addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
 
 // Kids of their own, so the counts here don't depend on other specs.
 let juniper;
@@ -137,8 +137,11 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   await expect(more.getByRole('button').last()).toHaveText('Sign out');
 });
 
-test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Mark done under a narrow task', async ({ page, admin }) => {
+test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and the tick sits right of a task in lanes three across', async ({ page, admin }) => {
   await addTask(admin, juniper, 'Sort the recycling bins');
+  await addTask(admin, bram, 'Fold the dish towels');
+  const wren = await ensureMember(admin, { name: 'Wren', pin: '6402' });
+  await addTask(admin, wren, 'Water the basil');
   // A countdown three days out, so the header has cards to wrap.
   const inThree = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
   await call(admin, 'POST', '/events', { title: 'Juniper’s school play', allDay: true, startDate: inThree, endDate: inThree, memberIds: [], countdown: true });
@@ -151,6 +154,11 @@ test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Ma
   const [name, button] = [await row.locator('.tk-body b').boundingBox(), await row.getByRole('button', { name: /^Mark done/ }).boundingBox()];
   const overlaps = name.x < button.x + button.width && button.x < name.x + name.width && name.y < button.y + button.height && button.y < name.y + name.height;
   expect(overlaps).toBe(false);
+  // The tick is on the task's row, to the right of its name, not under it.
+  expect(button.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(button.y).toBeLessThan(name.y + name.height);
+  const tops = await page.locator('.kid-lanes > .lane').evaluateAll((lanes) => lanes.slice(0, 3).map((l) => Math.round(l.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
 });
 
@@ -226,4 +234,24 @@ test('earlier events fold only when the day doesn’t fit', async ({ page, admin
   } finally {
     for (const e of made) await call(admin, 'DELETE', `/events/${e.id}`);
   }
+});
+
+test('a parent’s tick asks first: dismissing leaves the task open, and on a phone the kid’s dot sits beside an event’s title', async ({ page, admin, devices }) => {
+  await addTask(admin, juniper, 'Feed the goldfish');
+  await page.goto('/');
+  const row = page.locator('.kidc', { hasText: 'Juniper' }).locator('.tk', { hasText: 'Feed the goldfish' });
+  page.removeAllListeners('dialog');
+  page.once('dialog', (d) => d.dismiss());
+  await row.getByRole('button', { name: 'Mark done: Feed the goldfish for Juniper' }).click();
+  await expect(row).toHaveAttribute('data-s', 'open');
+  page.on('dialog', (d) => d.accept());
+
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: 'Juniper’s violin', allDay: true, startDate: date, endDate: date, memberIds: [juniper.id] });
+  const phone = await devices.blank({ storageState: ADMIN_STATE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.goto('/');
+  const ev = phone.locator('.ev', { hasText: 'Juniper’s violin' });
+  const [title, dot] = [await ev.locator('.ev-title').boundingBox(), await ev.locator('.dash-dots').boundingBox()];
+  expect(dot.y).toBeGreaterThanOrEqual(title.y);
+  expect(dot.y + dot.height).toBeLessThanOrEqual(title.y + title.height);
 });

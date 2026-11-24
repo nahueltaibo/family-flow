@@ -40,10 +40,10 @@ body {
 .page {
   max-width: 480px;
   margin: 0 auto;
-  padding: 32px 16px;
+  padding: var(--gutter);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--card-gap);
 }
 
 h1, h2 { font-family: Outfit, Inter, sans-serif; font-weight: 600; margin: 0; }
@@ -63,10 +63,10 @@ h2 { font-size: 20px; line-height: 26px; }
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: var(--card-pad);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--s2);
 }
 
 
@@ -95,7 +95,7 @@ input:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outl
 
 .error { color: var(--critical); margin: 4px 0 0; }
 
-.view { display: flex; flex-direction: column; gap: 16px; }
+.view { display: flex; flex-direction: column; gap: var(--card-gap); }
 .panel.center { align-items: center; text-align: center; outline: none; }
 .panel.accent { border-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -328,8 +328,8 @@ body.on-screen .brand { display: none; }
 
 /* --- Bigger screens: tablet from 640 px, laptop from 1024, wide from 1600 (web/layout.js) --- */
 .icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.columns { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 16px; align-items: start; }
-.column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.columns { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: var(--card-gap); align-items: start; }
+.column { display: flex; flex-direction: column; gap: var(--card-gap); min-width: 0; }
 
 .wg { display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); user-select: none; }
 .wg-head { padding: 6px 4px 8px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink-muted); font: 600 13px/18px Inter, sans-serif; text-align: left; }
@@ -356,18 +356,17 @@ button.wg-event, button.wg-chip { cursor: pointer; }
 .wg-ghost { position: absolute; left: 2px; right: 2px; padding: 2px 6px; border: 2px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 25%, transparent); font: 600 12px/16px Inter, sans-serif; pointer-events: none; }
 
 @media (min-width: 640px) {
-  .page { max-width: 1040px; padding: 32px 24px; }
+  .page { max-width: 1040px; }
   .panel.center { width: 100%; max-width: 480px; align-self: center; }
   /* Sign-in and setup stay a comfortable width; signed-in pages use the room. */
   body.signed-out .page { max-width: 560px; }
-  .columns, .column { gap: 20px; }
 }
 
 @media (min-width: 1024px) {
   .page { max-width: 1400px; }
 
-  .shell-main { min-width: 0; max-width: 2200px; padding: 0 32px 32px; display: flex; flex-direction: column; gap: 20px; }
-  .topbar { position: sticky; top: 0; z-index: 2; padding: 18px 0; display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .shell-main { min-width: 0; max-width: 2200px; padding: 0 var(--gutter) var(--gutter); display: flex; flex-direction: column; gap: var(--card-gap); }
+  .topbar { position: sticky; top: 0; z-index: 2; padding: var(--s3) 0; display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
   .topbar h1, .topbar .grow > span { font-size: 26px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .topbar .grow > span { font-size: 13px; line-height: 18px; }
   .columns.narrow { max-width: 760px; }
@@ -455,7 +454,7 @@ body.framed .brand { display: none; }
 .frame.with-nav { grid-template-columns: var(--side) minmax(0, 1fr); grid-template-rows: none; }
 .frame.with-nav.menu-folded, .frame.kid-frame { grid-template-columns: var(--rail) minmax(0, 1fr); }
 /* Flow mode: the page scrolls, at a comfortable reading width. */
-.frame-flow { width: 100%; max-width: 480px; margin: 0 auto; padding: var(--gutter); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.frame-flow { width: 100%; max-width: 480px; margin: 0 auto; padding: var(--gutter); display: flex; flex-direction: column; gap: var(--card-gap); min-width: 0; }
 @media (min-width: 640px) {
   .frame-flow { max-width: 1040px; }
 }
@@ -502,14 +501,16 @@ body.framed .brand { display: none; }
 .kid-me { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font: 600 14px/18px Inter, sans-serif; text-align: center; overflow-wrap: anywhere; }
 .rail-stars { padding: 0 8px; border-radius: 999px; background: var(--points-soft); color: var(--points); font: 600 13px/24px var(--font-sans); font-variant-numeric: tabular-nums; }
 .kid-rail-end { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
-.kid-main { min-width: 0; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+.kid-main { min-width: 0; padding: var(--gutter); display: flex; flex-direction: column; gap: var(--card-gap); }
 @media (max-width: 639px) {
   .narrow-head .muted.small { display: none; }
   .narrow-head .hello { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* A kid's header holds the avatar, greeting, stars, bell and Done in one row. */
   .narrow-head { gap: 8px; }
   .narrow-head > .avatar-lg { width: var(--tap); height: var(--tap); font-size: 18px; }
-  .kid-head .hello { white-space: normal; }
+  /* One step smaller, so Done stays on the greeting's row on a 390 px phone; words still never split. */
+  .kid-head > .grow { flex-basis: 0; }
+  .kid-head .hello { white-space: normal; font-size: var(--step-2); }
   .narrow-head .stars-chip { padding: 0 10px; }
   .narrow-head > .btn { padding: 0 12px; }
 }
@@ -538,7 +539,7 @@ body.framed .brand { display: none; }
 .job-banner { margin: 0; padding: 12px 16px; border-radius: var(--radius-md); font-weight: 600; }
 .job-banner.open { background: var(--good-soft); }
 .job-banner.closed { background: var(--warning-soft); }
-.job-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.job-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); }
 .job-board h3 { margin: 0 0 8px; font: 600 18px/24px Outfit, Inter, sans-serif; }
 .job-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .job-card { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-raised); border: 1px solid var(--line); }
@@ -581,9 +582,9 @@ body.framed .brand { display: none; }
 .prow b, .prow small { display: block; }
 .prow small { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
 .prow .go { color: var(--ink-muted); font-size: 20px; }
-.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: var(--card-gap); align-items: start; }
 
-.member-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.member-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--card-gap); }
 .member-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .member-card b { font: 600 17px/22px Outfit, Inter, sans-serif; }
 .member-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 14px; line-height: 20px; }
@@ -633,7 +634,7 @@ body.framed .brand { display: none; }
 }
 
 /* One device: in the 440 px side panel on a laptop, its own page below that. */
-.device-panel { gap: 16px; }
+.device-panel { gap: var(--card-gap); }
 .device-panel.keep-inline { border: 0; padding: 0; }
 .device-head { gap: 12px; }
 .device-title { margin: 0; font: 600 20px/26px Outfit, Inter, sans-serif; }
@@ -701,20 +702,18 @@ body.framed .brand { display: none; }
 .ev-meta > span:not(.dash-dots) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-meta a.where-link { min-width: 0; margin: -12px 0; }
 .ev .chip { margin: 0; }
+.ev-title .dash-dots { margin-right: 8px; vertical-align: 1px; }
 .dash-dots { display: inline-flex; flex: none; }
 .dash-dots i { width: 10px; height: 10px; border-radius: 50%; margin-right: -2px; box-shadow: 0 0 0 2px var(--surface-sunken); }
 
 /* Kid lanes: one per kid, up to three across, then two rows. Each reads its own width. */
-/* A narrow lane puts the buttons under the task, so they never cover its name. */
-@container lane (max-width: 340px) {
-  .lane .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
-  .lane .tk-buttons { grid-column: 2; }
-}
-/* Under 230 px the task icon goes; title, time and buttons stay. */
-@container lane (max-width: 230px) {
-  .lane .tk { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+/* Under 300 px the task icon and delete go, so the title keeps room beside the tick; delete stays in wider lanes. */
+@container lane (max-width: 300px) {
+  .lane .tk { grid-template-columns: minmax(0, 1fr) auto; padding-left: 10px; }
   .lane .tk-icon { display: none; }
-  .lane .tk-buttons { grid-column: 1; }
+  .lane .tk-delete { display: none; }
+}
+@container lane (max-width: 230px) {
   .lane .kidc-head b { font-size: 16px; }
 }
 .kidc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
@@ -742,8 +741,14 @@ body.framed .brand { display: none; }
 .tk-icon { font-size: 20px; text-align: center; }
 .tk-body { min-width: 0; }
 .tk-body b { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
-.tk-buttons { display: flex; gap: 4px; }
+.tk-buttons { display: flex; align-items: center; gap: 4px; }
 .tk-delete { width: var(--tap); padding: 0; color: var(--ink-muted); }
+/* The parent's tick: the same 44 px ring the family screen and kids use. */
+.tk-tick { flex: none; width: var(--tap); height: var(--tap); padding: 0; display: grid; place-items: center; border: 3px solid var(--line); border-radius: 50%; background: var(--surface-raised); color: transparent; font: 600 18px/1 var(--font-sans); cursor: pointer; }
+.tk-tick:hover { border-color: var(--good); }
+.tk-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tk[data-s="done"] .tk-tick { border-color: var(--good); background: var(--good); color: var(--on-accent); }
+.tk[data-s="missed"] .tk-tick { border-style: dashed; border-color: var(--critical); }
 
 .dash-days { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--card-gap); }
 .dash-day { min-width: 0; padding: var(--s2) 10px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
@@ -770,23 +775,28 @@ body.framed .brand { display: none; }
 body:not(.on-screen) .switch ~ .kid-lanes .kidc-head .kid-ring { display: none; }
 .days-strip .dash-day header { flex-direction: column; gap: 0; }
 .days-strip > .dash-day { width: 140px; }
+/* Under 1440 px the laptop's days stay one row and scroll sideways, instead of two rows of three. */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .dash-main > .dash-days { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(140px, 1fr); overflow-x: auto; scrollbar-width: none; }
+}
 body:not(.shell) .kidc { padding: 0; background: none; }
 body:not(.shell) .tk { background: var(--surface-sunken); }
 
 @media (min-width: 1024px) {
   .shell-main.today-main { padding: var(--gutter); }
-  .dash { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: var(--gutter); align-items: start; }
+  /* A 250 px well until 1440 px leaves room for three kid lanes side by side. */
+  .dash { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: var(--card-gap); align-items: start; }
   .dash-well { container-type: inline-size; padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); border-radius: var(--radius-lg); background: var(--surface-sunken); }
   .dash-well .needs { margin-top: auto; }
-  .dash-main { min-width: 0; display: flex; flex-direction: column; gap: var(--gutter); }
+  .dash-main { min-width: 0; display: flex; flex-direction: column; gap: var(--card-gap); }
   /* The well's clock follows the well's own width: 80 px in a 360 px well, about 60 in a 250 px one. */
   .dash-well .dash-clock { font-size: clamp(44px, 28cqi, 80px); }
-  .dash-head { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .dash-head { min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
   .dash-hello { flex: none; }
   .dash-hello h1 { margin: 0; font: 600 var(--step-3)/1.2 var(--font-display); white-space: nowrap; }
   /* Below 1440 px the counts get their own row under the greeting; they scroll if they still don't fit. */
   .dash-counts { flex: 1 1 100%; min-width: 0; display: flex; gap: var(--card-gap); overflow-x: auto; scrollbar-width: none; }
-  .dash-mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
+  .dash-mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); }
 }
 /* From 1440 px the grid fills the window like the wall display, and each panel scrolls inside. */
 @media (min-width: 1440px) and (min-height: 760px) {
@@ -850,7 +860,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .kid-dash .dash-days { min-height: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 1440px) {
-  .kid-dash { grid-template-columns: 360px minmax(0, 1fr); }
+  .dash, .kid-dash { grid-template-columns: 360px minmax(0, 1fr); }
 }
 
 /* --- The Family Screen in the parent grid: the job board in the well, everyone's tasks to tick --- */
