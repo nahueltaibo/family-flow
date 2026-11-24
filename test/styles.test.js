@@ -108,3 +108,13 @@ test('one shell for every role: bars are rows and columns of a grid, never fixed
   // No page padding left over for a fixed bar to sit in.
   assert.doesNotMatch(css, /with-tabbar|with-kid-tabs|kid-rail-on|kid-shell/);
 });
+
+test('the wall display puts kids two across past three, in the wider half of the row', () => {
+  const rows = block('.kid-rows {', display);
+  assert.match(rows, /grid-template-columns: repeat\(var\(--cols, 1\), minmax\(0, 1fr\)\)/);
+  assert.match(block('.middle.many-kids {', display), /minmax\(0, 1fr\) minmax\(0, 1.15fr\)/);
+  assert.match(block('.stars.compact .star-rows {', display), /gap: 6px/);
+  assert.match(read('display.js'), /const kidColumns = \(kids\) => \(kids > 3 \? 2 : 1\);/);
+  // The Pi's browser may lack container units and clamp(), so the display keeps px sizes.
+  assert.doesNotMatch(display, /clamp\(|cqi|var\(--step-/);
+});
