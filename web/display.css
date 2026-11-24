@@ -1,22 +1,6 @@
 /* The wall display: drawn at 1422×800 and zoomed to fill the screen, 1.35 on 1920×1080.
    No shadows, filters or transitions, so a Pi Zero W repaints it cheaply. */
-:root, [data-theme="light"] {
-  --surface: #f5f6f3; --surface-raised: #ffffff; --surface-sunken: #eceee9; --line: #dfe3df;
-  --ink: #1d2529; --ink-muted: #5b666b; --accent: #23707f; --on-accent: #ffffff; --accent-soft: #dceef1;
-  --points: #96600f; --points-soft: #fbefd6; --good: #2e7d4f; --good-soft: #e1f2e7;
-  --warning: #a8620a; --warning-soft: #fbecd8; --critical: #b3261e; --critical-soft: #fbe3e1;
-  --font-sans: Inter, system-ui, sans-serif; --font-display: Outfit, Inter, system-ui, sans-serif;
-  --radius-md: 14px; --radius-lg: 22px;
-  --fit: 1;
-  color-scheme: light;
-}
-[data-theme="dark"] {
-  --surface: #12171a; --surface-raised: #1b2226; --surface-sunken: #242c30; --line: #2c363b;
-  --ink: #eef2f1; --ink-muted: #9aa6aa; --accent: #6cc3d2; --on-accent: #0d1f23; --accent-soft: #1e3b41;
-  --points: #f2c14e; --points-soft: #3b3121; --good: #7fd1ae; --good-soft: #173225;
-  --warning: #f0b45a; --warning-soft: #372812; --critical: #f2938c; --critical-soft: #3a1a18;
-  color-scheme: dark;
-}
+:root { --fit: 1; }
 
 * { box-sizing: border-box; cursor: none; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface); color: var(--ink); }
