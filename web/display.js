@@ -206,8 +206,10 @@ function kidsPanel() {
         h('span', { class: 'kid-body' },
           // Two across, the stars card in the well carries the stars, so the row keeps its room for the name.
           h('span', { class: 'kid-head' }, h('span', { class: 'clip' }, `${m.name} · ${k.done} of ${k.total}`), kids.length <= 3 && h('span', { class: 'points' }, `★ ${k.points}`)),
+          // A wall can't be tapped, so what opens later is a count, not a fold.
           h('span', { class: 'kid-next clip', 'data-done': allDone ? 'true' : null },
-            allDone ? 'All done' : k.next ? `Next: ${k.next}` : k.total ? `${k.total - k.done - k.missed} still to come` : 'Nothing today')));
+            allDone ? 'All done' : k.next ? `Next: ${k.next}` : k.upcoming ? null : k.total ? `${k.total - k.done - k.missed} still to come` : 'Nothing today',
+            !allDone && k.upcoming > 0 && h('span', { class: 'kid-later' }, `${k.next ? ' · ' : ''}${k.upcoming} upcoming`))));
     })));
 }
 

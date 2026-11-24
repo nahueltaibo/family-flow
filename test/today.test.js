@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doneFold, earlierFold, foldsEarlier, greeting, isNight, needsList, tasksTitle } from '../web/today.js';
+import { earlierFold, foldsEarlier, greeting, isNight, needsList, tasksTitle } from '../web/today.js';
+import { doneFold, laterFold } from '../web/tasks.js';
 import { addMemberWithDevice, setUpFamily, testApp } from './helpers.js';
 
 const at = (hhmm) => Date.parse(`2026-11-23T${hhmm}:00Z`);
@@ -62,9 +63,11 @@ test('every parent gets the night window for Tonight and Before bed; a kid doesn
   assert.equal(s.nightEnd, undefined);
 });
 
-test('finished tasks fold behind their count, and earlier events only when the day overflows', () => {
+test('finished and later tasks fold behind their count, and earlier events only when the day overflows', () => {
   assert.equal(doneFold(3, false), '✓ 3 completed · show');
   assert.equal(doneFold(1, true), '✓ 1 completed · hide');
+  assert.equal(laterFold(3, false), '⏳ 3 upcoming · show');
+  assert.equal(laterFold(1, true), '⏳ 1 upcoming · hide');
   assert.equal(earlierFold(2), '↑ 2 earlier events · show');
   assert.equal(earlierFold(1), '↑ 1 earlier event · show');
   assert.equal(foldsEarlier({ past: 2, scrollHeight: 900, clientHeight: 500 }), true);

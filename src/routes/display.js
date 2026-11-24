@@ -38,6 +38,7 @@ export function displaySummary(app, householdId) {
       memberId: m.id,
       done: own.filter((t) => t.state === 'done').length,
       missed: own.filter((t) => t.state === 'missed').length,
+      upcoming: own.filter((t) => t.state === 'upcoming').length,
       total: own.length,
       next: own.find((t) => t.state === 'open')?.title ?? null,
       points: balance(db, m.id),

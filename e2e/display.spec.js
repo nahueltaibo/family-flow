@@ -1,4 +1,4 @@
-import { addTask, call, ensureMember, expect, openSettings, test, today } from './fixtures.js';
+import { addLaterTask, addTask, call, ensureMember, expect, openSettings, test, today } from './fixtures.js';
 
 const FULL_HD = { viewport: { width: 1920, height: 1080 } };
 
@@ -39,6 +39,10 @@ test('a wall display shows its code, an admin approves it, and it keeps itself c
   const junoRow = wall.getByRole('region', { name: 'Kids today' }).locator('.kid', { hasText: 'Sable' });
   await expect(junoRow).toContainText('Sable · 0 of 1');
   await expect(junoRow).toContainText('Next: Pack the violin');
+  // A wall can't be tapped: what opens later is a quiet count, not a link.
+  await addLaterTask(admin, juno, 'Practise scales');
+  await expect(junoRow.locator('.kid-later')).toHaveText(/· 1 upcoming$/);
+  await expect(junoRow.getByRole('button')).toHaveCount(0);
   // Stars, read-only, where the shopping card was.
   const stars = wall.locator('.stars');
   await expect(stars).toContainText('Stars');

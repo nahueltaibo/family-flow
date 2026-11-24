@@ -75,8 +75,9 @@ test('on a 360 px phone a ring per kid picks whose lane shows', async ({ devices
   await expect(phone.locator('.kid-lanes .lane')).toHaveCount(1);
   await expect(phone.locator('.kid-lanes .lane')).toContainText('Water Hazel’s plant');
   // Each ring keeps its full size; past six kids they scroll inside the switcher, not the page.
-  const ring = await rings.getByRole('button', { name: /^Hazel · / }).locator('.kid-ring').boundingBox();
-  expect(ring.width).toBe(44);
+  // A redraw can swap the ring out between finding it and measuring it, so measure until it settles.
+  const ring = rings.getByRole('button', { name: /^Hazel · / }).locator('.kid-ring');
+  await expect.poll(async () => (await ring.boundingBox())?.width).toBe(44);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

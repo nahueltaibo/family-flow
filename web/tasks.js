@@ -140,11 +140,12 @@ export function myTasksPanel(ctx, { title = 'My tasks', entry = null } = {}) {
 
   const shown = [...mine, ...jobs];
   const finished = shown.filter((t) => t.state === 'done');
-  // Open first, then a job they took, then what opens later.
-  const toDo = [...mine.filter((t) => t.state === 'open'), ...jobs.filter((t) => t.state === 'open' || t.state === 'upcoming'), ...mine.filter((t) => t.state === 'upcoming')];
-  const unfolded = openDone.has('me');
+  // Open first, then a job they took. What opens later and what's done fold below.
+  const toDo = [...mine.filter((t) => t.state === 'open'), ...jobs.filter((t) => t.state === 'open')];
+  const later = shown.filter((t) => t.state === 'upcoming');
   const done = mine.filter((t) => t.state === 'done').length;
   const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
+  const grid = (list) => autogrid({ class: 'tile-grid' }, list.map(tile));
   return h('section', { class: 'panel my-tasks', 'aria-label': title },
     h('div', { class: 'my-tasks-head' },
       h('h2', { class: 'grow' }, `${title} · ${done} of ${mine.length}`),
@@ -152,12 +153,12 @@ export function myTasksPanel(ctx, { title = 'My tasks', entry = null } = {}) {
         class: 'progress', role: 'progressbar', 'aria-label': `${done} of ${mine.length} done`,
         'aria-valuemin': '0', 'aria-valuemax': String(mine.length), 'aria-valuenow': String(done),
       }, h('span', { style: `width:${pct}%` }))),
-    finished.length > 0 && h('button', {
-      class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
-      onclick: () => { if (unfolded) openDone.delete('me'); else openDone.add('me'); ctx.rerender(); },
-    }, `✓ ${finished.length} completed · ${unfolded ? 'hide' : 'show'}`),
-    toDo.length || unfolded ? autogrid({ class: 'tile-grid' }, [...(unfolded ? finished : []), ...toDo].map(tile))
-      : h('p', { class: 'muted' }, finished.length ? 'All done for today!' : 'Nothing today.'),
+    toDo.length ? grid(toDo)
+      : h('p', { class: 'muted' }, later.length ? 'Nothing to tick yet.' : finished.length ? 'All done for today!' : 'Nothing today.'),
+    foldLine(unfolded, 'me:later', later.length, laterFold, ctx.rerender),
+    later.length > 0 && unfolded.has('me:later') && grid(later),
+    foldLine(unfolded, 'me:done', finished.length, doneFold, ctx.rerender, 'good'),
+    finished.length > 0 && unfolded.has('me:done') && grid(finished),
     missed.length > 0 && stateLine('missed', `Missed: ${missed.map((t) => t.title).join(', ')}`),
     error,
     entry);
@@ -178,8 +179,26 @@ export function summarize(all) {
   };
 }
 
-// Whose finished tasks are unfolded; the rest fold into one line.
-const openDone = new Set();
+// Which folds the kid opened, kept until the page reloads.
+const unfolded = new Set();
+
+/** The line a kid's finished tasks fold behind. */
+export const doneFold = (n, open) => `✓ ${n} completed · ${open ? 'hide' : 'show'}`;
+/** The line a kid's tasks that open later today fold behind. */
+export const laterFold = (n, open) => `⏳ ${n} upcoming · ${open ? 'hide' : 'show'}`;
+
+/**
+ * A fold for `n` tasks, or nothing when there are none. `opened` keeps which `key`s are
+ * open, so a redraw keeps the fold as it was.
+ */
+export function foldLine(opened, key, n, label, rerender, tone = '') {
+  if (!n) return null;
+  const open = opened.has(key);
+  return h('button', {
+    class: `fold ${tone}`.trim(), type: 'button', 'aria-expanded': String(open),
+    onclick: () => { if (open) opened.delete(key); else opened.add(key); rerender(); },
+  }, label(n, open));
+}
 
 // --- Shared form parts --------------------------------------------------------
 

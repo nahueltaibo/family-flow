@@ -1,8 +1,8 @@
 import { api, avatar, h } from './dom.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { loadBoard } from './jobs.js';
-import { closesIn, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
-import { countdowns, daysRow, doneFold, eventsPanel, greeting, kidSwitch, load, tasksTitle, wellTop } from './today.js';
+import { closesIn, doneFold, foldLine, laterFold, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
+import { countdowns, daysRow, eventsPanel, greeting, kidSwitch, load, tasksTitle, wellTop } from './today.js';
 
 const SCREEN_DAYS = 5;
 
@@ -240,8 +240,8 @@ function jobsCard(ctx, boards, time) {
     list.map(job));
 }
 
-// Which people's finished tasks are unfolded.
-const openDone = new Set();
+// Which people's folds are open.
+const unfolded = new Set();
 // Whose lane a phone shows; wider screens show every lane.
 let pickedKid = null;
 
@@ -284,8 +284,8 @@ export async function familyView(ctx, openPin) {
       h('i', { class: 'ring', 'aria-hidden': 'true' }, '✓'));
   };
 
-  // Open first, then waiting, then later, then missed: what can be ticked comes first.
-  const order = ['open', 'wait', 'upcoming', 'missed'];
+  // Open first, then waiting, then missed: what can be ticked comes first. Later and done fold below.
+  const order = ['open', 'wait', 'missed'];
   const rank = (t) => order.indexOf(t.review === 'pending' ? 'wait' : t.state);
   // Kids first: they're the ones ticking. Grown-ups show only on a day they have tasks.
   const listed = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
@@ -296,8 +296,12 @@ export async function familyView(ctx, openPin) {
     .map(({ m, theirs }) => {
       const s = summarize(theirs);
       const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
-      const rest = theirs.filter((t) => !done.includes(t)).sort((a, b) => rank(a) - rank(b));
-      const open = openDone.has(m.id);
+      const later = theirs.filter((t) => t.state === 'upcoming');
+      const rest = theirs.filter((t) => !done.includes(t) && !later.includes(t)).sort((a, b) => rank(a) - rank(b));
+      const fold = (key, list, label, tone) => [
+        foldLine(unfolded, `${m.id}:${key}`, list.length, label, ctx.rerender, tone),
+        list.length > 0 && unfolded.has(`${m.id}:${key}`) && list.map((t) => taskRow(t, m)),
+      ];
       const points = stars.find((x) => x.memberId === m.id)?.points;
       return h('section', { class: 'lane kidc fkid', 'aria-label': m.name, 'data-member': m.id, 'data-picked': m.id === pickedKid ? 'true' : null },
         h('header', { class: 'kidc-head' },
@@ -305,11 +309,9 @@ export async function familyView(ctx, openPin) {
             ring(m, s.done, s.total, { role: null, 'aria-hidden': 'true' })),
           h('b', { class: 'grow' }, s.total ? `${m.name} · ${s.done} of ${s.total}` : m.name),
           points != null && h('span', { class: 'reward' }, `★ ${points}`)),
-        done.length > 0 && h('button', {
-          class: 'fold good', type: 'button', 'aria-expanded': String(open),
-          onclick: () => { if (open) openDone.delete(m.id); else openDone.add(m.id); ctx.rerender(); },
-        }, doneFold(done.length, open)),
-        [...(open ? done : []), ...rest].map((t) => taskRow(t, m)),
+        rest.map((t) => taskRow(t, m)),
+        ...fold('later', later, laterFold),
+        ...fold('done', done, doneFold, 'good'),
         !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'));
     });
 
