@@ -68,6 +68,7 @@ const PATHS = {
   laptop: 'M6.5 5h11A1.5 1.5 0 0119 6.5V16H5V6.5A1.5 1.5 0 016.5 5zM2.5 19h19',
   screen: 'M4.5 5h15a2 2 0 012 2v9a2 2 0 01-2 2h-15a2 2 0 01-2-2V7a2 2 0 012-2zM9 21h6',
   display: 'M4.5 4h15A1.5 1.5 0 0121 5.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 14.5v-9A1.5 1.5 0 014.5 4zM12 16v4M8 20h8',
+  help: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 113.8 2.1c-.8.5-1.3 1-1.3 2M12 16.8v.4',
   signout: 'M7 11h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2v-6a2 2 0 012-2zM8 11V7a4 4 0 017.6-1.8M12 15v2',
 };
 
@@ -97,6 +98,7 @@ export function sectionsFor(role) {
     ['rewards', 'Rewards'],
     role !== 'admin' && ['claude', 'Claude and email', 'Claude'],
     ['activity', 'Activity'],
+    ['help', 'Help'],
     role === 'admin' && ['settings', 'Settings'],
   ].filter(Boolean).map(([key, label, short = label]) => ({ key, label, short }));
 }
@@ -147,6 +149,7 @@ export const KID_SECTIONS = [
   { key: 'rewards', label: 'Rewards', emoji: '⭐' },
   { key: 'calendar', label: 'Calendar', emoji: '📅' },
   { key: 'notifications', label: 'Notifications', emoji: '🔔' },
+  { key: 'help', label: 'Help', emoji: '❓' },
 ];
 
 function kidItem(s, current, onPick, badges) {
@@ -158,10 +161,10 @@ function kidItem(s, current, onPick, badges) {
   count ? h('span', { class: 'kid-badge', 'aria-hidden': 'true' }, String(count)) : null);
 }
 
-/** A kid's menu under 600 px: four tabs at the bottom. */
+/** A kid's menu under 600 px: four tabs at the bottom. Help is a link under Today. */
 export function kidTabBar({ current, onPick, badges = {} }) {
   return h('nav', { class: 'kid-tabs', 'aria-label': 'Sections' },
-    KID_SECTIONS.filter((s) => s.key !== 'notifications').map((s) => kidItem(s, current, onPick, badges)));
+    KID_SECTIONS.filter((s) => s.key !== 'notifications' && s.key !== 'help').map((s) => kidItem(s, current, onPick, badges)));
 }
 
 /** A kid's menu from 600 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
@@ -178,7 +181,7 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
 
 /**
  * The parent menu from 600 px: an 88 px rail when `collapsed`, the labelled side menu otherwise.
- * Notifications, Settings and Sign out sit at the bottom, under a rule.
+ * Notifications, Help, Settings and Sign out sit at the bottom, under a rule.
  */
 export function sideNav({ role, current, household, onPick, onSignOut, badges = {}, collapsed = false, onToggle }) {
   const link = (s) => h('a', {
@@ -191,13 +194,15 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
   const notifications = sections.find((s) => s.key === 'notifications');
+  const help = sections.find((s) => s.key === 'help');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
     h('div', { class: 'side-brand' }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: '', width: 32, height: 32 }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
-      sections.filter((s) => s !== settings && s !== notifications).map(link),
+      sections.filter((s) => s !== settings && s !== notifications && s !== help).map(link),
       h('div', { class: 'side-end' },
         h('hr', { class: 'side-rule' }),
         notifications && link(notifications),
+        link(help),
         settings && link(settings),
         onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
           icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')))),
