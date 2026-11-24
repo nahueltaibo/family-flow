@@ -21,6 +21,7 @@ import mailRoutes from './routes/mail.js';
 import mcpRoutes from './routes/mcp.js';
 import notificationRoutes from './routes/notifications.js';
 import upcomingRoutes from './routes/upcoming.js';
+import displayRoutes from './routes/display.js';
 import meRoutes from './routes/me.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
@@ -113,6 +114,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(aiRoutes);
   app.register(notificationRoutes);
   app.register(upcomingRoutes);
+  app.register(displayRoutes);
   app.register(streamRoutes);
   app.register(fastifyStatic, {
     root: WEB_DIR,
@@ -122,6 +124,9 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
       if (filePath.endsWith('.webmanifest')) reply.header('content-type', 'application/manifest+json');
     },
   });
+
+  // The wall display's own light page; everything else is the app.
+  app.get('/display', (request, reply) => reply.sendFile('display.html'));
 
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found.' });

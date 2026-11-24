@@ -3,6 +3,7 @@
  * 'public', 'device' (a known, unrevoked device), or one of these actions.
  */
 // 'screen' is anyone at an approved shared screen with no PIN: read the family, add to lists.
+// A wall display has role 'display', in none of these: it reads only /api/v1/display.
 export const ACTIONS = {
   'session.own': ['admin', 'parent', 'kid'],
   'members.read': ['admin', 'parent', 'kid', 'screen'],

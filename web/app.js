@@ -91,6 +91,8 @@ async function render() {
   if (!state.member || state.screen) document.body.classList.remove('shell', 'with-tabbar', 'with-kid-tabs', 'kid-rail-on');
   document.body.classList.toggle('signed-out', !state.member && !state.screen);
   if (state.setupNeeded) return show(setupView());
+  // A wall display has its own page; the app has nothing for it.
+  if (state.device?.display) return location.replace('/display');
   if (state.screen && state.member) return show(...await focusView());
   if (state.member) return show(...await homeView());
   if (!state.household) return show(joinView());
@@ -701,7 +703,7 @@ function themePicker(d) {
 function devicesPanel(devices) {
   const decide = (d, memberId, decision) => act(() => api(`/devices/${d.id}/members/${memberId}`, { method: 'POST', body: { decision } }));
   const card = (d) => {
-    const screenDevice = d.shared === 'approved';
+    const screenDevice = d.shared === 'approved' || d.display;
     const links = d.members.filter((l) => state.members.some((m) => m.id === l.memberId));
     const others = state.members.filter((m) => !links.some((l) => l.memberId === m.id && l.status === 'approved'));
     const pick = h('select', { 'aria-label': `Who else may use ${d.name}` }, others.map((m) => h('option', { value: m.id }, m.name)));
@@ -709,7 +711,7 @@ function devicesPanel(devices) {
       h('div', { class: 'row' },
         h('div', { class: 'grow' },
           h('b', {}, d.name),
-          h('span', { class: 'muted small block' }, `${screenDevice ? 'Family screen · ' : ''}seen ${timeAgo(d.lastSeenAt)}`)),
+          h('span', { class: 'muted small block' }, `${d.display ? 'Wall display · ' : screenDevice ? 'Family screen · ' : ''}seen ${timeAgo(d.lastSeenAt)}`)),
         d.current && h('span', { class: 'chip' }, 'This device'),
         h('button', { class: 'btn', type: 'button', onclick: () => openForm(`device:${d.id}`) }, 'Rename'),
         !d.current && h('button', {
@@ -743,13 +745,19 @@ function devicesPanel(devices) {
     devices.some((d) => d.shared === 'approved') && nightForm());
 }
 
-/** Approves a new device by the code it shows, for chosen people or as the family screen. */
+/** Approves a new device by the code it shows, for chosen people, as the family screen or as a wall display. */
 function pairForm() {
   const code = h('input', { required: true, inputMode: 'numeric', autocomplete: 'off', pattern: '\\d{3} ?\\d{3}', maxLength: 7, placeholder: '123 456' });
   const shared = h('input', { type: 'checkbox' });
+  const display = h('input', { type: 'checkbox' });
   const people = state.members.map((m) => ({ m, box: h('input', { type: 'checkbox' }) }));
-  const sync = () => people.forEach(({ box }) => { box.disabled = shared.checked; });
+  const sync = () => {
+    people.forEach(({ box }) => { box.disabled = shared.checked || display.checked; });
+    shared.disabled = display.checked;
+    display.disabled = shared.checked;
+  };
   shared.addEventListener('change', sync);
+  display.addEventListener('change', sync);
   const error = errorLine();
   const close = () => { screen = { name: 'picker' }; return refresh(); };
   const check = (box, ...label) => h('label', { class: 'check' }, box, ...label);
@@ -760,6 +768,7 @@ function pairForm() {
       error.hidden = true;
       const body = { code: code.value.replace(/\s/g, '') };
       if (shared.checked) body.shared = true;
+      else if (display.checked) body.display = true;
       else body.memberIds = people.filter(({ box }) => box.checked).map(({ m }) => m.id);
       try {
         await api('/devices/pair', { method: 'POST', body });
@@ -770,11 +779,12 @@ function pairForm() {
     },
   },
   h('b', {}, 'Add a device'),
-  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. Type the code it shows here.'),
+  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. A wall display shows its code by itself. Type the code here.'),
   field('Code on the new device', code),
   h('fieldset', { class: 'field' }, h('legend', {}, 'Who uses it'), h('div', { class: 'checks' },
     people.map(({ m, box }) => check(box, avatar(m), m.name)),
-    check(shared, 'The family screen: anyone there sees the family’s day'))),
+    check(shared, 'The family screen: anyone there sees the family’s day'),
+    check(display, 'A wall display: shows the family’s day, and nobody uses it'))),
   error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, 'Approve'),
