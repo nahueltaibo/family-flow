@@ -1,15 +1,17 @@
 name: Deploy
 
-# Builds the image for a release tag on GitHub, then the family-flow runner on
-# homelab-p1 pulls it, pins the tag in release.env, restarts the stack and waits
-# for health. A failed health gate rolls back to the release that ran before.
-# To redeploy an older release, use "Run workflow" and give its tag.
+# Deploys a release tag to Fly.io (app tranquil-night-853, family.taibo.ca). Fly builds the
+# Dockerfile's fly stage and waits for the health check. If the new release never gets healthy,
+# the job puts back the image that ran before. To redeploy an older release, use "Run workflow".
 
 on:
   workflow_call:
     inputs:
       tag:
         type: string
+        required: true
+    secrets:
+      FLY_API_TOKEN:
         required: true
   workflow_dispatch:
     inputs:
@@ -26,83 +28,34 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/family-flow
+  FLYCTL_VERSION: 0.5.16
+  FLY_APP: tranquil-night-853
+  NEW_TAG: ${{ inputs.tag }}
+  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
 jobs:
-  build:
-    name: Build & Push Image
+  deploy:
+    name: Deploy to Fly.io
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ inputs.tag }}
-            ${{ env.IMAGE }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  deploy:
-    name: Deploy to homelab-p1
-    needs: build
-    runs-on: [self-hosted, Linux, family-flow]
-    permissions:
-      contents: none
-      packages: read
-    env:
-      STACK_DIR: /home/nahueltaibo/homelab/docker/family-flow
-      NEW_TAG: ${{ inputs.tag }}
-    steps:
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Install flyctl
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh -s "$FLYCTL_VERSION"
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
 
       - name: Read current release
-        working-directory: ${{ env.STACK_DIR }}
         run: |
-          CURRENT_TAG="$(sed -n 's/^FAMILY_FLOW_IMAGE_TAG=//p' release.env 2>/dev/null || true)"
-          echo "CURRENT_TAG=$CURRENT_TAG" >> "$GITHUB_ENV"
-          echo "current release: ${CURRENT_TAG:-none}"
+          CURRENT_IMAGE="$(flyctl image show -a "$FLY_APP" --json | jq -r '.[0] | "\(.Registry)/\(.Repository):\(.Tag)"')"
+          echo "CURRENT_IMAGE=$CURRENT_IMAGE" >> "$GITHUB_ENV"
+          echo "current image: $CURRENT_IMAGE"
 
-      - name: Pull new image
-        run: docker pull "$IMAGE:$NEW_TAG"
-
-      - name: Deploy stack
-        working-directory: ${{ env.STACK_DIR }}
-        run: |
-          echo "FAMILY_FLOW_IMAGE_TAG=$NEW_TAG" > release.env
-          docker compose --env-file .env --env-file release.env up -d
-          docker image prune -f
-
-      - name: Health gate
-        id: health
-        run: |
-          for i in $(seq 1 18); do
-            status="$(docker inspect --format '{{.State.Health.Status}}' family-flow 2>/dev/null || echo missing)"
-            case "$status" in
-              healthy) echo "healthy after ~$((i * 10))s"; exit 0 ;;
-              unhealthy) break ;;
-            esac
-            sleep 10
-          done
-          echo "::error::family-flow did not become healthy (last status: $status)"
-          docker logs --tail 100 family-flow || true
-          exit 1
+      - name: Deploy
+        id: deploy
+        run: flyctl deploy --remote-only --ha=false --wait-timeout 3m --image-label "$NEW_TAG"
 
       - name: Deployment summary
         run: |
@@ -112,19 +65,12 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Release | \`$NEW_TAG\` |"
-            echo "| Previous | \`${CURRENT_TAG:-none}\` |"
-            echo "| App | http://homelab-p1:8071 |"
+            echo "| Previous image | \`$CURRENT_IMAGE\` |"
+            echo "| App | https://family.taibo.ca |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Roll back to the previous release
-        # Also covers a failed compose step, but never fires once the new release is healthy.
-        if: ${{ failure() && steps.health.outcome != 'success' }}
-        working-directory: ${{ env.STACK_DIR }}
+        if: ${{ failure() && steps.deploy.outcome == 'failure' && env.CURRENT_IMAGE != '' }}
         run: |
-          if [ -z "$CURRENT_TAG" ]; then
-            echo "::warning::no previous release to roll back to; leaving the failed container for inspection"
-            exit 0
-          fi
-          echo "::warning::rolling back to $CURRENT_TAG"
-          echo "FAMILY_FLOW_IMAGE_TAG=$CURRENT_TAG" > release.env
-          docker compose --env-file .env --env-file release.env up -d
+          echo "::warning::rolling back to $CURRENT_IMAGE"
+          flyctl deploy --ha=false --wait-timeout 3m --image "$CURRENT_IMAGE"

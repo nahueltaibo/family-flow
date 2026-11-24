@@ -285,27 +285,14 @@ Family Flow can be added to a home screen, where it opens full screen with its o
 
 ## Deploy
 
-Every merge to main is a release. [ci.yml](.github/workflows/ci.yml) runs the checks, tags the next patch version and calls [deploy.yml](.github/workflows/deploy.yml). That builds `ghcr.io/nahueltaibo/family-flow:<tag>`, and a runner on homelab-p1 swaps the container over. If the new one isn't healthy within 3 minutes, it rolls back. It runs beside family-calendar, at http://homelab-p1:8071.
+Family Flow runs on Fly.io as `tranquil-night-853` in Toronto, at https://family.taibo.ca. Every merge to main is a release: [ci.yml](.github/workflows/ci.yml) runs the checks, tags the next patch version and calls [deploy.yml](.github/workflows/deploy.yml). That runs `flyctl deploy` from the tag. If the new release isn't healthy within 3 minutes, the job puts back the image that ran before.
 
-The box needs a one-time setup before the first deploy:
+[fly.toml](fly.toml) asks for one 512 MB machine that never stops, with the database on a 1 GB volume at `/app/data`. Fly builds the Dockerfile's `fly` stage, which hands the volume (Fly mounts it as root) to uid 1000 and runs as it.
 
-- The stack it runs is `docker/family-flow/` in the homelab repo, which the box pulls on each homelab deploy. [deploy/docker-compose.yml](deploy/docker-compose.yml) is a copy of it; change both together.
-- Register a repo-scoped runner with the `family-flow` label, the same way as family-calendar's.
-
-### From the internet
-
-`family.taibo.ca` reaches the box through a Cloudflare Tunnel, so no router port is open. The `cloudflared` service in the compose file runs it.
-
-- **Turn it on** with `bash scripts/family-flow-tunnel.sh` in the homelab repo, on the box. It saves the token and `COMPOSE_PROFILES=tunnel` in `.env`. Cloudflare maps the hostname to `http://family-flow:8071`.
-- **The tunnel has a fixed address,** `172.30.71.2`. `FF_TRUSTED_PROXIES` names it and the network's gateway, which is how `tailscale serve` arrives. So only those can say who the client is, and everything through the tunnel counts as the internet.
-- **Live updates** stay open through Cloudflare: the stream pings every 25 s, well under Cloudflare's 100 s response timeout and 125 s read timeout.
-- **A new address is a new origin.** Devices approved on `homelab-p1:8071` are approved again on `family.taibo.ca`, and notifications are turned on again there.
-
-### On Fly.io
-
-[fly.toml](fly.toml) runs Family Flow as `tranquil-night-853` in Toronto: one 512 MB machine that never stops, with the database on a 1 GB volume at `/app/data`. `fly deploy` builds the Dockerfile's `fly` stage on Fly's builder. That stage hands the volume, which Fly mounts as root, to uid 1000 and runs as it. The homelab build is unchanged.
-
-- **Set it up before it's public.** A new app's first visitor gets the setup form and owns the server. Deploy with `fly deploy --no-public-ips`, then run `fly proxy 8071:8071`. The app listens on IPv6 too (`HOST = "::"`), since the proxy arrives that way and do setup at `http://localhost:8071`. Add the public address only after that, with `fly ips allocate-v6` and `fly ips allocate-v4 --shared`.
-- **Fly's edge connects from private addresses,** like `172.19.x.x`, which the app counts as the home network. `FF_TRUSTED_PROXIES = "2"` trusts that hop and the app's own IP, which Fly puts last in `X-Forwarded-For`, so the app reads the visitor just before it. Without it, every visitor could use the home-network claim and shared one rate-limit bucket.
-- **Mail and Claude secrets** go in with `fly secrets set`, under the same names as the compose file.
+- **The deploy token** is the `FLY_API_TOKEN` repo secret, a deploy token for this app only. Make a new one with `fly tokens create deploy -a tranquil-night-853 --expiry 8760h` before it expires, a year after it's made.
+- **Secrets** (`FF_SECRET_KEY`, the mail settings, `CLAUDE_CODE_OAUTH_TOKEN`) live in Fly. Change them with `fly secrets set`.
+- **DNS:** `family` in taibo.ca has an A and an AAAA record for the app's addresses, set to DNS only. Behind Cloudflare's proxy every visitor would arrive from Cloudflare's addresses, so the per-visitor limits would merge.
+- **Fly's edge connects from varying addresses,** some private (`172.19.x.x`), which the app counts as the home network. `FF_TRUSTED_PROXIES = "2"` trusts that hop and the app's own IP, which Fly puts last in `X-Forwarded-For`, so the app reads the visitor just before it.
+- **A new app starts unclaimed.** Its first visitor gets the setup form. Deploy it with `fly deploy --no-public-ips`, run `fly proxy 8071:8071` and set it up at `http://localhost:8071`, then add addresses with `fly ips allocate-v6` and `fly ips allocate-v4 --shared`. The app listens on IPv6 (`HOST = "::"`) because the proxy arrives that way.
 - **Backups stay on the volume.** Fly snapshots volumes daily, but a copy off Fly is still to do.
+- **Self-hosting:** the default Dockerfile build and [deploy/docker-compose.yml](deploy/docker-compose.yml) still run it on your own box, as homelab-p1 did until November 2026.
