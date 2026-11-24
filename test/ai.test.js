@@ -23,7 +23,7 @@ function email(id, body = 'add milk') {
 async function family() {
   const clock = fakeClock('2026-11-23T14:00:00Z');
   const outbox = [];
-  const { app, db } = testApp({ now: clock.now, mailAddress: 'flow@taibo.ca', mailer: async (m) => { outbox.push(m); } });
+  const { app, db } = testApp({ now: clock.now, mailAddress: 'family@taibo.ca', mailer: async (m) => { outbox.push(m); } });
   const { admin } = await setUpFamily(app);
   await admin.post('/api/v1/me/email', { email: 'nahuel@example.org' });
   await admin.post('/api/v1/me/email/verify', { code: outbox.at(-1).text.match(/\d{6}/)[0] });

@@ -38,7 +38,7 @@ const app = buildApp({
   push: webPushSender(vapid, `mailto:${config.mail?.address ?? 'family-flow@localhost'}`),
   vapidPublicKey: vapid.publicKey,
   secretKey: loadSecretKey(process.env, config.dataDir),
-  mailAddress: config.mail?.address ?? (config.devMail ? 'flow@localhost' : null),
+  mailAddress: config.mailAddress,
   mailer: transport ? gmailMailer(transport, mailFrom, replyTo) : config.devMail ? (m) => devMailer(m) : null,
 });
 

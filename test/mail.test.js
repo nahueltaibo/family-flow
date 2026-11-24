@@ -11,7 +11,7 @@ function email({ from = 'nahuel@example.org', subject = 'Swim', body = 'Swim les
   const domain = from.split('@')[1];
   const lines = [];
   if (auth) lines.push(`Authentication-Results: mx.google.com; dkim=${auth} header.i=@${domain}; spf=pass smtp.mailfrom=${from}; dmarc=${auth} (p=NONE sp=NONE dis=NONE) header.from=${domain}`);
-  lines.push(...extraHeaders, `From: Someone <${from}>`, 'To: flow@taibo.ca', `Subject: ${subject}`, 'Date: Mon, 23 Nov 2026 09:00:00 -0500', `Message-ID: ${id}`);
+  lines.push(...extraHeaders, `From: Someone <${from}>`, 'To: family@taibo.ca', `Subject: ${subject}`, 'Date: Mon, 23 Nov 2026 09:00:00 -0500', `Message-ID: ${id}`);
   if (inReplyTo) lines.push(`In-Reply-To: ${inReplyTo}`);
   if (references) lines.push(`References: ${references}`);
   lines.push('MIME-Version: 1.0');
@@ -65,7 +65,7 @@ async function confirmEmail(device, outbox, address) {
 async function family() {
   const clock = fakeClock('2026-11-23T14:00:00Z');
   const outbox = [];
-  const { app, db } = testApp({ now: clock.now, mailAddress: 'flow@taibo.ca', mailer: async (m) => { outbox.push(m); } });
+  const { app, db } = testApp({ now: clock.now, mailAddress: 'family@taibo.ca', mailer: async (m) => { outbox.push(m); } });
   const { admin, adminId } = await setUpFamily(app);
   await confirmEmail(admin, outbox, 'nahuel@example.org');
   const kid = await addMemberWithDevice(app, admin, robin);
@@ -300,7 +300,13 @@ test('with no mailbox on the server, addresses can’t be added', async () => {
   const { admin } = await setUpFamily(app);
   assert.equal((await admin.post('/api/v1/me/email', { email: 'a@example.org' })).statusCode, 503);
   assert.equal((await admin.get('/api/v1/me/email')).json().mailEnabled, false);
-  assert.equal((await admin.get('/api/v1/mail/settings')).json().enabled, false);
+  assert.deepEqual((await admin.get('/api/v1/mail/settings')).json(), { address: null, enabled: false });
+});
+
+test('mail settings show the address people email, to parents but not kids', async () => {
+  const { admin, kid } = await family();
+  assert.deepEqual((await admin.get('/api/v1/mail/settings')).json(), { address: 'family@taibo.ca', enabled: true });
+  assert.equal((await kid.device.get('/api/v1/mail/settings')).statusCode, 403);
 });
 
 test('a school calendar PDF by email sets a whole break in one step, and undo takes it back', async () => {
