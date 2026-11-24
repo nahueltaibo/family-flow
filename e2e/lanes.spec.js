@@ -42,6 +42,9 @@ test('in a tight panel lanes drop a column instead of going under 180 px', async
     const widths = await lanes.evaluateAll((all) => all.map((l) => l.getBoundingClientRect().width));
     expect(Math.min(...widths), `${width} px`).toBeGreaterThanOrEqual(180);
     expect(await apart(lanes), `${width} px`).toBe(true);
+    // A short title stays on one line beside or above its buttons, never a word per line.
+    const title = lanes.filter({ hasText: 'Alder' }).locator('.tk-body b').first();
+    expect((await title.boundingBox()).height, `${width} px`).toBeLessThan(30);
   }
 });
 

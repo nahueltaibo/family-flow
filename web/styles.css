@@ -707,15 +707,15 @@ body.framed .brand { display: none; }
 /* Kid lanes: one per kid, up to three across, then two rows. Each reads its own width. */
 /* A narrow lane puts the buttons under the task, so they never cover its name. */
 @container lane (max-width: 340px) {
-  .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
-  .tk-buttons { grid-column: 2; }
+  .lane .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
+  .lane .tk-buttons { grid-column: 2; }
 }
 /* Under 230 px the task icon goes; title, time and buttons stay. */
 @container lane (max-width: 230px) {
-  .tk { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
-  .tk-icon { display: none; }
-  .tk-buttons { grid-column: 1; }
-  .kidc-head b { font-size: 16px; }
+  .lane .tk { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+  .lane .tk-icon { display: none; }
+  .lane .tk-buttons { grid-column: 1; }
+  .lane .kidc-head b { font-size: 16px; }
 }
 .kidc-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .kidc-head b { font-size: var(--step-1); line-height: 1.25; overflow-wrap: anywhere; }
