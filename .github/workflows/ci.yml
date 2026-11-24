@@ -1,8 +1,8 @@
 name: CI
 
 # Every push to main is a release: checks, then the next patch tag (v0.1.0,
-# v0.1.1, ...) as a GitHub release, then a deploy to homelab-p1. Releases made
-# with GITHUB_TOKEN don't trigger other workflows, so deploy.yml is called here.
+# v0.1.1, ...) as a GitHub release, then the APK on it and a deploy to homelab-p1.
+# Releases made with GITHUB_TOKEN don't trigger other workflows, so both are called here.
 on:
   push:
     branches: [main]
@@ -58,5 +58,14 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  android:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
     with:
       tag: ${{ needs.release.outputs.tag }}

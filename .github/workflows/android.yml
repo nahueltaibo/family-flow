@@ -2,12 +2,15 @@ name: Android
 
 # Builds the Android app as a CI artifact. The APK is signed with the release key
 # when the ANDROID_KEYSTORE_* secrets exist, and with a throwaway debug key otherwise.
+# On main, ci.yml calls it with each release tag, and it attaches the APK to that release.
 on:
   pull_request:
     paths: ['android/**', 'web/icons/**', '.github/workflows/android.yml']
-  push:
-    branches: [main]
-    paths: ['android/**', 'web/icons/**', '.github/workflows/android.yml']
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -17,12 +20,17 @@ jobs:
   build:
     name: Build APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       # Set the repository variable FAMILY_FLOW_URL to point the app somewhere else.
       FAMILY_FLOW_URL: ${{ vars.FAMILY_FLOW_URL || 'http://homelab-p1:8071' }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-java@v5
         with:
@@ -37,6 +45,19 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "FF_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      - name: Version
+        run: |
+          # Android only installs an update with a higher versionCode, so a release's code
+          # comes from its tag and always tops the run-number codes of untagged builds.
+          if [ -n "$TAG" ]; then
+            IFS=. read -r major minor patch <<< "${TAG#v}"
+            echo "VERSION_CODE=$((major * 1000000 + minor * 1000 + patch + 1000000))" >> "$GITHUB_ENV"
+            echo "VERSION_NAME=${TAG#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "VERSION_NAME=0.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+          fi
+
       - name: Build
         working-directory: android
         env:
@@ -46,7 +67,7 @@ jobs:
         run: |
           task=assembleDebug
           [ -n "$FF_KEYSTORE_FILE" ] && task=assembleRelease
-          ./gradlew "$task" -PfamilyFlowUrl="$FAMILY_FLOW_URL" -PversionCode="${{ github.run_number }}" -PversionName="1.0.${{ github.run_number }}"
+          ./gradlew "$task" -PfamilyFlowUrl="$FAMILY_FLOW_URL" -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
 
       - name: Forget the release key
         if: always()
@@ -57,3 +78,13 @@ jobs:
           name: family-flow-android
           path: android/app/build/outputs/apk/*/*.apk
           retention-days: 30
+
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -z "$FF_KEYSTORE_FILE" ] && echo "::warning::No release key: this APK is debug-signed and can't update an installed copy."
+          # One fixed name keeps releases/latest/download/family-flow.apk pointing at the newest build.
+          cp android/app/build/outputs/apk/*/*.apk "$RUNNER_TEMP/family-flow.apk"
+          gh release upload "$TAG" "$RUNNER_TEMP/family-flow.apk" --clobber
