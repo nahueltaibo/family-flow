@@ -61,3 +61,33 @@ test('a device approved for a person can’t use the display page', async ({ adm
   const res = await tablet.request.get('/api/v1/display');
   expect(res.status()).toBe(403);
 });
+
+test('a display goes dark for the night, and keeps its last data when the server is away', async ({ admin, devices }) => {
+  const sable = await ensureMember(admin, { name: 'Sable', pin: '8531' });
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: 'Sable’s swim meet', allDay: true, startDate: date, endDate: date, memberIds: [sable.id] });
+  const wall = await devices.blank(FULL_HD);
+  await wall.goto('/display');
+  const code = (await wall.locator('.code').textContent()).replace(/\s/g, '');
+  await call(admin, 'POST', '/devices/pair', { code, display: true });
+  const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
+  await expect(todayPanel).toContainText('Sable’s swim meet');
+  await expect(wall.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  // Night hours that cover now: the display turns dark by itself, then back.
+  try {
+    await call(admin, 'PUT', '/household/night', { nightStart: '00:00', nightEnd: '23:59' });
+    await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
+    await expect(wall.locator('html')).toHaveAttribute('data-theme', 'dark');
+  } finally {
+    await call(admin, 'PUT', '/household/night', { nightStart: '20:30', nightEnd: '06:30' });
+  }
+  await expect(todayPanel).toBeVisible();
+
+  // The server goes away: the last data stays, with a warning.
+  await wall.route('**/api/v1/display', (route) => route.abort());
+  await call(admin, 'POST', '/events', { title: 'Sable’s late event', allDay: true, startDate: date, endDate: date, memberIds: [] });
+  await expect(wall.getByRole('status')).toContainText('Can’t reach Family Flow since');
+  await expect(todayPanel).toContainText('Sable’s swim meet');
+  await expect(todayPanel).not.toContainText('Sable’s late event');
+});
