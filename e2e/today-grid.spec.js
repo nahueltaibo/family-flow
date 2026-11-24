@@ -123,3 +123,31 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   const more = phone.locator('section.panel', { has: phone.getByRole('heading', { name: 'More' }) });
   await expect(more.getByRole('button').last()).toHaveText('Sign out');
 });
+
+test('at 1024 px nothing overlaps: the countdowns sit under the greeting, and Mark done under a narrow task', async ({ page, admin }) => {
+  await addTask(admin, wren, 'Sort the recycling bins');
+  // A countdown three days out, so the header has cards to wrap.
+  const inThree = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
+  await call(admin, 'POST', '/events', { title: 'Wren’s school play', allDay: true, startDate: inThree, endDate: inThree, memberIds: [], countdown: true });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  const hello = await page.locator('.dash-hello').boundingBox();
+  const counts = page.locator('.dash-counts');
+  expect((await counts.boundingBox()).y).toBeGreaterThanOrEqual(hello.y + hello.height);
+  const row = page.locator('.kidc', { hasText: 'Wren' }).locator('.tk', { hasText: 'Sort the recycling bins' });
+  const [name, button] = [await row.locator('.tk-body b').boundingBox(), await row.getByRole('button', { name: /^Mark done/ }).boundingBox()];
+  const overlaps = name.x < button.x + button.width && button.x < name.x + name.width && name.y < button.y + button.height && button.y < name.y + name.height;
+  expect(overlaps).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
+});
+
+test('Send back in Needs you returns the task to the kid’s list', async ({ page, admin, devices }) => {
+  await addTask(admin, ezra, 'Hang up the coat', { needsApproval: true });
+  const kid = await devices.as(ezra);
+  await kid.getByRole('button', { name: 'Done: Hang up the coat' }).click();
+  await page.goto('/');
+  const asking = page.locator('.need', { hasText: 'Ezra · Hang up the coat' });
+  await asking.getByRole('button', { name: 'Send back' }).click();
+  await expect(asking).toHaveCount(0);
+  await expect(page.locator('.kidc', { hasText: 'Ezra' }).locator('.tk', { hasText: 'Hang up the coat' }).getByRole('button', { name: /^Mark done/ })).toBeVisible();
+});

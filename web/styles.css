@@ -811,8 +811,13 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .dash-dots { display: inline-flex; flex: none; }
 .dash-dots i { width: 10px; height: 10px; border-radius: 50%; margin-right: -2px; box-shadow: 0 0 0 2px var(--surface-sunken); }
 
-.kid-cols { display: grid; grid-template-columns: repeat(var(--kids, 1), minmax(0, 1fr)); gap: 14px; min-height: 0; }
-.kidc { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--radius-md); background: var(--surface-sunken); min-width: 0; }
+.kid-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; min-height: 0; }
+.kidc { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--radius-md); background: var(--surface-sunken); min-width: 0; container-type: inline-size; }
+/* A narrow kid card puts the buttons under the task, so they never cover its name. */
+@container (max-width: 340px) {
+  .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
+  .tk-buttons { grid-column: 2; }
+}
 .kidc-head { display: flex; align-items: center; gap: 12px; }
 .kidc-head b { font-size: 17px; line-height: 22px; }
 .kidc-head .progress { display: block; margin: 6px 0 0; }
@@ -875,10 +880,11 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-well { padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; border-radius: var(--radius-lg); background: var(--surface-sunken); }
   .dash-well .needs { margin-top: auto; }
   .dash-main { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-  .dash-head { min-height: 72px; display: flex; align-items: center; gap: 16px; }
+  .dash-head { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
   .dash-hello { flex: none; }
   .dash-hello h1 { margin: 0; font: 600 28px/34px Outfit, Inter, sans-serif; white-space: nowrap; }
-  .dash-counts { flex: 1; min-width: 0; display: flex; gap: 10px; justify-content: flex-end; overflow: hidden; }
+  /* Below 1440 px the counts get their own row under the greeting; they scroll if they still don't fit. */
+  .dash-counts { flex: 1 1 100%; min-width: 0; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
   .dash-mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
 /* From 1440 px the grid fills the window like the wall display, and each panel scrolls inside. */
@@ -888,6 +894,9 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-well { min-height: 0; overflow-y: auto; }
   .dash-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1.8fr) minmax(0, 1fr); }
   .dash-mid { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+  .kid-cols { grid-template-columns: repeat(var(--kids, 1), minmax(0, 1fr)); }
+  .dash-head { flex-wrap: nowrap; }
+  .dash-counts { flex: 1 1 auto; justify-content: safe flex-end; }
   .dash-panel { min-height: 0; overflow: hidden; }
   .dash-scroll, .dash-tasks .kid-cols { flex: 1; overflow-y: auto; }
   .kidc { overflow-y: auto; }
