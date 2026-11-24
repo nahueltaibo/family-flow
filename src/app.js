@@ -117,8 +117,10 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(fastifyStatic, {
     root: WEB_DIR,
     // This version passes Fastify's reply, not the raw response.
+    // no-cache, not max-age=0: Cloudflare's Browser Cache TTL rewrites max-age=0 to hours,
+    // so phones kept old code after a deploy. It leaves no-cache alone.
     setHeaders(reply, filePath) {
-      if (filePath.endsWith('sw.js')) reply.header('cache-control', 'no-cache');
+      reply.header('cache-control', 'no-cache');
       if (filePath.endsWith('.webmanifest')) reply.header('content-type', 'application/manifest+json');
     },
   });

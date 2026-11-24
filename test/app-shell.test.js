@@ -23,6 +23,11 @@ test('the app can be installed: manifest, icons and worker are served', async ()
   assert.equal(worker.statusCode, 200);
   assert.equal(worker.headers['cache-control'], 'no-cache');
 
+  // Every file of the app revalidates, so a deploy reaches phones on the next load.
+  for (const path of ['/', '/app.js', '/dom.js', '/styles.css']) {
+    assert.equal((await app.inject(path)).headers['cache-control'], 'no-cache', path);
+  }
+
   const page = (await app.inject('/')).body;
   assert.match(page, /rel="manifest"/);
   assert.match(page, /apple-touch-icon/);
