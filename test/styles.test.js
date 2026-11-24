@@ -2,33 +2,63 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
-const css = readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8');
+const read = (file) => readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');
+const css = read('styles.css');
+const tokens = read('tokens.css');
+const display = read('display.css');
 const webDir = new URL('../web/', import.meta.url);
 const scripts = readdirSync(webDir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, webDir), 'utf8')).join('\n');
 
 const declared = (text) => new Set([...text.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
-const block = (start) => {
-  const from = css.indexOf(start);
+const block = (start, text = css) => {
+  const from = text.indexOf(start);
   assert.notEqual(from, -1, `missing ${start}`);
-  return css.slice(from, css.indexOf('}', from));
+  return text.slice(from, text.indexOf('}', from));
 };
 
-test('every custom property the stylesheet reads is set somewhere', () => {
+test('every custom property the stylesheets read is set somewhere', () => {
   // Some are set at runtime, like a person's colour in --who.
-  const set = new Set([...declared(css), ...[...scripts.matchAll(/(--[a-z0-9-]+)/g)].map((m) => m[1])]);
-  const missing = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((name) => !set.has(name));
-  assert.deepEqual(missing, []);
+  for (const [name, sheet] of [['styles.css', css], ['display.css', display]]) {
+    const set = new Set([...declared(tokens), ...declared(sheet), ...[...scripts.matchAll(/(--[a-z0-9-]+)/g)].map((m) => m[1])]);
+    const missing = [...new Set([...`${tokens}${sheet}`.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))].filter((v) => !set.has(v));
+    assert.deepEqual(missing, [], name);
+  }
+});
+
+test('the app and the wall display read one token file', () => {
+  for (const [page, sheet] of [['index.html', 'styles.css'], ['display.html', 'display.css']]) {
+    const html = read(page);
+    assert.ok(html.indexOf('href="/tokens.css"') !== -1 && html.indexOf('href="/tokens.css"') < html.indexOf(`href="/${sheet}"`), page);
+  }
+  // Neither stylesheet keeps its own copy of a colour, a font or a type step.
+  for (const name of ['--surface', '--ink', '--accent', '--points', '--font-sans', '--step-0', '--radius-md', '--tap']) {
+    assert.ok(declared(tokens).has(name), name);
+    assert.ok(!declared(css).has(name) && !declared(display).has(name), name);
+  }
+});
+
+test('six type steps, each with a px size for browsers without container units', () => {
+  const base = block('--font-sans:', tokens);
+  assert.deepEqual([...base.matchAll(/(--step-[-0-9]+):/g)].map((m) => m[1]), ['--step--1', '--step-0', '--step-1', '--step-2', '--step-3', '--step-4']);
+  const fluid = tokens.slice(tokens.indexOf('@supports (width: 1cqi)'));
+  for (const step of ['--step-1', '--step-2', '--step-3', '--step-4', '--gutter']) assert.match(fluid, new RegExp(`${step}: clamp\\(`), step);
+  // No literal font size is left on Today's headings and clock.
+  for (const rule of ['.dash-h2 {', '.dash-clock {', '.dash-temp {', '.kidc-head b {']) assert.match(block(rule), /var\(--step-/, rule);
+});
+
+test('Today uses the tighter spacing defaults', () => {
+  assert.match(block('--font-sans:', tokens), /--card-pad: var\(--s3\);\s+--card-gap: var\(--s2\);\s+--lane-pad: var\(--s2\);\s+--row-gap: 6px;/);
+  assert.match(block('.dash-panel {'), /padding: var\(--card-pad\)/);
+  assert.match(block('.kidc {'), /gap: var\(--row-gap\); padding: var\(--lane-pad\)/);
 });
 
 test('a theme picked on the device sets every colour the system theme does', () => {
-  const light = declared(block(':root {'));
-  const dark = declared(block('@media (prefers-color-scheme: dark)'));
+  const light = declared(block(':root, :root[data-theme="light"] {', tokens));
+  const dark = declared(block('@media (prefers-color-scheme: dark)', tokens));
   const colours = [...light].filter((name) => dark.has(name));
   assert.ok(colours.includes('--points') && colours.includes('--surface-sunken'));
-  for (const theme of [':root[data-theme="light"]', ':root[data-theme="dark"]']) {
-    const forced = declared(block(theme));
-    assert.deepEqual(colours.filter((name) => !forced.has(name)), [], theme);
-  }
+  const forced = declared(block(':root[data-theme="dark"] {', tokens));
+  assert.deepEqual(colours.filter((name) => !forced.has(name)), []);
 });
 
 test('stars use the points colours', () => {
@@ -45,7 +75,7 @@ test('no weight heavier than the fonts we load', () => {
 });
 
 test('kids get the same tap size as everyone, and the current menu item is more than colour', () => {
-  assert.match(block(':root {'), /--tap: 44px/);
+  assert.match(block('--font-sans:', tokens), /--tap: 44px/);
   assert.doesNotMatch(css, /--tap-kid|--tap-adult/);
   assert.ok(block('.tile .go {').includes('height: var(--tap)'));
   assert.match(block('.kid-item {'), /min-height: 52px/);

@@ -24,7 +24,7 @@ test('the app can be installed: manifest, icons and worker are served', async ()
   assert.equal(worker.headers['cache-control'], 'no-cache');
 
   // Every file of the app revalidates, so a deploy reaches phones on the next load.
-  for (const path of ['/', '/app.js', '/dom.js', '/styles.css']) {
+  for (const path of ['/', '/app.js', '/dom.js', '/tokens.css', '/styles.css']) {
     assert.equal((await app.inject(path)).headers['cache-control'], 'no-cache', path);
   }
 
