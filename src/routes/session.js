@@ -74,6 +74,8 @@ export default async function sessionRoutes(app) {
       // Parents' Today turns to Tonight and Before bed at the household's night start.
       ...(member && member.role !== 'kid' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
       members,
+      // Only an admin runs the setup wizard; everyone else sees the app.
+      setupStep: member?.role === 'admin' ? db.prepare('SELECT setup_step FROM households WHERE id = ?').get(household.id).setup_step : null,
       claimable: canClaim(db, request, household.id),
       join: null,
     };

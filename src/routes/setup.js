@@ -6,6 +6,16 @@ import { hashPin, PIN_PATTERN } from '../pin.js';
 import { seedCatalog } from '../rewards.js';
 
 const DEFAULT_ADMIN_COLOR = '#6ca8ff';
+// The setup wizard: 1 creates the family, then town, people, a routine, devices, and 6 says what's done.
+const FIRST_WIZARD_STEP = 2;
+const LAST_WIZARD_STEP = 6;
+const wizardBody = {
+  type: 'object',
+  required: ['step'],
+  additionalProperties: false,
+  properties: { step: { type: ['integer', 'null'], minimum: FIRST_WIZARD_STEP, maximum: LAST_WIZARD_STEP } },
+};
+const timezoneBody = { type: 'object', required: ['timezone'], additionalProperties: false, properties: { timezone: { type: 'string', minLength: 1, maxLength: 64 } } };
 
 export const setupBody = {
   type: 'object',
@@ -35,7 +45,7 @@ export const setupBody = {
   },
 };
 
-function isTimeZone(tz) {
+export function isTimeZone(tz) {
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz });
     return true;
@@ -67,8 +77,8 @@ export async function createFamily(app, request, reply, body, { guard, superAdmi
 
   const created = transaction(app.db, () => {
     if (!guard(householdId)) return false;
-    app.db.prepare('INSERT INTO households (id, name, timezone, created_at) VALUES (?, ?, ?, ?)')
-      .run(householdId, name, household.timezone, now);
+    app.db.prepare('INSERT INTO households (id, name, timezone, created_at, setup_step) VALUES (?, ?, ?, ?, ?)')
+      .run(householdId, name, household.timezone, now, FIRST_WIZARD_STEP);
     app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at, super_admin, email, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now, superAdmin ? 1 : 0, adminEmail, adminEmail ? now : null);
     seedCatalog(app, householdId);
@@ -100,5 +110,26 @@ export default async function setupRoutes(app) {
     if (result.refused) return reply.code(409).send({ error: 'Family Flow is already set up.' });
     if (result.error) return reply.code(result.status).send({ error: result.error });
     return reply.code(result.status).send(result.body);
+  });
+
+  // The admin moves through the wizard, or leaves it with null. Once left, a stale tab can't reopen it.
+  app.put('/api/v1/household/setup', { config: { access: 'household.manage' }, schema: { body: wizardBody } }, async (request, reply) => {
+    const householdId = request.member.household_id;
+    const { step } = request.body;
+    const current = app.db.prepare('SELECT setup_step FROM households WHERE id = ?').get(householdId).setup_step;
+    if (current === null) return reply.code(409).send({ error: 'Setup is already finished.' });
+    app.db.prepare('UPDATE households SET setup_step = ? WHERE id = ?').run(step, householdId);
+    if (step === null) recordAudit(app, householdId, { member: request.member, action: 'household.setup.done', target: null });
+    return { step };
+  });
+
+  app.put('/api/v1/household/timezone', { config: { access: 'household.manage' }, schema: { body: timezoneBody } }, async (request, reply) => {
+    const householdId = request.member.household_id;
+    const { timezone } = request.body;
+    if (!isTimeZone(timezone)) return reply.code(400).send({ error: 'Unknown time zone.' });
+    app.db.prepare('UPDATE households SET timezone = ? WHERE id = ?').run(timezone, householdId);
+    recordAudit(app, householdId, { member: request.member, action: 'household.timezone', target: null, detail: { timezone } });
+    app.events.publish('device.changed', { householdId });
+    return { timezone };
   });
 }
