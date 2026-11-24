@@ -13,10 +13,18 @@ const board = (kid) => kid.locator('section.job-board');
 test('a parent adds an optional task, and the board opens once the kid’s tasks are done', async ({ page, admin, devices }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
+  // Today has its own Add a task, so wait for Routines before clicking.
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('What', { exact: true }).fill('Wash the car');
   await form.getByLabel('Stars', { exact: true }).fill('40');
+  await form.getByRole('button', { name: 'More…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Pick an icon' });
+  await picker.getByRole('searchbox', { name: 'Search emoji' }).fill('car');
+  await picker.getByRole('button', { name: 'car', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(form.getByRole('radiogroup', { name: 'Icon' }).getByRole('radio', { name: 'car' })).toHaveAttribute('aria-checked', 'true');
   await form.getByRole('group', { name: 'Kind' }).getByRole('button', { name: /Optional/ }).click();
   await pickOnly(form, 'Ezra');
   await expect(form.getByRole('radio', { name: /One kid takes it/ })).toBeChecked();
@@ -28,6 +36,7 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await expect(form).toBeHidden();
   const job = page.locator('.item', { hasText: 'Wash the car' });
   await expect(job).toContainText('Ezra · One kid takes it · Once');
+  await expect(job.locator('.task-icon')).toHaveText('🚗');
 
   // A required task keeps the board closed until it's done.
   await addTask(admin, ezra, 'Tidy your room');

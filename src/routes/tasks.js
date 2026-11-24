@@ -20,6 +20,13 @@ export const timeFields = {
   expiresAt: { type: 'string', pattern: TIME_PATTERN },
 };
 
+const ONE_EMOJI = /^\p{RGI_Emoji}$/v;
+
+/** A task icon: one emoji, or none. An emoji missing its U+FE0F still counts, since older keyboards send it bare. */
+export const iconSchema = { type: ['string', 'null'], maxLength: 32 };
+export const isIcon = (icon) => icon == null || icon === '' || ONE_EMOJI.test(icon) || ONE_EMOJI.test(`${icon}️`);
+export const ICON_ERROR = 'The icon must be one emoji.';
+
 /** Shows at can't come after Gone at, within one day. */
 export const timesInOrder = ({ showAt, expiresAt }) => showAt <= expiresAt;
 export const TIMES_ERROR = 'Shows at can’t be after Gone at.';
@@ -37,7 +44,7 @@ const createBody = {
     memberId: { type: 'string', maxLength: 64 },
     date: { type: 'string', pattern: DATE_PATTERN },
     title: { type: 'string', minLength: 1, maxLength: 60 },
-    icon: { type: ['string', 'null'], maxLength: 8 },
+    icon: iconSchema,
     ...timeFields,
     reward: rewardSchema,
     needsApproval: { type: 'boolean' },
@@ -138,6 +145,7 @@ export default async function taskRoutes(app) {
     if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
     if (!isRealDate(body.date)) return reply.code(400).send({ error: 'Not a real date.' });
     if (!timesInOrder(body)) return reply.code(400).send({ error: TIMES_ERROR });
+    if (!isIcon(body.icon)) return reply.code(400).send({ error: ICON_ERROR });
     if (request.member.agent && !request.member.agent.memberId && body.reward.amount > 0) {
       return reply.code(403).send({ error: 'On its own, Claude can only add tasks with no reward. A parent sets rewards.' });
     }

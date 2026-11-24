@@ -1,7 +1,7 @@
 import { api, avatar, avatarText, h } from './dom.js';
+import { iconPicker } from './emoji-picker.js';
 import { autogrid } from './ui.js';
 
-export const ICONS = ['👕', '🦷', '🎒', '🥣', '🛏️', '📚', '🚿', '🧹', '🍽️', '🐶', '🎹', '⭐'];
 const DAY_TYPE_LABEL = { school: 'School', work: 'Work', weekend: 'Weekend', holiday: 'Holiday' };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const UNDO_MS = 10_000;
@@ -214,18 +214,6 @@ function checks(name, options, selected) {
   box.append(...options.map(([value, label]) => h('label', { class: 'check' },
     h('input', { type: 'checkbox', value, checked: selected.includes(value) }), label)));
   box.values = () => [...box.querySelectorAll('input:checked')].map((i) => i.value);
-  return box;
-}
-
-function iconPicker(selected) {
-  let icon = selected ?? ICONS[0];
-  const box = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
-  const paint = () => box.replaceChildren(...ICONS.map((i) => h('button', {
-    class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i,
-    onclick: () => { icon = i; paint(); },
-  }, i)));
-  paint();
-  box.value = () => icon;
   return box;
 }
 
