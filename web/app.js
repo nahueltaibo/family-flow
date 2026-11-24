@@ -10,6 +10,7 @@ import { bell, notificationsPage } from './notifications.js';
 import { myRewardsPanel, rewardsActions, rewardsPage } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
 import { greeting, kidGreeting, kidToday, parentToday, parentTodayPhone } from './today.js';
+import { wizardHead, wizardView } from './wizard.js';
 
 const view = document.getElementById('view');
 let state = null;
@@ -60,7 +61,7 @@ function connectStream() {
   window.addEventListener('offline', offline);
   window.addEventListener('online', () => { live.hidden = stream?.readyState !== EventSource.OPEN; });
   // An open form keeps what was typed; the next save or cancel refreshes anyway.
-  const onChange = () => { if (!screen.form && !typing()) refresh().catch(() => {}); };
+  const onChange = () => { if (!screen.form && !typing() && !inWizard()) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
   stream.addEventListener('device.changed', onChange);
   stream.addEventListener('tasks.changed', onChange);
@@ -70,6 +71,9 @@ function connectStream() {
   stream.addEventListener('mail.changed', onChange);
   stream.addEventListener('notifications.changed', onChange);
 }
+
+/** The setup wizard keeps picks that aren't saved yet, so only its own saves redraw it. */
+const inWizard = () => Boolean(state?.member && state.setupStep);
 
 /** True while a text box has focus and something typed in it, which a redraw would wipe. */
 function typing() {
@@ -93,6 +97,12 @@ async function render() {
   // A wall display has its own page; the app has nothing for it.
   if (state.device?.display) return location.replace('/display');
   if (state.screen && state.member) return show(...await focusView());
+  // A new admin finishes the setup wizard before the app; it sits narrow, like setup, with no menu.
+  if (state.member && state.setupStep) {
+    document.body.classList.remove('shell', 'framed');
+    document.body.classList.add('signed-out');
+    return show(await wizardView({ state, refresh, rerender: () => render() }));
+  }
   if (state.member) return show(...await homeView());
   if (!state.household) return show(joinView());
   const member = state.members.find((m) => m.id === screen.memberId);
@@ -136,8 +146,7 @@ function colorPicker() {
 
 /** The form that creates a family and its admin, for first-run setup and for an invite. */
 function familyForm({ heading, intro, submit }) {
-  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off' });
-  const timezone = h('input', { required: true, maxLength: 64, value: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Rivers', autocomplete: 'off' });
   const name = h('input', { required: true, maxLength: 40, autocomplete: 'given-name' });
   const color = colorPicker();
   const pin = pinInput({ required: true });
@@ -145,7 +154,7 @@ function familyForm({ heading, intro, submit }) {
   const error = errorLine();
   const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Create our family');
   return h('form', {
-    class: 'panel',
+    class: 'panel wizard',
     'aria-label': heading,
     onsubmit: async (event) => {
       event.preventDefault();
@@ -155,7 +164,8 @@ function familyForm({ heading, intro, submit }) {
       try {
         await submit({
           deviceName: guessDeviceName(),
-          household: { name: family.value, timezone: timezone.value },
+          // The next step can change it, from the town or by hand.
+          household: { name: family.value, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
           admin: { name: name.value, pin: pin.value, color: color.value() },
         });
       } catch (err) {
@@ -164,16 +174,16 @@ function familyForm({ heading, intro, submit }) {
       }
     },
   },
-  h('h2', {}, heading),
+  ...wizardHead(1, heading),
   ...intro.map((line) => h('p', { class: 'muted' }, line)),
-  field('Family name', family), field('Time zone', timezone), field('Your name', name), field('Your colour', color.node),
+  field('Family name', family), field('Your name', name), field('Your colour', color.node),
   field('Your 4-digit PIN', pin), field('PIN again', pin2), error, button);
 }
 
 function setupView() {
   return familyForm({
-    heading: 'Set up your family',
-    intro: ['You’ll be the admin. You can add everyone else next.'],
+    heading: 'Let’s set up your family',
+    intro: ['You’ll be the admin. Next you’ll add your town, everyone else and a first routine. It takes about 10 minutes.'],
     submit: async (body) => {
       await api('/setup', { method: 'POST', body });
       await refresh();
@@ -279,7 +289,7 @@ async function inviteView(token) {
   return familyForm({
     heading: inviteStep.invitedBy ? `You’re invited by ${inviteStep.invitedBy}` : 'You’re invited to Family Flow',
     intro: ['Name your family and set yourself up. Your family’s things stay yours: nobody else on this server sees them.',
-      'You’ll be the admin. You can add everyone else next.'],
+      'You’ll be the admin. Next you’ll add your town, everyone else and a first routine. It takes about 10 minutes.'],
     submit: async (body) => {
       await api(`${path}/accept`, { method: 'POST', body: { ...body, code: inviteStep.code } });
       inviteStep = null;
@@ -790,6 +800,8 @@ function describe(entry) {
     case 'feed.added': return `${actor} added the calendar link “${target}”`;
     case 'feed.removed': return `${actor} removed the calendar link “${target}”`;
     case 'household.location': return `${actor} set the town to ${entry.detail?.name}`;
+    case 'household.setup.done': return `${actor} finished setting up the family`;
+    case 'household.timezone': return `${actor} set the time zone to ${entry.detail?.timezone}`;
     case 'list.created': return `${actor} made the list “${target}”`;
     case 'list.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'list.deleted': return `${actor} deleted the list “${target}”`;
@@ -821,7 +833,7 @@ function activityPanel(entries) {
 
 // A new layout redraws even with a form open; only text being typed holds it back.
 const currentLayout = watchLayout(() => {
-  if (state?.member && !typing()) render().catch(() => {});
+  if (state?.member && !typing() && !inWizard()) render().catch(() => {});
 });
 
 // On a computer, Esc closes the side panel.
@@ -846,7 +858,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 // every 15 s, unless a form is open.
 let lastOk = Date.now();
 setInterval(() => {
-  if (screen.form || typing() || document.visibilityState !== 'visible') return;
+  if (screen.form || typing() || inWizard() || document.visibilityState !== 'visible') return;
   if (state?.screen && !state.member) {
     refresh().then(() => { lastOk = Date.now(); }).catch((err) => {
       if (err.offline && !view.querySelector('.offline')) view.prepend(offlineBanner(lastOk));
