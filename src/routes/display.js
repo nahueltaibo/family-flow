@@ -48,7 +48,7 @@ export function displaySummary(app, householdId) {
   let weather = null;
   if (row) {
     const raw = JSON.parse(row.data);
-    weather = { location: household.location_name, updatedAt: row.fetched_at, current: raw.current?.temperature_2m ?? null, ...summarize(raw, today) };
+    weather = { location: household.location_name, updatedAt: row.fetched_at, ...summarize(raw, today) };
   }
 
   return {

@@ -58,6 +58,7 @@ const PATHS = {
   laptop: 'M6.5 5h11A1.5 1.5 0 0119 6.5V16H5V6.5A1.5 1.5 0 016.5 5zM2.5 19h19',
   screen: 'M4.5 5h15a2 2 0 012 2v9a2 2 0 01-2 2h-15a2 2 0 01-2-2V7a2 2 0 012-2zM9 21h6',
   display: 'M4.5 4h15A1.5 1.5 0 0121 5.5v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 14.5v-9A1.5 1.5 0 014.5 4zM12 16v4M8 20h8',
+  signout: 'M7 11h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2v-6a2 2 0 012-2zM8 11V7a4 4 0 017.6-1.8M12 15v2',
 };
 
 export function icon(name) {
@@ -158,7 +159,8 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
         h('span', { class: 'kid-emoji', 'aria-hidden': 'true' }, '👋'), h('span', { class: 'kid-label' }, 'Done'))));
 }
 
-export function sideNav({ role, current, household, onPick, badges = {}, collapsed = false, onToggle }) {
+/** The parent menu from 1024 px. Sign out and Settings sit at the bottom, under a rule. */
+export function sideNav({ role, current, household, onPick, onSignOut, badges = {}, collapsed = false, onToggle }) {
   const link = (s) => h('a', {
     href: `#${s.key}`,
     'aria-current': s.key === current ? 'page' : false,
@@ -172,7 +174,11 @@ export function sideNav({ role, current, household, onPick, badges = {}, collaps
     h('div', { class: 'side-brand' }, h('span', { class: 'brand-mark' }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
       sections.filter((s) => s !== settings).map(link),
-      settings && h('div', { class: 'side-end' }, h('hr', { class: 'side-rule' }), link(settings))),
+      (onSignOut || settings) && h('div', { class: 'side-end' },
+        h('hr', { class: 'side-rule' }),
+        onSignOut && h('button', { class: 'side-item', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: onSignOut },
+          icon('signout'), h('span', { class: 'grow side-label' }, 'Sign out')),
+        settings && link(settings))),
     onToggle && h('button', {
       class: 'side-toggle', type: 'button', 'aria-expanded': String(!collapsed),
       'aria-label': collapsed ? 'Show the menu' : 'Hide the menu', title: collapsed ? 'Show the menu' : 'Hide the menu', onclick: onToggle,

@@ -22,16 +22,16 @@ const directions = (scope) => scope.getByRole('link', { name: `Directions to ${P
 
 test('a location opens Google Maps directions in a new tab, and a call link opens itself', async ({ page }) => {
   await page.goto('/');
-  const week = page.locator('.ahead');
-  const maps = directions(week).first();
+  const events = page.locator('.dash-events');
+  const maps = directions(events).first();
   await expect(maps).toHaveAttribute('href', `${MAPS}${encodeURIComponent(PLACE)}`);
   await expect(maps).toHaveAttribute('target', '_blank');
   await expect(maps).toHaveAttribute('rel', 'noopener');
   expect((await maps.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await expect(week.getByRole('link', { name: `Open ${CALL}` }).first()).toHaveAttribute('href', CALL);
+  await expect(events.getByRole('link', { name: `Open ${CALL}` }).first()).toHaveAttribute('href', CALL);
   // Another scheme stays text, so it can't run anything.
-  await expect(week.getByText('📍 javascript:alert(1)').first()).toBeVisible();
-  await expect(week.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(events.getByText('📍 javascript:alert(1)').first()).toBeVisible();
+  await expect(events.locator('a[href^="javascript:"]')).toHaveCount(0);
 
   await openSection(page, 'Calendar');
   await page.getByRole('button', { name: 'Month', exact: true }).click();
@@ -42,7 +42,7 @@ test('on a phone the link is on Today and the kid’s own day', async ({ page, d
   const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
   await page.setViewportSize(phone.viewport);
   await page.goto('/');
-  const card = page.locator('.today-card');
+  const card = page.locator('.dash-events');
   expect((await directions(card).boundingBox()).height).toBeGreaterThanOrEqual(44);
 
   const kid = await devices.as(marlowe, phone);

@@ -66,7 +66,8 @@ export default async function sessionRoutes(app) {
       device: { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status, display: Boolean(device.display), theme: device.theme },
       member: member && !member.screen && !member.display ? publicMember(member) : null,
       screen: isSharedScreen(device) ? { idleSeconds: SCREEN_IDLE_S, ...nightOf(db, household.id) } : null,
-      ...(member?.role === 'admin' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
+      // Parents' Today turns to Tonight and Before bed at the household's night start.
+      ...(member && member.role !== 'kid' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
       members,
       claimable: canClaim(db, request, household.id),
       join: null,

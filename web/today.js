@@ -1,0 +1,401 @@
+// A parent's Today, in the wall display's grid: a well with the clock, weather and what needs
+// a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
+import { api, avatar, h, timeAgo, whereLink } from './dom.js';
+import { typeLabel } from './ahead.js';
+import { action, clock, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
+
+const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
+const DAYS_AHEAD = 6;
+const COUNTDOWNS = 3;
+const EVENTS_PER_DAY = 3;
+// The next event gets an "In 20 min" chip once it's this close.
+const SOON_MIN = 180;
+// At night, Tonight keeps this many finished events from earlier, dimmed.
+const PAST_AT_NIGHT = 2;
+const DEFAULT_NIGHT = { start: '20:30', end: '06:30' };
+
+const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const dayName = (date, opts) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
+const shortDay = (date) => dayName(date, { weekday: 'short', day: 'numeric' });
+const deg = (n) => `${Math.round(n)}°`.replace('-', '−');
+const hhmm = (ms, tz) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** True between the household's night start and end, which may wrap past midnight. */
+export function isNight(now, { start = DEFAULT_NIGHT.start, end = DEFAULT_NIGHT.end } = {}, tz = undefined) {
+  const t = hhmm(now, tz);
+  return start <= end ? t >= start && t < end : t >= start || t < end;
+}
+
+/** "Good morning" until noon, "Good afternoon" until five, then "Good evening". */
+export function greeting(now, tz) {
+  const hour = Number(hhmm(now, tz).slice(0, 2));
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+/** The tasks panel's title: it follows the clock, so it never says morning at four. */
+export function tasksTitle(now, night, tz) {
+  if (night) return 'Before bed';
+  const hour = Number(hhmm(now, tz).slice(0, 2));
+  return hour < 12 ? 'This morning' : hour < 17 ? 'This afternoon' : 'This evening';
+}
+
+/**
+ * Everything waiting on a parent, oldest first within each kind: tasks to approve,
+ * rewards asked for, then people and screens asking to join (admins only get devices).
+ */
+export function needsList({ tasks, requests, devices, members }) {
+  const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
+  return [
+    ...tasks.filter((t) => t.review === 'pending').map((t) => ({ kind: 'task', id: t.id, task: t, who: name(t.memberId) })),
+    ...requests.map((r) => ({ kind: 'reward', id: r.id, request: r, who: name(r.memberId) })),
+    ...devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ kind: 'device', id: `${d.id}:${l.memberId}`, device: d, link: l, who: name(l.memberId) }))),
+    ...devices.filter((d) => d.shared === 'pending').map((d) => ({ kind: 'screen', id: d.id, device: d })),
+  ];
+}
+
+/** One read for the whole page. A part that fails just shows empty. */
+async function load(ctx) {
+  const me = ctx.state.member;
+  const today = ctx.tasks.today;
+  const to = addDays(today, DAYS_AHEAD);
+  const [events, weather, days, upcoming, rewards, devices] = await Promise.all([
+    api(`/events?from=${today}&to=${to}`).then((r) => r.occurrences).catch(() => []),
+    api('/weather').catch(() => ({ days: {} })),
+    api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
+    api('/upcoming').then((r) => r.items).catch(() => []),
+    api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
+    ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
+  ]);
+  const now = Date.parse(ctx.tasks.now) || Date.now();
+  const tz = ctx.state.household.timezone;
+  const night = isNight(now, { start: ctx.state.nightStart, end: ctx.state.nightEnd }, tz);
+  const sorted = events.sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? ''));
+  return {
+    ctx, me, today, tz, now, night, weather, days, upcoming, rewards,
+    events: sorted,
+    onDay: (date) => sorted.filter((o) => o.startDate <= date && o.endDate >= date),
+    needs: needsList({ tasks: ctx.tasks.tasks, requests: rewards.requests, devices, members: ctx.state.members }),
+  };
+}
+
+const colorOf = (d, o) => (o.source === 'feed' ? o.color : d.ctx.state.members.find((m) => m.id === o.memberIds[0])?.color) ?? 'var(--accent)';
+const dots = (d, o) => {
+  const colors = o.memberIds.map((id) => d.ctx.state.members.find((m) => m.id === id)?.color).filter(Boolean);
+  if (!colors.length) colors.push(colorOf(d, o));
+  return h('span', { class: 'dash-dots', 'aria-hidden': 'true' }, colors.slice(0, 4).map((c) => h('i', { style: `background:${c}` })));
+};
+
+// --- The well: now, weather, what to wear, an alert -------------------------------
+
+function dayChips(d) {
+  const today = d.days.find((x) => x.date === d.today);
+  const tomorrow = d.days.find((x) => x.date === addDays(d.today, 1));
+  const label = (day) => {
+    const { text, off } = typeLabel(day);
+    return { text: text === 'School' ? 'School day' : text, off };
+  };
+  return h('div', { class: 'dash-chips' },
+    today && h('span', { class: `chip${label(today).off ? '' : ' chip-accent'}` }, label(today).text),
+    d.night && tomorrow && h('span', { class: 'chip' }, `Tomorrow: ${label(tomorrow).text.toLowerCase()}`));
+}
+
+function weatherParts(d) {
+  const w = d.weather;
+  const today = w.days?.[d.today];
+  const tomorrow = w.days?.[addDays(d.today, 1)];
+  if (!today) return null;
+  const temp = w.current ?? today.hi;
+  const line = d.night
+    ? [`Low ${deg(today.lo)}`, tomorrow && `tomorrow ${tomorrow.text.toLowerCase()}`].filter(Boolean).join(' · ')
+    : `${today.text} · high ${deg(today.hi)}, low ${deg(today.lo)}`;
+  const wear = d.night
+    ? w.tomorrowWear && { label: 'Wear tomorrow', title: w.tomorrowWear, detail: tomorrow && `High ${deg(tomorrow.hi)}, low ${deg(tomorrow.lo)}` }
+    : w.wear && { label: 'What to wear', title: w.wear.title, detail: w.wear.detail };
+  return { icon: d.night ? '🌙' : WEATHER_ICON[today.kind] ?? '·', temp: deg(temp), line, wear, alert: w.alert };
+}
+
+function wellTop(d) {
+  const w = weatherParts(d);
+  return [
+    h('div', { class: 'dash-now' },
+      h('div', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
+      h('div', { class: 'dash-date' }, dayName(d.today, { weekday: 'long', month: 'long', day: 'numeric' })),
+      dayChips(d)),
+    w && h('div', { class: 'dash-card dash-weather' },
+      h('span', { class: 'dash-wx', 'aria-hidden': 'true' }, w.icon),
+      h('div', {}, h('div', { class: 'dash-temp' }, w.temp), h('div', { class: 'muted small' }, w.line))),
+    w?.wear && h('div', { class: 'dash-card dash-wear-card' },
+      h('div', { class: 'eyebrow' }, w.wear.label),
+      h('div', { class: 'dash-wear' }, w.wear.title),
+      w.wear.detail && h('div', { class: 'muted small' }, w.wear.detail)),
+    w?.alert && h('div', { class: 'dash-alert', role: 'note' },
+      h('span', { 'aria-hidden': 'true' }, '⚠️'),
+      h('div', {}, h('b', { class: 'block' }, w.alert.title), h('span', { class: 'small' }, w.alert.detail))),
+  ];
+}
+
+// --- Needs you -------------------------------------------------------------------
+
+function needRow(d, n, error) {
+  const run = (fn) => action(d.ctx, fn, error);
+  const post = (url, body) => () => api(url, { method: 'POST', body });
+  const tz = d.tz;
+  const pair = (yes, no) => h('div', { class: 'need-buttons' },
+    h('button', { class: 'btn btn-primary', type: 'button', 'aria-label': `${yes[0]}: ${parts.title}`, onclick: run(yes[1]) }, yes[0]),
+    h('button', { class: 'btn', type: 'button', 'aria-label': `${no[0]}: ${parts.title}`, onclick: run(no[1]) }, no[0]));
+  let parts;
+  let buttons;
+  if (n.kind === 'task') {
+    const t = n.task;
+    parts = { icon: t.icon || '⭐', label: 'Task', title: `${n.who} · ${t.title}`, detail: [t.doneAt && `Ticked ${clock(t.doneAt, tz)}`, starsText(t.reward.amount)].filter(Boolean).join(' · ') };
+    const review = (decision) => post(`/tasks/${t.id}/review`, { decision });
+    buttons = () => pair(['Approve', review('approve')], ['Send back', review('reject')]);
+  } else if (n.kind === 'reward') {
+    const r = n.request;
+    const has = d.rewards.members.find((m) => m.memberId === r.memberId)?.points;
+    parts = { icon: r.icon || '🎁', label: 'Reward', title: `${n.who} asked: ${r.title}`, detail: [`★ ${r.cost}`, has != null && `has ★ ${has}`, `asked ${timeAgo(r.requestedAt)}`].filter(Boolean).join(' · ') };
+    const decide = (decision) => post(`/rewards/requests/${r.id}/decision`, { decision });
+    buttons = () => pair(['Approve', decide('approve')], ['Not now', decide('reject')]);
+  } else if (n.kind === 'device') {
+    parts = { icon: '📱', label: 'Device', title: `${n.who} on “${n.device.name}”`, detail: `Wants to join · asked ${timeAgo(n.link.requestedAt)}` };
+    const decide = (decision) => post(`/devices/${n.device.id}/members/${n.link.memberId}`, { decision });
+    buttons = () => pair(['Approve', decide('approve')], ['Reject', decide('reject')]);
+  } else {
+    parts = { icon: '🖥️', label: 'Screen', title: `“${n.device.name}” wants to be the family screen`, detail: `Anyone there sees the family’s day · asked ${timeAgo(n.device.sharedRequestedAt)}` };
+    const decide = (decision) => post(`/devices/${n.device.id}/shared`, { decision });
+    buttons = () => pair(['Approve', decide('approve')], ['Reject', decide('reject')]);
+  }
+  return h('div', { class: 'need', 'data-kind': n.kind },
+    h('div', { class: 'need-what' },
+      h('span', { class: 'need-icon', 'aria-hidden': 'true' }, parts.icon),
+      h('span', {}, h('span', { class: 'need-kind' }, parts.label), h('b', { class: 'block' }, parts.title), h('span', { class: 'muted small block' }, parts.detail))),
+    buttons());
+}
+
+function needsPanel(d, { heading = 'span' } = {}) {
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const title = `Needs you · ${d.needs.length}`;
+  return h('section', { class: 'dash-card needs', 'aria-label': `Needs you, ${d.needs.length}` },
+    heading === 'h2' ? h('h2', { class: 'dash-h2' }, title) : h('span', { class: 'eyebrow' }, title),
+    d.needs.map((n) => needRow(d, n, error)),
+    !d.needs.length && h('p', { class: 'muted small' }, 'Nothing is waiting for you.'),
+    error);
+}
+
+// --- Countdowns ------------------------------------------------------------------
+
+function countdowns(d, cls) {
+  const items = d.upcoming.filter((i) => i.daysAway > 0).slice(0, COUNTDOWNS);
+  if (!items.length) return null;
+  const label = (i) => (i.kind === 'birthday' ? `🎂 ${i.title}` : i.title);
+  return h('div', { class: cls, role: 'list', 'aria-label': 'Coming up' },
+    items.map((i) => h('div', { class: 'dash-card count', role: 'listitem' },
+      h('b', {}, String(i.daysAway)),
+      h('span', {}, `${i.daysAway === 1 ? 'day' : 'days'} to`, h('br'), label(i)))));
+}
+
+// --- Events ----------------------------------------------------------------------
+
+function eventRow(d, o, date, { compact = false } = {}) {
+  const past = !o.allDay && Date.parse(o.end) <= d.now;
+  const who = o.memberIds.map((id) => d.ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean);
+  const soon = !o.allDay && !past && Math.round((Date.parse(o.start) - d.now) / 60_000);
+  const next = o === d.next;
+  return h('div', { class: 'ev', 'data-past': past ? 'true' : null, 'data-next': next ? 'true' : null },
+    h('span', { class: 'ev-time' }, o.allDay || o.startDate !== date ? 'All day' : clock(o.start, d.tz)),
+    h('span', { class: 'ev-body' },
+      h('b', { class: 'ev-title' }, o.title),
+      h('span', { class: 'ev-meta' }, dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { cls: 'ev-where' }))),
+    next && soon > 0 && soon <= SOON_MIN
+      ? h('span', { class: 'chip chip-accent nowrap' }, soon < 60 ? `In ${soon} min` : `In ${Math.floor(soon / 60)} h${soon % 60 ? ` ${soon % 60} min` : ''}`)
+      : h('span'));
+}
+
+function eventsPanel(d, { phone = false } = {}) {
+  const todays = d.onDay(d.today);
+  const tomorrow = addDays(d.today, 1);
+  const isPast = (o) => !o.allDay && Date.parse(o.end) <= d.now;
+  d.next = todays.find((o) => !o.allDay && o.startDate === d.today && Date.parse(o.start) > d.now);
+  let shown = todays;
+  if (d.night) {
+    const past = todays.filter(isPast);
+    shown = [...past.slice(-PAST_AT_NIGHT), ...todays.filter((o) => !isPast(o))];
+  }
+  const title = d.night ? 'Tonight' : 'Today';
+  return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
+    h('div', { class: 'dash-panel-head' },
+      h('h2', { class: 'dash-h2' }, title),
+      h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
+    h('div', { class: 'dash-scroll' },
+      shown.map((o) => eventRow(d, o, d.today, { compact: phone })),
+      !shown.length && h('p', { class: 'muted small' }, d.night ? 'Nothing else tonight.' : 'Nothing on the calendar today.'),
+      d.night && h('div', { class: 'eyebrow dash-sub' }, `Tomorrow · ${shortDay(tomorrow)}`),
+      d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone })),
+      d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.')));
+}
+
+// --- Kids' tasks -----------------------------------------------------------------
+
+// Whose finished tasks are unfolded, and which kid the phone's pill pair shows.
+const openDone = new Set();
+let pickedKid = null;
+
+/** One task's row and the buttons a parent gets for it, shared by today's cards and Yesterday. */
+function taskRows(d, m, error) {
+  const run = (fn) => action(d.ctx, fn, error);
+  const title = (t) => (t.kind === 'optional' ? `🧰 ${t.title}` : t.title);
+  // A missed task can still be marked done, for a kid who did it and forgot to tick.
+  const markDone = (t) => h('button', {
+    class: 'btn btn-mini', type: 'button', 'aria-label': `Mark done: ${t.title} for ${m.name}`,
+    onclick: (event) => {
+      const ask = t.state === 'missed'
+        ? `Mark “${t.title}” done for ${m.name}? It’s past Gone at, and ${m.name} still gets ${starsText(t.reward.amount)}.`
+        : `Mark “${t.title}” done for ${m.name}?`;
+      if (confirm(ask)) run(() => api(`/tasks/${t.id}/complete`, { method: 'POST' }))(event);
+    },
+  }, 'Mark done');
+  const undo = (t) => h('button', { class: 'btn btn-mini', type: 'button', onclick: run(() => api(`/tasks/${t.id}/undo`, { method: 'POST' })) }, 'Undo');
+  const remove = (t) => !t.routineId && h('button', {
+    class: 'btn btn-ghost btn-mini tk-delete', type: 'button', 'aria-label': `Delete ${t.title}`, title: 'Delete',
+    onclick: (event) => confirm(`Delete “${t.title}”?`) && run(() => api(`/tasks/${t.id}`, { method: 'DELETE' }))(event),
+  }, '✕');
+  const kind = (t) => (t.state === 'done' ? 'done' : t.state === 'missed' ? 'missed' : t.state === 'upcoming' ? 'later' : 'open');
+  const row = (t) => {
+    const k = kind(t);
+    const buttons = { open: [markDone(t), remove(t)], later: [remove(t)], missed: [markDone(t)], done: [undo(t)] }[k];
+    return h('div', { class: 'tk', 'data-s': k },
+      h('span', { class: 'tk-icon', 'aria-hidden': 'true' }, t.icon || '⭐'),
+      h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t)),
+        stateLine(k === 'done' || k === 'missed' ? k : null, `${status(t, d.tz)} · ${starsText(t.reward.amount)}`, 'muted small')),
+      h('span', { class: 'tk-buttons' }, ...buttons));
+  };
+  return row;
+}
+
+function kidCard(d, m, error) {
+  const theirs = d.ctx.tasks.tasks.filter((t) => t.memberId === m.id);
+  const s = summarize(theirs);
+  // Approvals live only in Needs you.
+  const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
+  const rest = theirs.filter((t) => t.state === 'open' || t.state === 'upcoming' || t.state === 'missed');
+  const points = d.rewards.members.find((r) => r.memberId === m.id)?.points;
+  const unfolded = openDone.has(m.id);
+  const row = taskRows(d, m, error);
+  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+  return h('div', { class: 'kidc', 'data-member': m.id },
+    h('header', { class: 'kidc-head' },
+      avatar(m),
+      h('span', { class: 'grow' },
+        h('b', { class: 'block' }, `${m.name} · ${s.done} of ${s.total}`),
+        h('span', {
+          class: 'progress', role: 'progressbar', 'aria-label': `${m.name}: ${s.done} of ${s.total} done`,
+          'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
+        }, h('span', { style: `width:${pct}%;background:${m.color}` }))),
+      points != null && h('span', { class: 'reward' }, starsText(points))),
+    done.length > 0 && h('button', {
+      class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
+      onclick: () => { if (unfolded) openDone.delete(m.id); else openDone.add(m.id); d.ctx.rerender(); },
+    }, `✓ ${done.map((t) => t.title).join(', ')}`),
+    unfolded && done.map(row),
+    // Open first, then later, then missed: what can still be done comes first.
+    ['open', 'upcoming', 'missed'].flatMap((state) => rest.filter((t) => t.state === state)).map(row),
+    !rest.length && s.total > 0 && s.done === s.total && h('span', { class: 'small good-text' }, 'All done for today'));
+}
+
+/** Yesterday's missed tasks, and those marked done after Gone at so they can be undone. */
+function yesterdayList(d, error) {
+  const tasks = (d.ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
+  if (!tasks.length) return null;
+  const missed = tasks.filter((t) => t.state === 'missed').length;
+  return h('div', { class: 'yesterday' },
+    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
+    d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
+      h('div', { class: 'row' }, avatar(m, 'avatar-sm'), h('b', {}, m.name)),
+      tasks.filter((t) => t.memberId === m.id).map(taskRows(d, m, error)))));
+}
+
+function tasksPanel(d, { phone = false } = {}) {
+  const ctx = d.ctx;
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
+  if (!people.some((m) => m.id === pickedKid)) pickedKid = people[0]?.id ?? null;
+  const shown = phone ? people.filter((m) => m.id === pickedKid) : people;
+  const title = tasksTitle(d.now, d.night, d.tz);
+  const pills = phone && people.length > 1 && h('div', { class: 'kid-pills', role: 'group', 'aria-label': 'Whose tasks' }, people.map((m) => {
+    const s = summarize(ctx.tasks.tasks.filter((t) => t.memberId === m.id));
+    return h('button', { type: 'button', 'aria-pressed': String(m.id === pickedKid), onclick: () => { pickedKid = m.id; ctx.rerender(); } },
+      avatar(m, 'avatar-sm'), `${m.name} · ${s.done}/${s.total}`);
+  }));
+  return h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
+    h('div', { class: 'dash-panel-head' },
+      h('h2', { class: 'dash-h2' }, title),
+      ctx.form !== 'task' && h('button', { class: 'btn btn-primary btn-mini', type: 'button', onclick: () => ctx.openForm('task') }, '+ Add a task')),
+    ctx.form === 'task' && taskForm(ctx, null, { once: true }),
+    pills,
+    people.length === 0 && h('p', { class: 'muted small' }, 'No tasks today.'),
+    people.length > 0 && h('div', { class: 'kid-cols', style: `--kids:${Math.min(shown.length, 3)}` }, shown.map((m) => kidCard(d, m, error))),
+    yesterdayList(d, error),
+    error);
+}
+
+// --- The days ahead --------------------------------------------------------------
+
+function dayCard(d, date, i) {
+  const w = d.weather.days?.[date];
+  const day = d.days.find((x) => x.date === date);
+  const type = day && typeLabel(day);
+  const events = d.onDay(date);
+  const room = events.length > EVENTS_PER_DAY ? EVENTS_PER_DAY - 1 : EVENTS_PER_DAY;
+  const first = i === 0 && d.night;
+  const note = [type && (type.off || type.text !== 'School') && type.text, w?.text].filter(Boolean).join(' · ');
+  return h('section', { class: `dash-card dash-day${first ? ' first' : ''}`, 'aria-label': first ? 'Tomorrow' : dayName(date, { weekday: 'long' }) },
+    h('header', {}, h('b', {}, first ? 'Tomorrow' : shortDay(date)), w && h('span', { class: 'muted small num' }, `${deg(w.hi)} / ${deg(w.lo)}`)),
+    (w || note) && h('span', { class: 'dash-day-note' }, w && `${WEATHER_ICON[w.kind] ?? ''} `, note),
+    events.slice(0, room).map((o) => h('span', { class: 'dash-day-ev' },
+      h('i', { style: `background:${colorOf(d, o)}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'clip' }, o.allDay || o.startDate !== date ? o.title : `${o.title} · ${clock(o.start, d.tz)}`))),
+    events.length > room && h('span', { class: 'muted small' }, `+${events.length - room} more`),
+    !events.length && h('span', { class: 'muted small' }, 'Nothing planned'));
+}
+
+function daysRow(d, cls) {
+  return h('div', { class: cls }, Array.from({ length: DAYS_AHEAD }, (_, i) => dayCard(d, addDays(d.today, i + 1), i)));
+}
+
+// --- Pages -----------------------------------------------------------------------
+
+/** The laptop grid: the well on the left, then the header, events beside tasks, and the days. */
+export async function parentToday(ctx) {
+  const d = await load(ctx);
+  return h('div', { class: `dash${d.night ? ' is-night' : ''}` },
+    h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), needsPanel(d)),
+    h('div', { class: 'dash-main' },
+      h('header', { class: 'dash-head' },
+        h('div', { class: 'dash-hello' }, h('span', { class: 'muted small block' }, greeting(d.now, d.tz)), h('h1', {}, `Hi, ${d.me.name}`)),
+        countdowns(d, 'dash-counts')),
+      h('div', { class: 'dash-mid' }, eventsPanel(d), tasksPanel(d)),
+      daysRow(d, 'dash-days')));
+}
+
+/** A phone or tablet: one column, the days scrolling sideways. The page header comes from the caller. */
+export async function parentTodayPhone(ctx) {
+  const d = await load(ctx);
+  const w = weatherParts(d);
+  const now = h('section', { class: 'dash-card dash-now-card', 'aria-label': 'Now' },
+    h('span', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
+    w ? h('span', { class: 'dash-now-wx' }, h('span', { 'aria-hidden': 'true' }, w.icon), h('span', { class: 'dash-temp' }, w.temp)) : h('span'),
+    h('span', { class: 'dash-now-date' }, dayName(d.today, { weekday: 'short', month: 'short', day: 'numeric' }), dayChips(d)),
+    w ? h('span', { class: 'muted small dash-now-line' }, w.line) : h('span'),
+    (w?.wear || w?.alert) && h('span', { class: 'dash-now-wear' },
+      w.wear && h('span', {}, '🧥 ', h('b', {}, w.wear.title)),
+      w.alert && h('span', { class: 'critical-text' }, `⚠️ ${w.alert.title}`)));
+  return [
+    now,
+    needsPanel(d, { heading: 'h2' }),
+    countdowns(d, 'dash-strip'),
+    tasksPanel(d, { phone: true }),
+    eventsPanel(d, { phone: true }),
+    h('span', { class: 'eyebrow' }, d.night ? 'Tomorrow and after' : 'This week'),
+    daysRow(d, 'dash-days scroll'),
+  ].filter(Boolean);
+}

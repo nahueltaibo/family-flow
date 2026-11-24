@@ -13,8 +13,8 @@ test('a request to join shows its count on Settings and leads Devices, where the
 
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Settings, \d+$/ })).toBeVisible();
-  // Waiting for you stays on Today too.
-  await expect(page.getByRole('region', { name: 'Waiting for you' }).or(page.locator('section.accent', { hasText: 'Waiting for you' }))).toContainText('Ash on “Rowan phone”');
+  // Today's Needs you has it too.
+  await expect(page.getByRole('region', { name: /^Needs you/ }).locator('.need', { hasText: 'Ash on “Rowan phone”' })).toContainText('Device');
 
   await openSettings(page, 'Devices');
   await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Devices, \d+ waiting$/ })).toBeVisible();
@@ -96,7 +96,7 @@ test('Claude and email in Settings has the family’s part; a parent who isn’t
   // A link to Settings opens Today instead.
   await laptop.goto('/#settings/devices');
   await expect(laptop.getByRole('heading', { name: 'Settings' })).toHaveCount(0);
-  await expect(laptop.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await expect(laptop.getByRole('complementary', { name: 'Now' })).toBeVisible();
   await expect(laptop).toHaveURL(/#today$/);
 });
 

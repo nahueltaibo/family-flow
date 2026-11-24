@@ -27,7 +27,7 @@ export default async function weatherRoutes(app) {
     const householdId = request.member.household_id;
     const h = db.prepare('SELECT location_name FROM households WHERE id = ?').get(householdId);
     const row = db.prepare('SELECT * FROM weather WHERE household_id = ?').get(householdId);
-    if (!row) return { location: h.location_name, updatedAt: null, days: {}, wear: null, alert: null };
+    if (!row) return { location: h.location_name, updatedAt: null, days: {}, current: null, wear: null, alert: null, tomorrowWear: null };
     return { location: h.location_name, updatedAt: row.fetched_at, ...summarize(JSON.parse(row.data), todayFor(app, householdId)) };
   });
 
