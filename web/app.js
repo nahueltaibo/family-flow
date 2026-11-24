@@ -1,5 +1,4 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
-import { comingUp, todayCard, wearCard, weekStrip } from './ahead.js';
 import { calendarPanel } from './calendar.js';
 import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, kidTabBar, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
@@ -8,9 +7,9 @@ import { emailPanel } from './me.js';
 import { settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, savingForCard, weekPanel } from './rewards.js';
+import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
-import { greeting, parentToday, parentTodayPhone } from './today.js';
+import { greeting, kidGreeting, kidToday, parentToday, parentTodayPhone } from './today.js';
 
 const view = document.getElementById('view');
 let state = null;
@@ -505,28 +504,21 @@ async function narrowView(ctx, notices, signOut, layout) {
   // The rail carries the avatar, the bell and Done, so the header drops them.
   // A parent's Today has the date in its Now card, so its header greets instead.
   const greets = !kid && section === 'today';
-  const head = h('header', { class: 'narrow-head' },
+  const onKidToday = kid && section === 'today';
+  const head = !(rail && onKidToday) && h('header', { class: 'narrow-head' },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
       h('span', { class: `muted small block${greets ? ' keep' : ''}` }, greets
         ? greeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone)
         : new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
-      h('h1', { class: 'hello' }, `Hi, ${me.name}`)),
+      h('h1', { class: 'hello' }, onKidToday ? kidGreeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone, me.name) : `Hi, ${me.name}`)),
     kid && await starsChip(ctx),
     !rail && notices.button,
     kid && !rail && signOut);
 
   let body;
-  if (section === 'today' && kid) {
-    const [coming, saving, jobs] = await Promise.all([comingUp(ctx), savingForCard(ctx), jobsEntry(ctx, board)]);
-    if (wide) {
-      body = [coming, h('div', { class: 'today-e' },
-        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx)), h('div', { class: 'today-side' }, saving, jobs)),
-        await weekStrip(ctx, { onlyFor: me.id }))];
-    } else {
-      const [wear, day] = await Promise.all([wearCard(ctx), todayCard(ctx, { title: 'My day', onlyFor: me.id, weather: false })]);
-      body = [coming, wear, myTasksPanel(ctx), saving, jobs, day];
-    }
+  if (onKidToday) {
+    body = await kidToday(ctx, { wide, jobs: await jobsEntry(ctx, board) });
   } else if (section === 'today') {
     body = await parentTodayPhone(ctx);
   } else if (section === 'notifications') {
@@ -554,7 +546,7 @@ async function narrowView(ctx, notices, signOut, layout) {
       const menu = kidRail({
         me: [avatar(me, 'avatar-lg'), h('b', {}, me.name)], current: section, onPick: goSection, badges, onDone: () => signOut.click(),
       });
-      return [h('div', { class: 'kid-shell' }, menu, h('div', { class: 'kid-main' }, head, ...body))];
+      return [h('div', { class: 'kid-shell' }, menu, h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body))];
     }
     return [head, ...body, kidTabBar({ current: section, onPick: goSection, badges })].filter(Boolean);
   }

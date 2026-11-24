@@ -85,32 +85,6 @@ export async function myRewardsPanel(ctx) {
     error);
 }
 
-// --- Today: what each kid is saving for -----------------------------------------
-
-/** The cheapest reward a kid can't buy yet. The catalog comes sorted by cost. */
-export const savingFor = (points, items) => items.find((i) => i.cost > points) ?? null;
-
-function goalBar(points, goal, label) {
-  const pct = Math.min(100, Math.round((Math.max(0, points) / goal.cost) * 100));
-  return h('span', { class: 'progress goal-bar', role: 'progressbar', 'aria-label': label, 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 },
-    h('span', { style: `width:${pct}%` }));
-}
-
-/** A kid's Saving for card on Today: the next reward and how far there is to go. */
-export async function savingForCard(ctx) {
-  const me = ctx.state.member;
-  const [mine, { items }] = await Promise.all([api(`/rewards/members/${me.id}`), api('/rewards/catalog')]);
-  const goal = savingFor(mine.points, items);
-  return h('section', { class: 'panel saving-for' },
-    h('h2', {}, 'Saving for'),
-    goal ? [
-      h('div', { class: 'row' }, h('span', { class: 'goal-icon', 'aria-hidden': 'true' }, goal.icon || '🎁'),
-        h('span', { class: 'grow' }, h('b', { class: 'block' }, goal.title), h('span', { class: 'muted small' }, `${goal.cost - mine.points} more ${goal.cost - mine.points === 1 ? 'star' : 'stars'}`)),
-        h('span', { class: 'reward' }, `★ ${goal.cost}`)),
-      goalBar(mine.points, goal, `${mine.points} of ${goal.cost} stars for ${goal.title}`),
-    ] : h('p', { class: 'muted small' }, items.length ? 'You have enough for any reward. Ask for one in Rewards.' : 'No rewards yet. Ask a parent to add some.'));
-}
-
 // --- Parents: balances and requests -------------------------------------------
 
 export async function rewardsPanel(ctx) {

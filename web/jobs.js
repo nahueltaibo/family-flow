@@ -124,7 +124,7 @@ export async function jobsEntry(ctx, loaded) {
   const line = mine ? `You’re on “${mine.title}” for ${starsText(mine.reward.amount)}`
     : board.jobs.some((j) => j.status === 'locked') ? 'Finish your tasks to open it'
       : open ? `${open} ${open === 1 ? 'job' : 'jobs'} for extra stars` : board.jobs.length ? 'Nothing to take right now' : 'No jobs today';
-  return h('section', { class: 'panel job-entry' },
+  return h('div', { class: 'job-entry' },
     h('button', { class: 'list-link', type: 'button', onclick: () => ctx.goSection('jobs') },
       h('span', { class: 'job-icon', 'aria-hidden': 'true' }, '🧰'),
       h('span', { class: 'grow' }, h('b', { class: 'block' }, 'Job board'), h('span', { class: 'muted small' }, line)),

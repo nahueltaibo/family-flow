@@ -45,15 +45,53 @@ test('on a parent’s phone Needs you sits on Today, and Routines has a tab', as
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('a kid’s Today shows Saving for and the Job board where Lists was', async ({ admin, devices }) => {
+test('a kid’s Today on a tablet: the grid, their stars in the well, and no Saving for', async ({ admin, devices }) => {
   const piper = await ensureMember(admin, { name: 'Piper', pin: '6194' });
   await call(admin, 'POST', '/rewards/ledger', { memberId: piper.id, amount: 5, note: 'Head start' });
   await addJob(admin, [piper], 'Feed the fish', { stars: 4, requiredFirst: false });
   const kid = await devices.as(piper, { viewport: { width: 1280, height: 800 } });
-  const saving = kid.locator('section.saving-for');
-  await expect(saving.getByRole('heading', { name: 'Saving for' })).toBeVisible();
-  await expect(saving.getByRole('progressbar')).toBeVisible();
-  await expect(saving).toContainText(/\d+ more stars?/);
-  await expect(kid.locator('.today-side .job-entry')).toContainText('Job board');
-  await expect(kid.getByRole('heading', { name: 'Lists' })).toHaveCount(0);
+  const well = kid.getByRole('complementary', { name: 'Now' });
+  await expect(well.locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
+  const stars = well.getByRole('region', { name: 'My stars' });
+  await expect(stars).toContainText(/★ \d+/);
+  await expect(kid.getByRole('heading', { name: /^(Morning|Afternoon|Evening), Piper$/ })).toBeVisible();
+  await expect(kid.getByText('Saving for')).toHaveCount(0);
+
+  // My day takes a third of the row, My tasks the rest, with the Job board closing it.
+  const day = kid.getByRole('region', { name: /^(My day|Tonight)$/ });
+  const tasks = kid.getByRole('region', { name: /^(My tasks|Before bed)$/ });
+  const [d, t] = [await day.boundingBox(), await tasks.boundingBox()];
+  expect(Math.abs(d.y - t.y)).toBeLessThan(2);
+  expect(t.width / d.width).toBeGreaterThan(1.9);
+  await expect(tasks.locator('.job-entry')).toContainText('Job board');
+  await expect(kid.locator('.dash-days .dash-day')).toHaveCount(5);
+  // Nothing for parents.
+  await expect(kid.getByRole('button', { name: /^\+ Add/ })).toHaveCount(0);
+  await expect(kid.getByRole('region', { name: /^Needs you/ })).toHaveCount(0);
+  expect(await kid.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(800);
+
+  await stars.getByRole('button', { name: '⭐ Rewards' }).click();
+  await expect(kid.getByRole('heading', { name: 'Your rewards' })).toBeVisible();
+});
+
+test('a kid’s Today on a phone: one column in order, and a taken job tinted as theirs', async ({ admin, devices }) => {
+  const piper = await ensureMember(admin, { name: 'Piper', pin: '6194' });
+  await addJob(admin, [piper], 'Sweep the steps', { stars: 3, requiredFirst: false });
+  const kid = await devices.as(piper, { viewport: { width: 390, height: 844 } });
+  await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Job board/ }).click();
+  await kid.locator('section.job-board').getByRole('button', { name: 'I’ll do it: Sweep the steps' }).click();
+  await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(kid.locator('#view > .dash-days')).toBeVisible();
+
+  const order = await kid.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
+  const at = (re) => order.findIndex((x) => re.test(x));
+  const sequence = [/narrow-head/, /^Now$/, /^(My tasks|Before bed)$/, /^(My day|Tonight)$/, /dash-days/, /^Sections$/];
+  expect(sequence.map(at), order.join(' | ')).not.toContain(-1);
+  expect(sequence.map(at)).toEqual([...sequence.map(at)].sort((a, b) => a - b));
+  await expect(kid.getByRole('heading', { name: /^(Morning|Afternoon|Evening), Piper$/ })).toBeVisible();
+
+  const job = kid.locator('.tile[data-s="job"]', { hasText: 'Sweep the steps' });
+  await expect(job).toContainText('Your job');
+  await expect(job.getByRole('button', { name: 'Done: Sweep the steps' })).toBeVisible();
+  expect(await kid.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

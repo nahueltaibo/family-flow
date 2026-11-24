@@ -2,10 +2,11 @@
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
 import { typeLabel } from './ahead.js';
-import { action, clock, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
+import { action, clock, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const DAYS_AHEAD = 6;
+const KID_DAYS = 5;
 const COUNTDOWNS = 3;
 const EVENTS_PER_DAY = 3;
 // The next event gets an "In 20 min" chip once it's this close.
@@ -80,6 +81,7 @@ function foldOnOverflow(box, pastRows, button) {
 /** One read for the whole page. A part that fails just shows empty. */
 async function load(ctx) {
   const me = ctx.state.member;
+  const kid = me.role === 'kid';
   const today = ctx.tasks.today;
   const to = addDays(today, DAYS_AHEAD);
   const [events, weather, days, upcoming, rewards, devices] = await Promise.all([
@@ -87,13 +89,16 @@ async function load(ctx) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
-    api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
+    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
+      : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
     ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
   const now = Date.parse(ctx.tasks.now) || Date.now();
   const tz = ctx.state.household.timezone;
   const night = isNight(now, { start: ctx.state.nightStart, end: ctx.state.nightEnd }, tz);
-  const sorted = events.sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? ''));
+  // A kid sees their own events and the family's.
+  const theirs = kid ? events.filter((o) => o.source === 'feed' || !o.memberIds.length || o.memberIds.includes(me.id)) : events;
+  const sorted = theirs.sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? ''));
   return {
     ctx, me, today, tz, now, night, weather, days, upcoming, rewards,
     events: sorted,
@@ -235,7 +240,7 @@ function eventRow(d, o, date, { compact = false } = {}) {
       : h('span'));
 }
 
-function eventsPanel(d, { phone = false } = {}) {
+function eventsPanel(d, { phone = false, kid = false } = {}) {
   const todays = d.onDay(d.today);
   const tomorrow = addDays(d.today, 1);
   const isPast = (o) => !o.allDay && Date.parse(o.end) <= d.now;
@@ -245,7 +250,7 @@ function eventsPanel(d, { phone = false } = {}) {
     const past = todays.filter(isPast);
     shown = [...past.slice(-PAST_AT_NIGHT), ...todays.filter((o) => !isPast(o))];
   }
-  const title = d.night ? 'Tonight' : 'Today';
+  const title = d.night ? 'Tonight' : kid ? 'My day' : 'Today';
   const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone }));
   const pastRows = shown.map((o, i) => isPast(o) && rows[i]).filter(Boolean);
   const fold = h('button', {
@@ -263,7 +268,7 @@ function eventsPanel(d, { phone = false } = {}) {
   return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
     h('div', { class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
-      h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
+      !kid && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
     scroll);
 }
 
@@ -393,8 +398,8 @@ function dayCard(d, date, i) {
     !events.length && h('span', { class: 'muted small' }, 'Nothing planned'));
 }
 
-function daysRow(d, cls) {
-  return h('div', { class: cls }, Array.from({ length: DAYS_AHEAD }, (_, i) => dayCard(d, addDays(d.today, i + 1), i)));
+function daysRow(d, cls, count = DAYS_AHEAD) {
+  return h('div', { class: cls }, Array.from({ length: count }, (_, i) => dayCard(d, addDays(d.today, i + 1), i)));
 }
 
 // --- Pages -----------------------------------------------------------------------
@@ -415,17 +420,8 @@ export async function parentToday(ctx) {
 /** A phone or tablet: one column, the days scrolling sideways. The page header comes from the caller. */
 export async function parentTodayPhone(ctx) {
   const d = await load(ctx);
-  const w = weatherParts(d);
-  const now = h('section', { class: 'dash-card dash-now-card', 'aria-label': 'Now' },
-    h('span', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
-    w ? h('span', { class: 'dash-now-wx' }, h('span', { 'aria-hidden': 'true' }, w.icon), h('span', { class: 'dash-temp' }, w.temp)) : h('span'),
-    h('span', { class: 'dash-now-date' }, dayName(d.today, { weekday: 'short', month: 'short', day: 'numeric' }), dayChips(d)),
-    w ? h('span', { class: 'muted small dash-now-line' }, w.line) : h('span'),
-    (w?.wear || w?.alert) && h('span', { class: 'dash-now-wear' },
-      w.wear && h('span', {}, '🧥 ', h('b', {}, w.wear.title)),
-      w.alert && h('span', { class: 'critical-text' }, `⚠️ ${w.alert.title}`)));
   return [
-    now,
+    nowCard(d),
     needsPanel(d, { heading: 'h2' }),
     countdowns(d, 'dash-strip'),
     tasksPanel(d, { phone: true }),
@@ -433,4 +429,63 @@ export async function parentTodayPhone(ctx) {
     h('span', { class: 'eyebrow' }, d.night ? 'Tomorrow and after' : 'This week'),
     daysRow(d, 'dash-days scroll'),
   ].filter(Boolean);
+}
+
+/** Clock, weather and what to wear in one card, for a phone. */
+function nowCard(d) {
+  const w = weatherParts(d);
+  return h('section', { class: 'dash-card dash-now-card', 'aria-label': 'Now' },
+    h('span', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
+    w ? h('span', { class: 'dash-now-wx' }, h('span', { 'aria-hidden': 'true' }, w.icon), h('span', { class: 'dash-temp' }, w.temp)) : h('span'),
+    h('span', { class: 'dash-now-date' }, dayName(d.today, { weekday: 'short', month: 'short', day: 'numeric' }), dayChips(d)),
+    w ? h('span', { class: 'muted small dash-now-line' }, w.line) : h('span'),
+    (w?.wear || w?.alert) && h('span', { class: 'dash-now-wear' },
+      w.wear && h('span', {}, '🧥 ', h('b', {}, w.wear.title)),
+      w.alert && h('span', { class: 'critical-text' }, `⚠️ ${w.alert.title}`)));
+}
+
+// --- A kid's Today ---------------------------------------------------------------
+
+/** "Morning, Mia": a kid's greeting, without the "Good". */
+export function kidGreeting(now, tz, name) {
+  const part = greeting(now, tz).slice('Good '.length);
+  return `${part[0].toUpperCase()}${part.slice(1)}, ${name}`;
+}
+
+/** A kid's stars, and the way to spend them. */
+function myStars(d) {
+  const points = d.rewards.members.find((m) => m.memberId === d.me.id)?.points ?? 0;
+  return h('section', { class: 'dash-card my-stars', 'aria-label': 'My stars' },
+    h('div', { class: 'row' }, h('span', { class: 'eyebrow grow' }, 'My stars'),
+      h('button', { class: 'top-chip stars-chip', type: 'button', 'aria-label': `${points} stars, open rewards`, onclick: () => d.ctx.goSection('rewards') }, starsText(points))),
+    h('span', { class: 'muted small' }, 'Spend them on rewards, or keep collecting.'),
+    h('button', { class: 'btn', type: 'button', onclick: () => d.ctx.goSection('rewards') }, '⭐ Rewards'));
+}
+
+/**
+ * A kid's Today in the parent grid: the well with their stars, My day beside My tasks,
+ * and the days ahead. One column on a phone or portrait tablet. `jobs` is the Job board
+ * entry that closes My tasks.
+ */
+export async function kidToday(ctx, { wide, jobs }) {
+  const d = await load(ctx);
+  const tasks = myTasksPanel(ctx, { title: d.night ? 'Before bed' : 'My tasks', entry: jobs });
+  if (!wide) {
+    return [
+      nowCard(d),
+      tasks,
+      eventsPanel(d, { phone: true, kid: true }),
+      countdowns(d, 'dash-strip'),
+      h('span', { class: 'eyebrow' }, d.night ? 'Tomorrow and after' : 'This week'),
+      daysRow(d, 'dash-days scroll'),
+    ].filter(Boolean);
+  }
+  return [h('div', { class: `dash kid-dash${d.night ? ' is-night' : ''}` },
+    h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), myStars(d)),
+    h('div', { class: 'dash-main' },
+      h('header', { class: 'dash-head' },
+        h('div', { class: 'dash-hello' }, h('h1', {}, kidGreeting(d.now, d.tz, d.me.name))),
+        countdowns(d, 'dash-counts')),
+      h('div', { class: 'dash-mid' }, eventsPanel(d, { kid: true }), tasks),
+      daysRow(d, 'dash-days', KID_DAYS)))];
 }
