@@ -1,5 +1,5 @@
 import { api, avatar, h } from './dom.js';
-import { starsText } from './tasks.js';
+import { closesIn, starsText } from './tasks.js';
 
 export const loadBoard = (memberId) => api(`/jobs?memberId=${encodeURIComponent(memberId)}`);
 
@@ -8,7 +8,7 @@ const CLAIM = { one: 'One kid', each: 'Each kid' };
 
 /** The one line under a job's title. */
 function meta(job, tz) {
-  const parts = [CLAIM[job.claim], `until ${clock(job.expiresAt, tz)}`];
+  const parts = [CLAIM[job.claim], closesIn(job.expiresAt)];
   if (job.status === 'later') parts.push(`opens at ${clock(job.showAt, tz)}`);
   if (job.status === 'locked') parts.push('your tasks first');
   if (job.status === 'busy') parts.push('finish your job first');
@@ -78,7 +78,7 @@ export async function jobBoardPage(ctx, loaded) {
 
   const held = (job) => h('div', { class: 'job-held' },
     h('div', { class: 'row' }, h('b', { class: 'grow job-title' }, `${job.icon || '🧰'} ${job.title}`), h('span', { class: 'reward' }, starsText(job.reward.amount))),
-    h('span', { class: 'muted small' }, `Taken at ${clock(job.task.showAt, tz)}. Finish by ${clock(job.task.expiresAt, tz)}, or it goes back on the board.`),
+    h('span', { class: 'muted small' }, `Taken at ${clock(job.task.showAt, tz)}. ${closesIn(job.task.expiresAt)}, or it goes back on the board.`),
     h('div', { class: 'row' },
       h('button', {
         class: 'btn btn-primary btn-wide grow', type: 'button', 'aria-label': `Done: ${job.title}`,

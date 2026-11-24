@@ -28,7 +28,7 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(screen.getByPlaceholder('Add to the list')).toHaveCount(0);
 
   const rosaOnScreen = screen.locator('.fkid', { hasText: 'Rosa' });
-  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
+  const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, Closes in / });
   await expect(row).toHaveCSS('border-radius', '12px');
   expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(52);
   await row.click();
@@ -81,6 +81,8 @@ test('the family screen at 1280×800: the parent grid, each kid’s stars, and a
   await expect(screen.getByText('Family Screen · no sign-in')).toBeVisible();
   const events = screen.getByRole('region', { name: /^(Today|Tonight)$/ });
   const tasks = screen.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
+  await expect(events).toBeVisible();
+  await expect(tasks).toBeVisible();
   const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];
   expect(t.width / e.width).toBeGreaterThan(1.9);
   await expect(events.getByRole('button', { name: /\+ Add/ })).toHaveCount(0);
