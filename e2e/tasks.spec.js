@@ -64,7 +64,10 @@ test('a task that needs approval waits for a parent, who approves it', async ({ 
 test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
   await addTask(admin, milo, 'Pack the lunch');
   await page.goto('/');
+  // The confirm only names the task and the kid: nothing is ever past due.
+  const asked = page.waitForEvent('dialog').then((d) => d.message());
   await page.getByRole('button', { name: 'Mark done: Pack the lunch for Milo' }).click();
+  expect(await asked).toBe('Mark “Pack the lunch” done for Milo?');
   await expect(page.getByRole('button', { name: 'Mark done: Pack the lunch for Milo' })).toBeHidden();
 
   const kid = await devices.as(milo);
