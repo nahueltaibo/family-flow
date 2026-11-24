@@ -30,11 +30,61 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+const graphemes = (text) => typeof Intl.Segmenter === 'function'
+  ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment)
+  : Array.from(text);
+const isLetter = (g) => /^[\p{L}\p{N}]/u.test(g);
+const upper = (g) => g.toLocaleUpperCase();
+
+/** A name's words as lists of letters. Emoji and marks drop out, so "🦊 Fox" reads as "Fox". */
+const wordsOf = (name) => String(name ?? '').trim().split(/[\s\-‐–]+/u)
+  .map((w) => graphemes(w).filter(isLetter)).filter((w) => w.length);
+
+/** Two letters for a name: "Mia" → "Mi", "Mary Ann" → "MA". A name with no letters shows its first character. */
+export function initials(name) {
+  const words = wordsOf(name);
+  if (!words.length) return graphemes(String(name ?? '').trim())[0] ?? '?';
+  if (words.length > 1) return upper(words[0][0]) + upper(words.at(-1)[0]);
+  const [first, second = ''] = words[0];
+  return upper(first) + second.toLocaleLowerCase();
+}
+
+/**
+ * Letters for every member of one household, by id. When two members would match, the one listed first
+ * keeps theirs and the other takes the next letter of their name that tells them apart: Max "Ma", Maxine "Mx".
+ */
+export function avatarLetters(members) {
+  const out = new Map();
+  const key = (t) => t.toLocaleLowerCase();
+  const taken = new Set();
+  const natural = members.map((m) => [m, initials(m.name)]);
+  const counts = new Map();
+  for (const [, t] of natural) counts.set(key(t), (counts.get(key(t)) ?? 0) + 1);
+  for (const [m, t] of natural) {
+    let pick = t;
+    if (taken.has(key(t))) {
+      const all = wordsOf(m.name).flat();
+      pick = all.slice(1).map((g) => upper(all[0]) + g.toLocaleLowerCase())
+        .find((c) => !taken.has(key(c)) && !counts.has(key(c))) ?? t;
+    }
+    taken.add(key(pick));
+    out.set(m.id, pick);
+  }
+  return out;
+}
+
+let household = new Map();
+/** Call with the household's members whenever they load, so every avatar tells look-alike names apart. */
+export const useMembers = (members) => { household = avatarLetters(members ?? []); };
+
+/** What an avatar shows: the member's own pick (an emoji), else their letters. */
+export const avatarText = (member) => member.avatar || household.get(member.id) || initials(member.name);
+
 export const avatar = (member, size = '') => h('span', {
   class: `avatar ${size}`,
   style: `background:${member.color}`,
   'aria-hidden': 'true',
-}, member.avatar || member.name.slice(0, 1).toUpperCase());
+}, avatarText(member));
 
 /** A starting name like "Chrome on Windows". The person can change it before asking. */
 export function guessDeviceName(ua = navigator.userAgent) {
