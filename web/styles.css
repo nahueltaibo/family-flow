@@ -695,7 +695,7 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .prow:first-child { border-top: 0; }
 .prow .em { font-size: 22px; line-height: 1; text-align: center; }
 .prow b, .prow small { display: block; }
-.prow small { color: var(--ink-muted); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prow small { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
 .prow .go { color: var(--ink-muted); font-size: 20px; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
 
@@ -736,8 +736,10 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .seen .dot.old { background: var(--warning); }
 .seen.old { color: var(--warning); font-weight: 600; }
 .theme-t { font-size: 14px; color: var(--ink-muted); white-space: nowrap; }
-@media (max-width: 759px) {
+/* Below a laptop the five columns don't fit: each row takes two lines and names wrap. */
+@media (max-width: 1023px) {
   .hide-phone { display: none; }
+  .dev-name b, .dev-name small, .dev-who .t { white-space: normal; }
   .dev-cols { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name btn" "who seen"; gap: 6px 12px; }
   .dev-th, .theme-t { display: none; }
   .dev-name { grid-area: name; }

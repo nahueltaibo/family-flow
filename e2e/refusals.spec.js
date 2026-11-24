@@ -18,6 +18,7 @@ test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   await kid.goto('/#settings/devices');
   await expect(kid.getByRole('heading', { name: /^My tasks/ })).toBeVisible();
   await expect(kid.getByRole('heading', { name: 'Settings' })).toHaveCount(0);
+  await expect(kid).toHaveURL(/#today$/);
 
   // And the API refuses what the page doesn't show.
   const task = { memberId: otis.id, date: await today(admin), title: 'Free stars', showAt: '00:00', expiresAt: '23:59', reward: { amount: 99 } };

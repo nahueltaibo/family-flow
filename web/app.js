@@ -375,7 +375,16 @@ function goSection(key) {
   }
   if (location.hash !== `#${key}`) history.replaceState(null, '', `#${key}`);
   screen = { name: 'picker' };
+  // A new page starts at its top, so its back link is in view.
+  window.scrollTo(0, 0);
   render().catch(() => {});
+}
+
+/** A section this person can't open, from the address or an old visit, shows Today and says so in the address. */
+function fallBackToToday() {
+  section = 'today';
+  sub = '';
+  history.replaceState(null, '', '#today');
 }
 
 window.addEventListener('hashchange', () => {
@@ -433,7 +442,7 @@ async function homeView() {
   };
   if (!shell) return narrowView(ctx, notices, signOut, layout);
 
-  if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
+  if (!sectionsFor(me.role).some((s) => s.key === section)) fallBackToToday();
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const content = section === 'today' ? await todayPage(ctx)
     : section === 'settings' ? await settingsPage(ctx)
@@ -488,7 +497,7 @@ async function narrowView(ctx, notices, signOut, layout) {
   const me = ctx.state.member;
   const kid = me.role === 'kid';
   const allowed = kid ? KID_SECTIONS.map((s) => s.key) : [...sectionsFor(me.role).map((s) => s.key), 'more'];
-  if (!allowed.includes(section)) section = 'today';
+  if (!allowed.includes(section)) fallBackToToday();
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const wide = layout === 'laptop' || layout === 'wide';
   const rail = kid && wide;

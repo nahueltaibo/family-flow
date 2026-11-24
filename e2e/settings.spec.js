@@ -97,6 +97,7 @@ test('Claude and email in Settings has the family’s part; a parent who isn’t
   await laptop.goto('/#settings/devices');
   await expect(laptop.getByRole('heading', { name: 'Settings' })).toHaveCount(0);
   await expect(laptop.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await expect(laptop).toHaveURL(/#today$/);
 });
 
 test.describe('on a phone', () => {
