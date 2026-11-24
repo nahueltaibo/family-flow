@@ -128,7 +128,7 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   await expect(pills.getByRole('button', { name: /^Bram ·/ })).toHaveAttribute('aria-pressed', 'true');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   // The week scrolls inside its own strip, the page doesn't.
-  expect(await phone.locator('.days-strip').evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).scrollSnapType.startsWith('x'))).toBe(true);
+  await expect.poll(() => phone.locator('.days-strip').evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).scrollSnapType.startsWith('x'))).toBe(true);
 
   const tabs = phone.getByRole('navigation', { name: 'Sections' });
   await expect(tabs.getByRole('button')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'More']);
