@@ -99,6 +99,8 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
   await addTask(admin, ezra, 'Fold the towels');
   const sasha = await ensureMember(admin, { name: 'Sasha', role: 'parent', pin: '7351' });
   const phone = await devices.as(sasha, { viewport: { width: 390, height: 844 } });
+  // The order is read once, so wait until Today has drawn its last part.
+  await expect(phone.locator('#view > .dash-days')).toBeVisible();
 
   const order = await phone.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
