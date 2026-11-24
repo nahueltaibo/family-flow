@@ -128,6 +128,8 @@ test('spending points: a request holds them, a parent approves or says not now',
   assert.match(tooMuch.json().error, /350 more stars/);
 
   const first = (await kid.device.post('/api/v1/rewards/requests', { catalogId: movie.id })).json().request;
+  // Parents see which reward is asked for, so the shop can mark it.
+  assert.equal((await admin.get('/api/v1/rewards/overview')).json().requests[0].catalogId, movie.id);
   // 50 points, 30 already held: a second movie doesn't fit.
   assert.equal((await kid.device.post('/api/v1/rewards/requests', { catalogId: movie.id })).statusCode, 409);
   assert.equal((await rewardsOf(kid.device, kid.id)).availablePoints, 20);
@@ -200,6 +202,13 @@ test('the week sums up tasks, rewards and spending per kid', async () => {
   assert.equal(s.late, undefined);
   assert.equal(s.earned, 25);
   assert.equal(s.spent, 15);
+
+  // The overview's weekly change counts every star in and out since Monday, corrections too.
+  await admin.post('/api/v1/rewards/ledger', { memberId: kid.id, amount: -3, note: 'Oops' });
+  const row = (await admin.get('/api/v1/rewards/overview')).json().members.find((m) => m.memberId === kid.id);
+  assert.equal(row.weekChange, 25 - 15 - 3);
+  clock.set('2026-11-30T15:00:00Z'); // the next Monday starts at zero
+  assert.equal((await admin.get('/api/v1/rewards/overview')).json().members.find((m) => m.memberId === kid.id).weekChange, 0);
 
   assert.equal((await admin.get('/api/v1/rewards/week?start=2026-11-30')).json().members[0].tasks, 0);
   assert.equal((await kid.device.get('/api/v1/rewards/week')).statusCode, 403);

@@ -102,6 +102,13 @@ export function streak(db, memberId, today) {
   return n;
 }
 
+/** How a member's stars moved since Monday began in the family's timezone: earned, spent, taken and corrected. */
+export function weekChange(app, memberId, householdId, today) {
+  const { timezone } = app.db.prepare('SELECT timezone FROM households WHERE id = ?').get(householdId);
+  const from = new Date(zonedToUtc(weekStart(today), '00:00', timezone)).toISOString();
+  return app.db.prepare('SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND created_at >= ?').get(memberId, from).n;
+}
+
 export function memberRewards(app, member, today) {
   return {
     memberId: member.id,

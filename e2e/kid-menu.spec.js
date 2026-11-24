@@ -19,7 +19,7 @@ test('from 1024 px a kid moves between sections on a rail, and Done signs out', 
   await expect(kid.getByRole('button', { name: /Back/ })).toHaveCount(0);
 
   await rail.getByRole('button', { name: 'Rewards', exact: true }).click();
-  await expect(kid.getByRole('heading', { name: 'Your rewards' })).toBeVisible();
+  await expect(kid.getByRole('region', { name: 'Your rewards' })).toBeVisible();
   await rail.getByRole('button', { name: /^Notifications/ }).click();
   await expect(rail.getByRole('button', { name: /^Notifications/ })).toHaveAttribute('aria-current', 'page');
 

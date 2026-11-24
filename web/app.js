@@ -7,7 +7,7 @@ import { emailPanel } from './me.js';
 import { COLORS, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
+import { myRewardsPanel, rewardsActions, rewardsPage } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
 import { greeting, kidGreeting, kidToday, parentToday, parentTodayPhone } from './today.js';
 
@@ -579,10 +579,12 @@ async function homeView() {
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const content = section === 'today' ? await parentToday(ctx)
     : section === 'settings' ? await settingsPage(ctx)
+      : section === 'rewards' ? await rewardsPage(ctx)
       : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
       layout, { full: section === 'calendar' || section === 'activity' });
   // Today carries its own greeting in its grid; other sections get the bar.
-  const top = section !== 'today' && h('header', { class: 'topbar' },
+  const top = section === 'rewards' ? h('header', { class: 'topbar page-bar' }, h('h1', {}, 'Rewards'), ...rewardsActions(ctx), notices.button)
+    : section !== 'today' && h('header', { class: 'topbar' },
     h('div', { class: 'topbar-hello' },
       h('span', { class: 'muted small block' }, new Date(`${ctx.tasks.today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })),
       h('h1', {}, `Hi, ${me.name}`)),
@@ -644,7 +646,12 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
   const greets = !kid && current === 'today';
   const onKidToday = kid && current === 'today';
   const stars = kid ? await starsChip(ctx) : null;
-  const head = !(rail && onKidToday && wide) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
+  const head = current === 'rewards' ? h('header', { class: 'page-bar' },
+    kid && !rail && avatar(me, 'avatar-lg'),
+    h('h1', {}, 'Rewards'),
+    !(kid && rail) && notices.button,
+    kid ? !rail && signOut : rewardsActions(ctx))
+    : !(rail && onKidToday && wide) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
       h('span', { class: `muted small block${greets ? ' keep' : ''}` }, greets
@@ -668,10 +675,12 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
     body = [await settingsPage(ctx)];
   } else if (kid && current === 'jobs') {
     body = await jobBoardPage(ctx, board);
+  } else if (kid && current === 'rewards') {
+    body = (await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])).filter(Boolean);
   } else if (kid) {
-    const panels = current === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
-      : [await calendarPanel(ctx)];
-    body = [columns(panels, layout)];
+    body = [columns([await calendarPanel(ctx)], layout)];
+  } else if (current === 'rewards') {
+    body = [await rewardsPage(ctx)];
   } else {
     body = [columns(await sectionPanels(current, ctx, layout), layout, { full: current === 'calendar' || current === 'activity' })];
   }
@@ -710,7 +719,6 @@ async function sectionPanels(key, ctx, layout) {
       const [routines, days] = await Promise.all([api('/routines').then((r) => r.routines), api(`/days?from=${from}&to=${to}`).then((r) => r.days)]);
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
-    case 'rewards': return Promise.all([rewardsPanel(ctx), catalogPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
     case 'claude': return Promise.all([claudePanel(ctx), emailPanel(ctx)]);
     case 'activity': return [activityPanel((await api('/audit')).entries)];
     default: return [];

@@ -373,7 +373,7 @@ button.wg-event, button.wg-chip { cursor: pointer; }
 
 
   /* Forms open as a side panel, so the page stays in view while typing. */
-  .app-shell.drawer-open form.subform:not(.keep-inline) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 4; width: min(440px, 100vw); overflow-y: auto; padding: 24px; background: var(--surface-raised); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 12%); }
+  .app-shell.drawer-open form.subform:not(.keep-inline), .app-shell.drawer-open .rw-sheet > .subform { position: fixed; top: 0; right: 0; bottom: 0; z-index: 4; width: min(440px, 100vw); overflow-y: auto; padding: 24px; background: var(--surface-raised); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -8px 0 24px rgb(0 0 0 / 12%); }
   .app-shell.drawer-open .shell-main { padding-right: 472px; }
   /* The page beside an open side panel is narrower, so its columns fold. */
   .app-shell.drawer-open .columns { grid-template-columns: minmax(0, 1fr); }
@@ -901,3 +901,106 @@ body.on-screen .fscreen .kidc { padding: var(--lane-pad); background: var(--surf
   .fscreen { grid-template-columns: 360px minmax(0, 1fr); }
 }
 .fscreen .live-dot { margin-left: auto; }
+
+/* --- Rewards: a title bar, kids as cards, the shop beside This week. Laid out by the page's own
+   width (container rewards), not the window's, so an open side panel folds it like a narrower screen. --- */
+.page-bar { display: flex; align-items: center; gap: var(--s2); min-height: 52px; }
+.page-bar h1 { flex: 1; min-width: 0; font: 600 var(--step-2)/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-bar > .btn { flex: none; margin: 0; padding: 0 14px; font-size: 15px; }
+@media (max-width: 639px) {
+  .page-bar > .avatar-lg { width: var(--tap); height: var(--tap); font-size: 18px; }
+  .page-bar > .btn { padding: 0 12px; font-size: 14px; }
+}
+.link-btn { min-height: var(--tap); padding: 0 4px; border: 0; background: none; color: var(--accent); font: 600 14px/20px var(--font-sans); cursor: pointer; }
+.chip-points { background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chev { color: var(--ink-muted); font-size: 22px; line-height: 1; }
+.bar { display: block; height: 8px; border-radius: 999px; background: var(--surface-sunken); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 999px; background: var(--points); }
+.btn.btn-sm { min-height: 36px; padding: 0 12px; margin: 0; font-size: 14px; }
+.btn.icon-btn { width: var(--tap); padding: 0; }
+.btn.icon-btn.btn-sm { width: 36px; }
+
+/* A list whose whole row is the tap target; the chevron says it opens. */
+.list { display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.row-link { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 56px; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.row-link:first-child { border-top: 0; }
+.row-link:hover, .shop-item:hover, .rw-kid:hover { background: var(--surface-sunken); }
+.row-link .em { width: 32px; text-align: center; font-size: 22px; line-height: 1; }
+.row-link b { display: block; font-size: 15px; line-height: 20px; }
+.row-link .meta { display: block; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.row-link:focus-visible, .shop-item:focus-visible, .rw-kid:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.table th, .table td { padding: 6px 4px; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table thead th { font: 600 12px/16px var(--font-sans); letter-spacing: .6px; text-transform: uppercase; color: var(--ink-muted); }
+.table tbody > tr > * { border-top: 1px solid var(--line); }
+.table tbody th { max-width: 9em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+
+.rw-page { container: rewards / inline-size; display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.rw-page .panel { padding: var(--card-pad); gap: var(--s2); }
+.rw-ask-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; padding-top: var(--s2); border-top: 1px solid var(--line); }
+.rw-asks .eyebrow + .rw-ask-row { border-top: 0; padding-top: 0; }
+.rw-ask-row .em { font-size: 24px; }
+.rw-ask-buttons { grid-column: 2; }
+.rw-ask-buttons .btn { margin: 0; }
+
+/* Kids: one card each, side by side. Narrow cards stack avatar, name and stars; wide ones lie down. */
+.rw-kids { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: var(--s2); }
+.rw-kid { flex-direction: column; align-items: center; gap: 2px; min-width: 0; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+.rw-page .rw-kid { padding: 10px 6px; }
+.rw-kid-name { display: flex; flex-direction: column; align-items: center; }
+.rw-kid-meta { display: none; }
+.rw-kid .stars { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--points-soft); color: var(--points); font: 600 14px/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container rewards (min-width: 600px) {
+  .rw-kids { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+  .rw-page .rw-kid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; text-align: left; }
+  .rw-kid-name { align-items: flex-start; }
+  .rw-kid-meta { display: block; }
+  .rw-kid-change { display: none; }
+  .rw-ask-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rw-ask-buttons { grid-column: 3; }
+}
+
+/* The shop: rows on a phone, tiles in an autogrid once there's room. */
+.rw-shop { container: shop / inline-size; }
+.rw-page .rw-shop { padding: 0; gap: 0; overflow: hidden; }
+.rw-shop-head { padding: 4px 4px 0 12px; }
+.rw-empty { padding: 0 12px 12px; }
+.shop-items { display: flex; flex-direction: column; }
+.shop-item { width: 100%; min-width: 0; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; min-height: 56px; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.shop-item .ic { font-size: 22px; line-height: 1; text-align: center; }
+.shop-item b { display: block; font-size: 15px; line-height: 20px; }
+@container shop (min-width: 480px) {
+  .shop-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--s2); padding: 4px 12px 12px; }
+  .shop-item { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: 'ic t chev' 'ic p chev'; row-gap: 2px; min-height: 64px; padding: 8px 10px; border: 2px solid var(--line); border-radius: var(--radius-md); }
+  .shop-item .ic { grid-area: ic; }
+  .shop-item .t { grid-area: t; align-self: end; }
+  .shop-item .chip-points { grid-area: p; justify-self: start; align-self: start; }
+  .shop-item .chev { grid-area: chev; }
+  .shop-item .ic { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 26px; }
+  .shop-item b { font-size: 16px; }
+}
+
+.rw-main { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+@container rewards (min-width: 820px) {
+  .rw-main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr); align-items: start; }
+}
+.rw-week-head .btn { margin: 0; }
+
+/* A kid's rewards: stars once with the next goal, then the shop as tiles with the button on the right. */
+.rw-balance { font: 600 36px/40px var(--font-display); color: var(--points); font-variant-numeric: tabular-nums; }
+.rw-mine .tile { grid-template-columns: 48px minmax(0, 1fr) auto; }
+.rw-mine .tile .btn { margin: 0; min-height: 40px; padding: 0 16px; font-size: 15px; }
+.rw-soon { padding: 0 8px; }
+.rw-mine .history { padding: 4px var(--card-pad); gap: 0; }
+
+/* Forms open in a sheet from the bottom; from 1024 px the shell turns it into the side panel. */
+.rw-sheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; background: rgb(0 0 0 / 45%); }
+.rw-sheet > .subform { width: min(560px, 100%); max-height: 88vh; max-height: 88dvh; overflow-y: auto; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface-raised); box-shadow: 0 -8px 24px rgb(0 0 0 / 18%); }
+.rw-sheet .form-title { margin-top: 0; }
+@media (min-width: 1024px) {
+  .app-shell .rw-sheet { display: contents; }
+  .app-shell .rw-sheet > .subform { max-height: none; }
+}
+/* The week table scrolls inside its card on a narrow phone, never the page. */
+.table-scroll { min-width: 0; overflow-x: auto; }
