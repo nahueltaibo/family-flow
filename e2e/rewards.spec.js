@@ -1,5 +1,6 @@
 import { call, ensureMember, expect, openSection, test } from './fixtures.js';
 
+const catalogPanel = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'What stars buy' }) });
 const rewardsPanel = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'Rewards', exact: true }) });
 
 test('a kid asks for a starter reward and a parent approves it', async ({ page, admin, devices }) => {
@@ -54,31 +55,60 @@ test('a parent adjusts stars, and an adjustment below 0 is refused', async ({ pa
   await expect(row).toContainText('★ 12');
 });
 
-test('a parent adds, edits and removes a reward', async ({ page }) => {
+test('a parent adds, edits and removes a reward and its star cost', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Rewards');
-  const panel = rewardsPanel(page);
-  await panel.getByText(/^Things stars buy/).click();
-  await expect(panel.getByText('Screen time, 15 min · ★ 15')).toBeVisible();
-  await expect(panel.getByText('$1 to spend · ★ 100')).toBeVisible();
+  const panel = catalogPanel(page);
+  await expect(panel.locator('.item', { hasText: 'Screen time, 15 min' })).toContainText('= 15 stars');
+  await expect(panel.locator('.item', { hasText: '$1 to spend' })).toContainText('= 100 stars');
 
-  await panel.getByRole('button', { name: 'Add something' }).click();
+  await panel.getByRole('button', { name: 'Add a reward' }).click();
   let form = panel.locator('form.subform');
-  await form.getByLabel('What it is').fill('Pick the movie');
-  await form.getByLabel('Stars it costs').fill('30');
-  await form.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(panel.getByText('Pick the movie · ★ 30')).toBeVisible();
+  await form.getByLabel('What the kid gets').fill('Pick the movie');
+  await form.getByRole('radio', { name: '🎬' }).click();
+  await form.getByLabel('Cost in stars').fill('30');
+  await expect(form.locator('.take-preview')).toHaveText('🎬 Pick the movie = 30 stars');
+  await form.getByRole('button', { name: 'Add reward' }).click();
+  const movie = panel.locator('.item', { hasText: 'Pick the movie' });
+  await expect(movie).toContainText('= 30 stars');
 
-  await panel.locator('.item', { hasText: 'Pick the movie' }).getByRole('button', { name: 'Edit' }).click();
+  await panel.getByRole('button', { name: 'Edit Pick the movie' }).click();
   form = panel.locator('form.subform');
-  await form.getByLabel('Stars it costs').fill('40');
+  await form.getByLabel('Cost in stars').fill('0');
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByText('Pick the movie · ★ 40')).toBeVisible();
+  await expect(form).toBeVisible();
+  await form.getByLabel('Cost in stars').fill('40');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(movie).toContainText('= 40 stars');
 
-  await panel.locator('.item', { hasText: 'Pick the movie' }).getByRole('button', { name: 'Edit' }).click();
+  await panel.getByRole('button', { name: 'Edit Pick the movie' }).click();
   await panel.locator('form.subform').getByRole('button', { name: 'Remove' }).click();
-  await expect(panel.getByText(/Pick the movie/)).toHaveCount(0);
-  await expect(panel.getByText('Screen time, 15 min · ★ 15')).toBeVisible();
+  await expect(movie).toHaveCount(0);
+  await expect(panel.locator('.item', { hasText: 'Screen time, 15 min' })).toContainText('= 15 stars');
+});
+
+test('a parent who isn’t the admin sets a reward’s price on a phone, and the kid sees it', async ({ admin, devices }) => {
+  const sage = await ensureMember(admin, { name: 'Sage', role: 'parent', pin: '5173' });
+  const ember = await ensureMember(admin, { name: 'Ember', pin: '6284' });
+  const phone = await devices.as(sage, { viewport: { width: 390, height: 844 } });
+  await phone.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Rewards' }).click();
+  const panel = catalogPanel(phone);
+  await panel.getByRole('button', { name: 'Add a reward' }).click();
+  const form = panel.locator('form.subform');
+  await form.getByLabel('What the kid gets').fill('Ice cream trip');
+  await form.getByRole('radio', { name: '🍦' }).click();
+  await form.getByLabel('Cost in stars').fill('25');
+  await form.getByRole('button', { name: 'Add reward' }).click();
+  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toContainText('= 25 stars');
+
+  const kid = await devices.as(ember);
+  await kid.getByRole('button', { name: '0 stars, open rewards' }).click();
+  await expect(kid.locator('.item', { hasText: 'Ice cream trip' })).toContainText('★ 25 · 25 more to go');
+  await expect(kid.getByRole('button', { name: 'Add a reward' })).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Edit Ice cream trip' }).click();
+  await panel.locator('form.subform').getByRole('button', { name: 'Remove' }).click();
+  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toHaveCount(0);
 });
 
 test('a parent takes stars by house rule, and the kid sees why', async ({ page, admin, devices }) => {

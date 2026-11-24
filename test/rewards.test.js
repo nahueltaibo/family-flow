@@ -214,3 +214,26 @@ test('a new family starts with screen time and money rewards it can change or re
   assert.equal((await admin.delete(`/api/v1/rewards/catalog/${items[0].id}`)).statusCode, 204);
   assert.deepEqual((await admin.get('/api/v1/rewards/catalog')).json().items.map((i) => i.cost), [120]);
 });
+
+test('a parent who isn’t the admin sets a reward and its star cost, and a kid can’t', async () => {
+  const { app, admin, kid } = await family();
+  const sam = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '8642' });
+
+  const added = await sam.device.post('/api/v1/rewards/catalog', { title: '$1 to spend', icon: '💵', cost: 40 });
+  assert.equal(added.statusCode, 201);
+  const item = added.json().item;
+  assert.deepEqual([item.title, item.icon, item.cost], ['$1 to spend', '💵', 40]);
+  assert.equal((await sam.device.patch(`/api/v1/rewards/catalog/${item.id}`, { title: '15 min of screen time', icon: '📱', cost: 10 })).json().item.cost, 10);
+
+  assert.equal((await kid.device.post('/api/v1/rewards/catalog', { title: 'Cake', cost: 1 })).statusCode, 403);
+  assert.equal((await kid.device.patch(`/api/v1/rewards/catalog/${item.id}`, { cost: 1 })).statusCode, 403);
+  assert.equal((await kid.device.delete(`/api/v1/rewards/catalog/${item.id}`)).statusCode, 403);
+  assert.equal((await kid.device.get('/api/v1/rewards/catalog')).json().items.find((i) => i.id === item.id).cost, 10);
+
+  for (const cost of [0, -5, 1.5, 'forty', null, 100001]) {
+    assert.equal((await sam.device.post('/api/v1/rewards/catalog', { title: 'Bad', cost })).statusCode, 400, `cost ${cost}`);
+    assert.equal((await sam.device.patch(`/api/v1/rewards/catalog/${item.id}`, { cost })).statusCode, 400, `cost ${cost}`);
+  }
+  assert.equal((await sam.device.post('/api/v1/rewards/catalog', { title: '', cost: 5 })).statusCode, 400);
+  assert.equal((await sam.device.post('/api/v1/rewards/catalog', { title: 'Cash', cost: 5, minutes: 15 })).statusCode, 400);
+});
