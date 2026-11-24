@@ -60,8 +60,10 @@ test('a task that needs approval waits for a parent, who approves it', async ({ 
   await expect(page.locator('.kidc', { hasText: 'Milo' })).not.toContainText('Tidy the desk');
   await asking.getByRole('button', { name: 'Approve' }).click();
   await expect(asking).toHaveCount(0);
-  // Approved, it joins the kid's done line.
-  await expect(page.locator('.kidc', { hasText: 'Milo' }).locator('.fold')).toContainText('Tidy the desk');
+  // Approved, it folds in with the kid's finished tasks.
+  const miloCard = page.locator('.kidc', { hasText: 'Milo' });
+  await miloCard.locator('.fold').click();
+  await expect(miloCard.locator('.tk[data-s="done"]', { hasText: 'Tidy the desk' })).toBeVisible();
 
   await kid.reload();
   await expect(await doneCard(kid, 'Tidy the desk')).toContainText('Done · approved');

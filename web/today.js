@@ -53,6 +53,30 @@ export function needsList({ tasks, requests, devices, members }) {
   ];
 }
 
+/** The line a kid's finished tasks fold behind. */
+export const doneFold = (n, open) => `✓ ${n} completed · ${open ? 'hide' : 'show'}`;
+
+/** The line the day's finished events fold behind, when the day doesn't fit. */
+export const earlierFold = (n) => `↑ ${n} earlier ${n === 1 ? 'event' : 'events'} · show`;
+
+/** Fold the finished events only when there are some and the list overflows its box. */
+export const foldsEarlier = ({ past, scrollHeight, clientHeight }) => past > 0 && scrollHeight > clientHeight + 1;
+
+/**
+ * Hides `pastRows` behind `button` once `box` turns out to overflow. It's measured after
+ * layout, and only where the box scrolls: a list that grows with the page always fits.
+ */
+function foldOnOverflow(box, pastRows, button) {
+  if (!pastRows.length || typeof ResizeObserver === 'undefined') return;
+  const seen = new ResizeObserver(() => {
+    seen.disconnect();
+    if (earlierShown || getComputedStyle(box).overflowY !== 'auto' || !foldsEarlier({ past: pastRows.length, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight })) return;
+    pastRows.forEach((r) => { r.hidden = true; });
+    button.hidden = false;
+  });
+  seen.observe(box);
+}
+
 /** One read for the whole page. A part that fails just shows empty. */
 async function load(ctx) {
   const me = ctx.state.member;
@@ -222,23 +246,34 @@ function eventsPanel(d, { phone = false } = {}) {
     shown = [...past.slice(-PAST_AT_NIGHT), ...todays.filter((o) => !isPast(o))];
   }
   const title = d.night ? 'Tonight' : 'Today';
+  const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone }));
+  const pastRows = shown.map((o, i) => isPast(o) && rows[i]).filter(Boolean);
+  const fold = h('button', {
+    class: 'fold', type: 'button', 'aria-expanded': 'false', hidden: true,
+    onclick: () => { earlierShown = true; pastRows.forEach((r) => { r.hidden = false; }); fold.hidden = true; },
+  }, earlierFold(pastRows.length));
+  const scroll = h('div', { class: 'dash-scroll' },
+    fold,
+    rows,
+    !shown.length && h('p', { class: 'muted small' }, d.night ? 'Nothing else tonight.' : 'Nothing on the calendar today.'),
+    d.night && h('div', { class: 'eyebrow dash-sub' }, `Tomorrow · ${shortDay(tomorrow)}`),
+    d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone })),
+    d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.'));
+  foldOnOverflow(scroll, pastRows, fold);
   return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
     h('div', { class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
       h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
-    h('div', { class: 'dash-scroll' },
-      shown.map((o) => eventRow(d, o, d.today, { compact: phone })),
-      !shown.length && h('p', { class: 'muted small' }, d.night ? 'Nothing else tonight.' : 'Nothing on the calendar today.'),
-      d.night && h('div', { class: 'eyebrow dash-sub' }, `Tomorrow · ${shortDay(tomorrow)}`),
-      d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone })),
-      d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.')));
+    scroll);
 }
 
 // --- Kids' tasks -----------------------------------------------------------------
 
-// Whose finished tasks are unfolded, and which kid the phone's pill pair shows.
+// Whose finished tasks are unfolded, which kid the phone's pill pair shows, and whether
+// the day's earlier events were shown.
 const openDone = new Set();
 let pickedKid = null;
+let earlierShown = false;
 
 /** One task's row and the buttons a parent gets for it, shared by today's cards and Yesterday. */
 function taskRows(d, m, error) {
@@ -295,7 +330,7 @@ function kidCard(d, m, error) {
     done.length > 0 && h('button', {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
       onclick: () => { if (unfolded) openDone.delete(m.id); else openDone.add(m.id); d.ctx.rerender(); },
-    }, `✓ ${done.map((t) => t.title).join(', ')}`),
+    }, doneFold(done.length, unfolded)),
     unfolded && done.map(row),
     // Open first, then later, then missed: what can still be done comes first.
     ['open', 'upcoming', 'missed'].flatMap((state) => rest.filter((t) => t.state === state)).map(row),

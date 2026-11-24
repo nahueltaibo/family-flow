@@ -171,7 +171,7 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },
-    h('div', { class: 'side-brand' }, h('span', { class: 'brand-mark' }), h('b', { class: 'side-label' }, household)),
+    h('div', { class: 'side-brand' }, h('img', { class: 'brand-mark', src: '/icons/icon-192.png', alt: '', width: 32, height: 32 }), h('b', { class: 'side-label' }, household)),
     h('nav', { class: 'side-nav', 'aria-label': 'Sections' },
       sections.filter((s) => s !== settings).map(link),
       (onSignOut || settings) && h('div', { class: 'side-end' },
