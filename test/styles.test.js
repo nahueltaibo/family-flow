@@ -43,13 +43,13 @@ test('six type steps, each with a px size for browsers without container units',
   const fluid = tokens.slice(tokens.indexOf('@supports (width: 1cqi)'));
   for (const step of ['--step-1', '--step-2', '--step-3', '--step-4', '--gutter']) assert.match(fluid, new RegExp(`${step}: clamp\\(`), step);
   // No literal font size is left on Today's headings and clock.
-  for (const rule of ['.dash-h2 {', '.dash-clock {', '.dash-temp {', '.kidc-head b {']) assert.match(block(rule), /var\(--step-/, rule);
+  for (const rule of ['.dash-h2 {', '.dash-clock {', '.dash-temp {', '\n.kidc-head b {']) assert.match(block(rule), /var\(--step-/, rule);
 });
 
 test('Today uses the tighter spacing defaults', () => {
   assert.match(block('--font-sans:', tokens), /--card-pad: var\(--s3\);\s+--card-gap: var\(--s2\);\s+--lane-pad: var\(--s2\);\s+--row-gap: 6px;/);
   assert.match(block('.dash-panel {'), /padding: var\(--card-pad\)/);
-  assert.match(block('.kidc {'), /gap: var\(--row-gap\); padding: var\(--lane-pad\)/);
+  assert.match(block('\n.lane {'), /gap: var\(--row-gap\); padding: var\(--lane-pad\)/);
 });
 
 test('a theme picked on the device sets every colour the system theme does', () => {
@@ -107,4 +107,14 @@ test('one shell for every role: bars are rows and columns of a grid, never fixed
   }
   // No page padding left over for a fixed bar to sit in.
   assert.doesNotMatch(css, /with-tabbar|with-kid-tabs|kid-rail-on|kid-shell/);
+});
+
+test('the wall display puts kids two across past three, in the wider half of the row', () => {
+  const rows = block('.kid-rows {', display);
+  assert.match(rows, /grid-template-columns: repeat\(var\(--cols, 1\), minmax\(0, 1fr\)\)/);
+  assert.match(block('.middle.many-kids {', display), /minmax\(0, 1fr\) minmax\(0, 1.15fr\)/);
+  assert.match(block('.stars.compact .star-rows {', display), /gap: 6px/);
+  assert.match(read('display.js'), /const kidColumns = \(kids\) => \(kids > 3 \? 2 : 1\);/);
+  // The Pi's browser may lack container units and clamp(), so the display keeps px sizes.
+  assert.doesNotMatch(display, /clamp\(|cqi|var\(--step-/);
 });

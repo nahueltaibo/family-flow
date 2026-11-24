@@ -1,7 +1,7 @@
 // A parent's Today, in the wall display's grid: a well with the clock, weather and what needs
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
-import { cluster } from './ui.js';
+import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
 import { action, clock, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
 
@@ -325,16 +325,10 @@ function kidCard(d, m, error) {
   const points = d.rewards.members.find((r) => r.memberId === m.id)?.points;
   const unfolded = openDone.has(m.id);
   const row = taskRows(d, m, error);
-  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  return h('div', { class: 'kidc', 'data-member': m.id },
+  return h('div', { class: 'lane kidc', 'data-member': m.id },
     h('header', { class: 'kidc-head' },
-      avatar(m),
-      h('span', { class: 'grow' },
-        h('b', { class: 'block' }, `${m.name} · ${s.done} of ${s.total}`),
-        h('span', {
-          class: 'progress', role: 'progressbar', 'aria-label': `${m.name}: ${s.done} of ${s.total} done`,
-          'aria-valuemin': '0', 'aria-valuemax': String(s.total), 'aria-valuenow': String(s.done),
-        }, h('span', { style: `width:${pct}%;background:${m.color}` }))),
+      ring(m, s.done, s.total),
+      h('b', { class: 'grow' }, `${m.name} · ${s.done} of ${s.total}`),
       points != null && h('span', { class: 'reward' }, starsText(points))),
     done.length > 0 && h('button', {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
@@ -365,11 +359,7 @@ function tasksPanel(d, { phone = false } = {}) {
   if (!people.some((m) => m.id === pickedKid)) pickedKid = people[0]?.id ?? null;
   const shown = phone ? people.filter((m) => m.id === pickedKid) : people;
   const title = tasksTitle(d.now, d.night, d.tz);
-  const pills = phone && people.length > 1 && h('div', { class: 'kid-pills', role: 'group', 'aria-label': 'Whose tasks' }, people.map((m) => {
-    const s = summarize(ctx.tasks.tasks.filter((t) => t.memberId === m.id));
-    return h('button', { type: 'button', 'aria-pressed': String(m.id === pickedKid), onclick: () => { pickedKid = m.id; ctx.rerender(); } },
-      avatar(m, 'avatar-sm'), `${m.name} · ${s.done}/${s.total}`);
-  }));
+  const pills = phone && people.length > 1 && kidSwitch(people, ctx.tasks.tasks, pickedKid, (id) => { pickedKid = id; ctx.rerender(); });
   return h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
     cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
@@ -377,9 +367,22 @@ function tasksPanel(d, { phone = false } = {}) {
     ctx.form === 'task' && taskForm(ctx, null, { once: true }),
     pills,
     people.length === 0 && h('p', { class: 'muted small' }, 'No tasks today.'),
-    people.length > 0 && h('div', { class: 'kid-cols', style: `--kids:${Math.min(shown.length, 3)}` }, shown.map((m) => kidCard(d, m, error))),
+    people.length > 0 && lanes({ class: 'kid-lanes', cols: laneCols(shown.length) }, shown.map((m) => kidCard(d, m, error))),
     yesterdayList(d, error),
     error);
+}
+
+/**
+ * On a phone, one ring per kid picks whose lane shows: progress at a glance, and six fit
+ * a 360 px screen. Each ring's name says how far they are, for a screen reader too.
+ */
+export function kidSwitch(people, tasks, picked, onPick) {
+  return h('div', { class: 'switch', role: 'group', 'aria-label': 'Whose tasks', style: `--n:${people.length}` }, people.map((m) => {
+    const s = summarize(tasks.filter((t) => t.memberId === m.id));
+    return h('button', {
+      type: 'button', 'aria-pressed': String(m.id === picked), 'aria-label': `${m.name} · ${s.done}/${s.total}`, onclick: () => onPick(m.id),
+    }, ring(m, s.done, s.total, { role: null, 'aria-hidden': 'true' }), h('span', { class: 'clip', 'aria-hidden': 'true' }, m.name));
+  }));
 }
 
 // --- The days ahead --------------------------------------------------------------
