@@ -71,6 +71,9 @@ test('FF_TRUSTED_PROXIES takes addresses and CIDR ranges, and trusts nobody by d
   assert.deepEqual(parseTrustedProxies(' 10.71.0.2 , 172.30.0.0/16,::1 '), ['10.71.0.2', '172.30.0.0/16', '::1']);
   assert.throws(() => parseTrustedProxies('cloudflared'), /isn’t an address/);
   assert.throws(() => parseTrustedProxies('10.0.0.0/33'), /isn’t an address/);
+  assert.equal(typeof parseTrustedProxies(' 1 '), 'function');
+  assert.throws(() => parseTrustedProxies('0'), /out of range/);
+  assert.throws(() => parseTrustedProxies('9'), /out of range/);
   assert.equal(loadConfig({}).trustedProxies, false);
   assert.deepEqual(loadConfig({ FF_TRUSTED_PROXIES: '10.71.0.2' }).trustedProxies, ['10.71.0.2']);
 });
@@ -88,4 +91,11 @@ test('the compose file trusts only the tunnel and the network’s gateway', () =
 
 test('the live stream pings well inside Cloudflare’s idle timeout', () => {
   assert.ok(HEARTBEAT_MS <= 60_000);
+});
+
+test('behind Fly, two hops in is the client, whatever it prepends', async () => {
+  const { app } = testApp({ trustProxy: parseTrustedProxies('2') });
+  app.get('/whoami', { config: { access: 'public' } }, async (request) => ({ ip: request.ip }));
+  const res = await app.inject({ url: '/whoami', remoteAddress: '66.241.124.217', headers: { 'x-forwarded-for': '127.0.0.1, 203.0.113.7, 66.241.124.217' } });
+  assert.equal(res.json().ip, '203.0.113.7');
 });

@@ -41,7 +41,7 @@ Then spawn a subagent with `model: sonnet` to use the app in a browser at `http:
 
 Fix what it finds and run it again. Afterwards stop the server and delete the data folder.
 
-- **Never point the check at homelab-p1.** That's the family's real data.
+- **Never point the check at family.taibo.ca.** That's the family's real data.
 - **Use made-up names and PINs,** never the family's.
 - **A second device** is a second cookie jar: a separate browser context, or `curl -c`.
 - **The first run shows setup.** To start from a family that already exists, seed the database before starting the server.
@@ -64,5 +64,5 @@ Every PR that changes what someone sees or does links a test report for the area
 - **Schema changes are new numbered files** in `src/db/migrations/`. Never edit one that has shipped.
 - **Record who changed what** with `recordAudit`. Never log a PIN.
 - **The front end stays build-free:** plain ES modules, and `h()` from `web/dom.js` so names can't inject markup.
-- **Merging to main deploys to homelab-p1.** Work on a branch and open a PR.
+- **Merging to main deploys to family.taibo.ca on Fly.io.** Work on a branch and open a PR.
 - **Worktrees live in `worktrees/`** at the repo root, which git ignores: `git worktree add worktrees/<branch> -b <branch> origin/main`. Remove the worktree and its branch once the PR merges.
