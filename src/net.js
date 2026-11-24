@@ -18,10 +18,16 @@ export function isLocalAddress(ip = '') {
 }
 
 /**
- * Parses FF_TRUSTED_PROXIES: comma-separated addresses or CIDR ranges whose X-Forwarded-* headers count.
- * Empty trusts no one, so a client can't claim another address.
+ * Parses FF_TRUSTED_PROXIES: comma-separated addresses or CIDR ranges whose X-Forwarded-* headers count,
+ * or a hop count where every connection comes through that many proxies (Fly.io: 2). Empty trusts no one.
  */
 export function parseTrustedProxies(value = '') {
+  if (/^\s*\d+\s*$/.test(value)) {
+    const hops = Number(value);
+    if (hops < 1 || hops > 3) throw new Error(`FF_TRUSTED_PROXIES: “${value.trim()}” hops is out of range (1 to 3).`);
+    // Fastify ignores a bare number here, so trust by position: the nearest `hops` connections.
+    return (address, hop) => hop < hops;
+  }
   const list = value.split(',').map((s) => s.trim()).filter(Boolean);
   for (const entry of list) {
     const [addr, prefix] = entry.split('/');
