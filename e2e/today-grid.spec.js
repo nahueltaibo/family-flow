@@ -109,12 +109,12 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
 
   const tasks = phone.getByRole('region', { name: /^(This|Before)/ });
   const pills = tasks.getByRole('group', { name: 'Whose tasks' });
-  await pills.getByRole('button', { name: /Juniper/ }).click();
+  await pills.getByRole('button', { name: /^Juniper ·/ }).click();
   await expect(tasks.locator('.kidc')).toHaveCount(1);
   await expect(tasks.locator('.kidc')).toContainText('Feed the cat');
-  await pills.getByRole('button', { name: /Bram/ }).click();
+  await pills.getByRole('button', { name: /^Bram ·/ }).click();
   await expect(tasks.locator('.kidc')).toContainText('Fold the towels');
-  await expect(pills.getByRole('button', { name: /Bram/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(pills.getByRole('button', { name: /^Bram ·/ })).toHaveAttribute('aria-pressed', 'true');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const tabs = phone.getByRole('navigation', { name: 'Sections' });

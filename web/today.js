@@ -240,32 +240,47 @@ function eventsPanel(d, { phone = false } = {}) {
 const openDone = new Set();
 let pickedKid = null;
 
-function kidCard(d, m, error) {
-  const tz = d.tz;
-  const theirs = d.ctx.tasks.tasks.filter((t) => t.memberId === m.id);
-  const s = summarize(theirs);
-  // Approvals live only in Needs you.
-  const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
-  const open = theirs.filter((t) => t.state === 'open');
-  const later = theirs.filter((t) => t.state === 'upcoming');
-  const missed = theirs.filter((t) => t.state === 'missed' && t.kind !== 'optional');
-  const points = d.rewards.members.find((r) => r.memberId === m.id)?.points;
-  const unfolded = openDone.has(m.id);
+/** One task's row and the buttons a parent gets for it, shared by today's cards and Yesterday. */
+function taskRows(d, m, error) {
   const run = (fn) => action(d.ctx, fn, error);
   const title = (t) => (t.kind === 'optional' ? `🧰 ${t.title}` : t.title);
+  // A missed task can still be marked done, for a kid who did it and forgot to tick.
   const markDone = (t) => h('button', {
     class: 'btn btn-mini', type: 'button', 'aria-label': `Mark done: ${t.title} for ${m.name}`,
-    onclick: (event) => { if (confirm(`Mark “${t.title}” done for ${m.name}?`)) run(() => api(`/tasks/${t.id}/complete`, { method: 'POST' }))(event); },
+    onclick: (event) => {
+      const ask = t.state === 'missed'
+        ? `Mark “${t.title}” done for ${m.name}? It’s past Gone at, and ${m.name} still gets ${starsText(t.reward.amount)}.`
+        : `Mark “${t.title}” done for ${m.name}?`;
+      if (confirm(ask)) run(() => api(`/tasks/${t.id}/complete`, { method: 'POST' }))(event);
+    },
   }, 'Mark done');
+  const undo = (t) => h('button', { class: 'btn btn-mini', type: 'button', onclick: run(() => api(`/tasks/${t.id}/undo`, { method: 'POST' })) }, 'Undo');
   const remove = (t) => !t.routineId && h('button', {
     class: 'btn btn-ghost btn-mini tk-delete', type: 'button', 'aria-label': `Delete ${t.title}`, title: 'Delete',
     onclick: (event) => confirm(`Delete “${t.title}”?`) && run(() => api(`/tasks/${t.id}`, { method: 'DELETE' }))(event),
   }, '✕');
-  const row = (t, s2, ...buttons) => h('div', { class: 'tk', 'data-s': s2 },
-    h('span', { class: 'tk-icon', 'aria-hidden': 'true' }, t.icon || '⭐'),
-    h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t)),
-      stateLine(s2 === 'done' ? 'done' : null, `${s2 === 'open' || s2 === 'later' ? status(t, tz) : 'Done'} · ${starsText(t.reward.amount)}`, 'muted small')),
-    h('span', { class: 'tk-buttons' }, ...buttons));
+  const kind = (t) => (t.state === 'done' ? 'done' : t.state === 'missed' ? 'missed' : t.state === 'upcoming' ? 'later' : 'open');
+  const row = (t) => {
+    const k = kind(t);
+    const buttons = { open: [markDone(t), remove(t)], later: [remove(t)], missed: [markDone(t)], done: [undo(t)] }[k];
+    return h('div', { class: 'tk', 'data-s': k },
+      h('span', { class: 'tk-icon', 'aria-hidden': 'true' }, t.icon || '⭐'),
+      h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t)),
+        stateLine(k === 'done' || k === 'missed' ? k : null, `${status(t, d.tz)} · ${starsText(t.reward.amount)}`, 'muted small')),
+      h('span', { class: 'tk-buttons' }, ...buttons));
+  };
+  return row;
+}
+
+function kidCard(d, m, error) {
+  const theirs = d.ctx.tasks.tasks.filter((t) => t.memberId === m.id);
+  const s = summarize(theirs);
+  // Approvals live only in Needs you.
+  const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
+  const rest = theirs.filter((t) => t.state === 'open' || t.state === 'upcoming' || t.state === 'missed');
+  const points = d.rewards.members.find((r) => r.memberId === m.id)?.points;
+  const unfolded = openDone.has(m.id);
+  const row = taskRows(d, m, error);
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
   return h('div', { class: 'kidc', 'data-member': m.id },
     h('header', { class: 'kidc-head' },
@@ -281,11 +296,22 @@ function kidCard(d, m, error) {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
       onclick: () => { if (unfolded) openDone.delete(m.id); else openDone.add(m.id); d.ctx.rerender(); },
     }, `✓ ${done.map((t) => t.title).join(', ')}`),
-    unfolded && done.map((t) => row(t, 'done', h('button', { class: 'btn btn-mini', type: 'button', onclick: run(() => api(`/tasks/${t.id}/undo`, { method: 'POST' })) }, 'Undo'))),
-    open.map((t) => row(t, 'open', markDone(t), remove(t))),
-    later.map((t) => row(t, 'later', remove(t))),
-    missed.length > 0 && stateLine('missed', `Missed: ${missed.map((t) => t.title).join(', ')}`),
-    !open.length && !later.length && s.total > 0 && s.done === s.total && h('span', { class: 'small good-text' }, 'All done for today'));
+    unfolded && done.map(row),
+    // Open first, then later, then missed: what can still be done comes first.
+    ['open', 'upcoming', 'missed'].flatMap((state) => rest.filter((t) => t.state === state)).map(row),
+    !rest.length && s.total > 0 && s.done === s.total && h('span', { class: 'small good-text' }, 'All done for today'));
+}
+
+/** Yesterday's missed tasks, and those marked done after Gone at so they can be undone. */
+function yesterdayList(d, error) {
+  const tasks = (d.ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
+  if (!tasks.length) return null;
+  const missed = tasks.filter((t) => t.state === 'missed').length;
+  return h('div', { class: 'yesterday' },
+    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
+    d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
+      h('div', { class: 'row' }, avatar(m, 'avatar-sm'), h('b', {}, m.name)),
+      tasks.filter((t) => t.memberId === m.id).map(taskRows(d, m, error)))));
 }
 
 function tasksPanel(d, { phone = false } = {}) {
@@ -308,6 +334,7 @@ function tasksPanel(d, { phone = false } = {}) {
     pills,
     people.length === 0 && h('p', { class: 'muted small' }, 'No tasks today.'),
     people.length > 0 && h('div', { class: 'kid-cols', style: `--kids:${Math.min(shown.length, 3)}` }, shown.map((m) => kidCard(d, m, error))),
+    yesterdayList(d, error),
     error);
 }
 

@@ -825,6 +825,10 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .tk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 52px; padding: 4px 6px 4px 12px; border-radius: 12px; background: var(--surface-raised); }
 .tk[data-s="later"] { background: transparent; border: 2px dashed var(--line); }
 .tk[data-s="done"] { opacity: 0.7; }
+.tk[data-s="missed"] { background: var(--critical-soft); }
+.yesterday { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.yesterday h3 { margin: 0; font: 600 16px/22px Outfit, Inter, sans-serif; }
+.yesterday-kid { display: flex; flex-direction: column; gap: 6px; }
 .tk-icon { font-size: 20px; text-align: center; }
 .tk-body { min-width: 0; }
 .tk-body b { font-size: 15px; line-height: 20px; }
@@ -898,8 +902,9 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-head { flex-wrap: nowrap; }
   .dash-counts { flex: 1 1 auto; justify-content: safe flex-end; }
   .dash-panel { min-height: 0; overflow: hidden; }
-  .dash-scroll, .dash-tasks .kid-cols { flex: 1; overflow-y: auto; }
-  .kidc { overflow-y: auto; }
+  .dash-scroll { flex: 1; overflow-y: auto; }
+  /* The kid cards and Yesterday scroll together inside the tasks panel. */
+  .dash-panel.dash-tasks { overflow-y: auto; }
   .dash-days { grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 0; }
   .app-shell.drawer-open .dash-mid { grid-template-columns: minmax(0, 1fr); }
   .app-shell.drawer-open .dash-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
