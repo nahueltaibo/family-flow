@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { ACTIONS } from '../src/permissions.js';
 import { readFileSync } from 'node:fs';
 import { rateLimiter } from '../src/ratelimit.js';
-import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
+import { deviceKind } from '../src/auth.js';
+import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp, validSetup } from './helpers.js';
 
 const kid = { name: 'Mia', role: 'kid', color: '#7fd1ae', pin: '2468' };
 
@@ -268,4 +269,87 @@ test('an admin renames a device and turns one person off it, keeping the rest', 
 
   const actions = (await admin.get('/api/v1/audit')).json().entries.map((e) => e.action);
   assert.ok(actions.includes('device.renamed') && actions.includes('device.rejected'));
+});
+
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  androidPhone: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+  androidTablet: 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+};
+
+test('a device’s kind is guessed from its browser, and an unknown one stays unknown', () => {
+  assert.equal(deviceKind(UA.iphone), 'phone');
+  assert.equal(deviceKind(UA.androidPhone), 'phone');
+  assert.equal(deviceKind(UA.ipad), 'tablet');
+  assert.equal(deviceKind(UA.androidTablet), 'tablet');
+  assert.equal(deviceKind(UA.windows), 'laptop');
+  assert.equal(deviceKind(UA.mac), 'laptop');
+  assert.equal(deviceKind('curl/8.4.0'), null);
+  assert.equal(deviceKind(undefined), null);
+});
+
+test('the kind is stored when a device joins and shows in the device list', async () => {
+  const { app } = testApp();
+  const admin = client(app, { headers: { 'user-agent': UA.windows } });
+  await admin.post('/api/v1/setup', { ...validSetup, deviceName: 'Chrome on Windows' });
+  const mia = (await admin.post('/api/v1/members', kid)).json().member;
+  const join = async (ua, name) => {
+    const device = client(app, { headers: { 'user-agent': ua } });
+    const { join: { code } } = (await device.post('/api/v1/devices/join', { deviceName: name })).json();
+    // The admin's own browser types the code in: the new device's browser is what counts.
+    return (await admin.post('/api/v1/devices/pair', { code, memberIds: [mia.id] })).json().device.id;
+  };
+  const phone = await join(UA.iphone, 'Mia phone');
+  const tablet = await join(UA.androidTablet, 'Mia tablet');
+  const odd = await join('SomeKiosk/1.0', 'Odd one');
+  const kinds = Object.fromEntries((await admin.get('/api/v1/devices')).json().devices.map((d) => [d.id, d.kind]));
+  assert.deepEqual([kinds[phone], kinds[tablet], kinds[odd]], ['phone', 'tablet', null]);
+  assert.ok(Object.values(kinds).includes('laptop'), 'the setup device is the admin’s laptop');
+});
+
+test('devices from before kinds get one from their starting name', async () => {
+  const { app, db } = testApp();
+  const { admin } = await setUpFamily(app);
+  const householdId = db.prepare('SELECT id FROM households').get().id;
+  const add = (name, extra = {}) => db.prepare("INSERT INTO devices (id, household_id, name, token_hash, created_at, last_seen_at, shared_status, display) VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01', ?, ?)")
+    .run(name, householdId, name, `hash-${name}`, extra.shared ?? null, extra.display ? 1 : 0);
+  add('Safari on iPhone');
+  add('Chrome on Android tablet');
+  add('Edge on Windows');
+  add('Kitchen frame on Linux', { shared: 'approved' });
+  add('Hallway', { display: true });
+  db.exec(readFileSync(new URL('../src/db/migrations/021_device_kind.sql', import.meta.url), 'utf8').replace(/ALTER TABLE[^;]+;/g, ''));
+  const kind = (id) => db.prepare('SELECT kind FROM devices WHERE id = ?').get(id).kind;
+  assert.deepEqual(['Safari on iPhone', 'Chrome on Android tablet', 'Edge on Windows', 'Kitchen frame on Linux', 'Hallway'].map(kind), ['phone', 'tablet', 'laptop', null, null]);
+  assert.equal((await admin.get('/api/v1/devices')).statusCode, 200);
+});
+
+test('Settings’ calls refuse a parent who isn’t an admin, and a kid', async () => {
+  const { app } = testApp();
+  const { admin } = await setUpFamily(app);
+  const parent = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '1357' });
+  const child = await addMemberWithDevice(app, admin, kid);
+  const { deviceId } = await joinDevice(app, admin, 'Spare tablet', { memberIds: [child.id] });
+  const calls = [
+    ['get', '/api/v1/devices'],
+    ['patch', `/api/v1/devices/${deviceId}`, { theme: 'dark' }],
+    ['patch', `/api/v1/devices/${deviceId}`, { name: 'Mine' }],
+    ['post', `/api/v1/devices/${deviceId}/members/${parent.id}`, { decision: 'approve' }],
+    ['delete', `/api/v1/devices/${deviceId}`],
+    ['post', '/api/v1/members', { ...kid, name: 'Leo' }],
+    ['put', '/api/v1/household/night', { nightStart: '21:00', nightEnd: '07:00' }],
+    ['put', '/api/v1/household/summary', { time: '18:00' }],
+    ['put', '/api/v1/household/holidays', { region: null }],
+    ['put', '/api/v1/ai/limit', { tokens: 5000 }],
+  ];
+  for (const who of [parent.device, child.device]) {
+    for (const [method, url, body] of calls) assert.equal((await who[method](url, body)).statusCode, 403, `${method} ${url}`);
+  }
+  // The device is untouched, and an admin still can.
+  const spare = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.id === deviceId);
+  assert.deepEqual([spare.name, spare.theme], ['Spare tablet', 'system']);
+  assert.equal((await admin.put('/api/v1/household/night', { nightStart: '21:00', nightEnd: '07:00' })).statusCode, 200);
 });

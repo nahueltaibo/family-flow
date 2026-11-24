@@ -9,6 +9,11 @@ function field(label, input) {
 const tokens = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M` : n >= 1000 ? `${Math.round(n / 1000)} k` : String(n));
 const dollars = (n) => `$${n.toFixed(2)}`;
 
+/** The family's part of Claude and email, in Settings: this month's use, the limit and the credential. */
+export async function familyClaudePanel(ctx) {
+  return h('section', { class: 'panel' }, h('h2', {}, 'The family’s Claude'), await usageSection(ctx));
+}
+
 /** What the server's Claude calls used this month, who used it, and whose credential paid. */
 export async function usageSection(ctx) {
   const u = await api('/ai/usage');

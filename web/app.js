@@ -1,17 +1,15 @@
 import { api, avatar, guessDeviceName, h, timeAgo } from './dom.js';
 import { comingUp, todayCard, wearCard, weekStrip } from './ahead.js';
-import { calendarPanel, weatherCard } from './calendar.js';
-import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, kidTabBar, sectionsFor, sideNav, watchLayout } from './layout.js';
+import { calendarPanel } from './calendar.js';
+import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, kidTabBar, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
+import { requestsPanel, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
 import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, rewardsToday, savingForCard, weekPanel } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
-
-const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
-const ROLE_LABEL = { admin: 'Admin', parent: 'Parent', kid: 'Kid' };
 
 const view = document.getElementById('view');
 let state = null;
@@ -217,7 +215,7 @@ function joinView() {
     return h('section', { class: 'panel center join' },
       h('h2', {}, 'Show this code to an admin'),
       h('p', { class: 'join-code', 'aria-label': `Code ${join.code.split('').join(' ')}` }, `${join.code.slice(0, 3)} ${join.code.slice(3)}`),
-      h('p', { class: 'muted' }, `On their own device, an admin opens Devices, picks Add a device and types it in. Then you sign in here with your PIN.`),
+      h('p', { class: 'muted' }, `On their own device, an admin opens Settings › Devices, picks Add a device and types it in. Then you sign in here with your PIN.`),
       h('p', { class: 'muted small' }, `“${join.name}” · the code works until ${new Date(join.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`));
   }
   const deviceName = h('input', { required: true, maxLength: 40, value: guessDeviceName() });
@@ -351,14 +349,16 @@ function requestView(member) {
 
 // --- Signed in ---------------------------------------------------------------
 
-// The section a parent last opened on a laptop, kept per browser as a convenience.
-let section = (() => {
+// The section in the address wins, so a link like #settings/devices opens it. Otherwise the
+// section last opened in this browser, kept as a convenience.
+let { section, sub } = parseSection(location.hash || (() => {
   try {
     return localStorage.getItem('ff.section') || 'today';
   } catch {
     return 'today';
   }
-})();
+})());
+if (!section) section = 'today';
 let drawerOpened = false;
 // The side menu folds to icons below MENU_OPEN_FROM; the toggle overrides that until reload.
 let menuOpen = null;
@@ -367,15 +367,21 @@ function openNotifications() {
 }
 
 function goSection(key) {
-  section = key;
+  ({ section, sub } = parseSection(key));
   try {
     localStorage.setItem('ff.section', key);
   } catch {
     // A private window keeps no storage; the section just resets next time.
   }
+  if (location.hash !== `#${key}`) history.replaceState(null, '', `#${key}`);
   screen = { name: 'picker' };
   render().catch(() => {});
 }
+
+window.addEventListener('hashchange', () => {
+  const key = location.hash.slice(1);
+  if (key && key !== [section, sub].filter(Boolean).join('/')) goSection(key);
+});
 
 function openForm(form, toSection) {
   if (toSection) section = toSection;
@@ -409,9 +415,13 @@ async function homeView() {
       await refresh();
     },
   }, 'Sign out');
+  const devices = me.role === 'admin' ? await api('/devices').then((r) => r.devices).catch(() => []) : [];
   const ctx = {
     state,
     layout,
+    shell,
+    sub,
+    devices,
     tasks: await loadTasks(),
     form: screen.form,
     openForm,
@@ -426,7 +436,8 @@ async function homeView() {
   if (!sectionsFor(me.role).some((s) => s.key === section)) section = 'today';
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const content = section === 'today' ? await todayPage(ctx)
-    : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
+    : section === 'settings' ? await settingsPage(ctx)
+      : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
       layout, { full: section === 'calendar' || section === 'activity' });
   const top = h('header', { class: 'topbar' },
     h('div', { class: 'topbar-hello' },
@@ -436,10 +447,10 @@ async function homeView() {
     section === 'today' && waiting > 0 && h('span', { class: 'top-chip waiting-chip' }, `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`),
     notices.button, signOut);
   const collapsed = menuOpen === null ? window.innerWidth < MENU_OPEN_FROM : !menuOpen;
-  return [h('div', { class: `app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' ? ' overlay-drawer' : ''}` },
+  return [h('div', { class: `app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
     sideNav({
       role: me.role, current: section, household: state.household.name, onPick: goSection, collapsed,
-      badges: { today: waiting, notifications: notices.data.unread },
+      badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(devices) },
       onToggle: () => { menuOpen = collapsed; render().catch(() => {}); },
     }),
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
@@ -459,12 +470,13 @@ function tabBar(current, badges) {
   }, icon(key === 'more' ? 'activity' : key), h('span', {}, label), badges[key] ? h('span', { class: 'tab-badge' }, String(badges[key])) : null)));
 }
 
-function moreMenu(role, signOut) {
+function moreMenu(role, signOut, badges) {
   const inTabs = new Set(TABS.map(([key]) => key));
   return h('section', { class: 'panel' },
     h('h2', {}, 'More'),
-    sectionsFor(role).filter((s) => !inTabs.has(s.key)).map((s) => h('button', { class: 'list-link', type: 'button', onclick: () => goSection(s.key) },
-      icon(s.key), h('span', { class: 'grow' }, s.label), h('span', { 'aria-hidden': 'true' }, '›'))),
+    sectionsFor(role).filter((s) => !inTabs.has(s.key)).map((s) => h('button', {
+      class: 'list-link', type: 'button', 'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]} waiting` : s.label, onclick: () => goSection(s.key),
+    }, icon(s.key), h('span', { class: 'grow' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null, h('span', { 'aria-hidden': 'true' }, '›'))),
     signOut);
 }
 
@@ -505,17 +517,18 @@ async function narrowView(ctx, notices, signOut, layout) {
       body = [coming, wear, myTasksPanel(ctx), saving, jobs, day];
     }
   } else if (section === 'today') {
-    const [coming, devices, rewards, day] = await Promise.all([
+    const [coming, rewards, day] = await Promise.all([
       comingUp(ctx),
-      me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
       rewardsToday(ctx),
       todayCard(ctx, { onAdd: () => openForm('event:new', 'calendar') }),
     ]);
-    body = [coming, requestsPanel(devices), todayPanel(ctx), rewards, day];
+    body = [coming, requestsPanel(ctx, ctx.devices), todayPanel(ctx), rewards, day];
   } else if (section === 'notifications') {
     body = [columns(await notificationsPage(ctx, notices.data), layout)];
   } else if (section === 'more') {
-    body = [moreMenu(me.role, signOut)];
+    body = [moreMenu(me.role, signOut, { settings: waitingCount(ctx.devices) })];
+  } else if (section === 'settings') {
+    body = [await settingsPage(ctx)];
   } else if (kid && section === 'jobs') {
     body = await jobBoardPage(ctx, board);
   } else if (kid) {
@@ -539,14 +552,13 @@ async function narrowView(ctx, notices, signOut, layout) {
     }
     return [head, ...body, kidTabBar({ current: section, onPick: goSection, badges })].filter(Boolean);
   }
-  return [head, ...body, tabBar(section === 'family' || section === 'claude' || section === 'activity' || section === 'notifications' ? 'more' : section, { today: waiting })]
+  const inMore = ['settings', 'claude', 'activity', 'notifications'].includes(section);
+  return [head, ...body, tabBar(inMore ? 'more' : section, { today: waiting, more: waitingCount(ctx.devices) })]
     .filter(Boolean);
 }
 
 /** What each section shows. Only that section's data is fetched. */
 async function sectionPanels(key, ctx, layout) {
-  const me = ctx.state.member;
-  const devices = () => (me.role === 'admin' ? api('/devices').then((r) => r.devices) : []);
   switch (key) {
     case 'calendar': return [await calendarPanel(ctx)];
     case 'routines': {
@@ -555,10 +567,6 @@ async function sectionPanels(key, ctx, layout) {
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
     case 'rewards': return Promise.all([rewardsPanel(ctx), catalogPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
-    case 'family': {
-      const [list, weather] = await Promise.all([devices(), weatherCard(ctx)]);
-      return [requestsPanel(list), familyPanel(), devicesPanel(list), weather];
-    }
     case 'claude': return Promise.all([claudePanel(ctx), emailPanel(ctx)]);
     case 'activity': return [activityPanel((await api('/audit')).entries)];
     default: return [];
@@ -570,264 +578,11 @@ async function sectionPanels(key, ctx, layout) {
  * the bottom half, today twice as wide.
  */
 async function todayPage(ctx) {
-  const me = ctx.state.member;
-  const [devices, rewards, week] = await Promise.all([
-    me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
-    rewardsToday(ctx),
-    weekStrip(ctx),
-  ]);
+  const [rewards, week] = await Promise.all([rewardsToday(ctx), weekStrip(ctx)]);
   return h('div', { class: 'today-e' },
-    requestsPanel(devices),
+    requestsPanel(ctx, ctx.devices),
     h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, todayPanel(ctx)), rewards),
     week);
-}
-
-const memberName = (id) => state.members.find((m) => m.id === id)?.name ?? 'Someone';
-
-/** Runs an action from a button, then redraws. Errors show under the button's row. */
-function act(fn) {
-  return async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    try {
-      await fn();
-      screen = { name: 'picker' };
-      await refresh();
-    } catch (err) {
-      button.disabled = false;
-      alert(err.message);
-    }
-  };
-}
-
-function requestsPanel(devices) {
-  const waiting = devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ device: d, link: l })));
-  const screens = devices.filter((d) => d.shared === 'pending');
-  if (!waiting.length && !screens.length) return null;
-  const decideScreen = (d, decision) => act(() => api(`/devices/${d.id}/shared`, { method: 'POST', body: { decision } }));
-  const decide = (w, decision) => act(() => api(`/devices/${w.device.id}/members/${w.link.memberId}`, { method: 'POST', body: { decision } }));
-  return h('section', { class: 'panel accent' },
-    h('h2', {}, 'Waiting for you'),
-    waiting.map((w) => h('div', { class: 'item' },
-      h('div', { class: 'grow' }, h('b', {}, `${memberName(w.link.memberId)} on “${w.device.name}”`), h('span', { class: 'muted small block' }, `Asked ${timeAgo(w.link.requestedAt)}`)),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(w, 'approve') }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))),
-    screens.map((d) => h('div', { class: 'item' },
-      h('div', { class: 'grow' }, h('b', {}, `“${d.name}” wants to be the family screen`), h('span', { class: 'muted small block' }, `Anyone there will see the family’s day. Asked ${timeAgo(d.sharedRequestedAt)}`)),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: decideScreen(d, 'approve') }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: decideScreen(d, 'reject') }, 'Reject'))));
-}
-
-function familyPanel() {
-  const open = (form) => () => { screen = { name: 'picker', form }; render(); };
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Family'),
-    state.members.map((m) => (screen.form === m.id ? memberForm(m) : h('div', { class: 'item' },
-      avatar(m), h('div', { class: 'grow' }, h('b', {}, m.name), h('span', { class: 'muted small block' }, ROLE_LABEL[m.role])),
-      h('button', { class: 'btn', type: 'button', onclick: open(m.id) }, 'Edit')))),
-    screen.form === 'new' ? memberForm(null) : h('button', { class: 'btn', type: 'button', onclick: open('new') }, 'Add someone'));
-}
-
-function memberForm(member) {
-  const name = h('input', { required: true, maxLength: 40, value: member?.name ?? '' });
-  const role = h('select', {}, Object.entries(ROLE_LABEL).map(([value, label]) => h('option', { value, selected: (member?.role ?? 'kid') === value }, label)));
-  const taken = new Set(state.members.map((m) => m.color));
-  const palette = Object.keys(COLORS);
-  let color = member?.color ?? palette.find((c) => !taken.has(c)) ?? palette[0];
-  const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Colour' });
-  const paint = () => swatches.replaceChildren(...palette.map((c) => h('button', {
-    class: 'swatch', type: 'button', role: 'radio', 'aria-checked': String(c === color), 'aria-label': COLORS[c], style: `background:${c}`,
-    onclick: () => { color = c; paint(); },
-  })));
-  paint();
-  const pin = pinInput({ required: !member, placeholder: member ? 'Leave blank to keep' : '' });
-  const birthday = h('input', { type: 'date', value: member?.birthday ?? '' });
-  const error = errorLine();
-  const close = () => { screen = { name: 'picker' }; return refresh(); };
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (event) => {
-      event.preventDefault();
-      error.hidden = true;
-      const body = { name: name.value, role: role.value, color, birthday: birthday.value || null };
-      if (pin.value) body.pin = pin.value;
-      try {
-        await api(member ? `/members/${member.id}` : '/members', { method: member ? 'PATCH' : 'POST', body });
-        await close();
-      } catch (err) {
-        fail(error, err);
-      }
-    },
-  },
-  field('Name', name), field('Role', role), field('Colour', swatches), field('Birthday (shows on Coming up)', birthday), field(member ? 'New PIN' : '4-digit PIN', pin), error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, member ? 'Save' : 'Add'),
-    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
-    member && member.id !== state.member.id && h('button', {
-      class: 'btn btn-danger',
-      type: 'button',
-      onclick: async () => {
-        if (!confirm(`Remove ${member.name}? Their sign-ins on every device go too.`)) return;
-        try {
-          await api(`/members/${member.id}`, { method: 'DELETE' });
-          await close();
-        } catch (err) {
-          fail(error, err);
-        }
-      },
-    }, 'Remove')));
-}
-
-const LINK_LABEL = { approved: 'Can use it', pending: 'Asked to use it', rejected: 'Turned off' };
-const THEMES = [['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']];
-
-function themePicker(d) {
-  const pick = h('select', { 'aria-label': `Theme on ${d.name}` }, THEMES.map(([v, l]) => h('option', { value: v, selected: (d.theme ?? 'system') === v }, l)));
-  pick.addEventListener('change', async () => {
-    pick.disabled = true;
-    try {
-      await api(`/devices/${d.id}`, { method: 'PATCH', body: { theme: pick.value } });
-      await refresh();
-    } catch (err) {
-      pick.disabled = false;
-      alert(err.message);
-    }
-  });
-  return h('label', { class: 'row small device-theme' }, 'Theme', pick);
-}
-
-/** Each device, who may use it, and the controls to rename it, turn one person off or revoke it. */
-function devicesPanel(devices) {
-  const decide = (d, memberId, decision) => act(() => api(`/devices/${d.id}/members/${memberId}`, { method: 'POST', body: { decision } }));
-  const card = (d) => {
-    const screenDevice = d.shared === 'approved' || d.display;
-    const links = d.members.filter((l) => state.members.some((m) => m.id === l.memberId));
-    const others = state.members.filter((m) => !links.some((l) => l.memberId === m.id && l.status === 'approved'));
-    const pick = h('select', { 'aria-label': `Who else may use ${d.name}` }, others.map((m) => h('option', { value: m.id }, m.name)));
-    return h('div', { class: 'device' },
-      h('div', { class: 'row' },
-        h('div', { class: 'grow' },
-          h('b', {}, d.name),
-          h('span', { class: 'muted small block' }, `${d.display ? 'Wall display · ' : screenDevice ? 'Family screen · ' : ''}seen ${timeAgo(d.lastSeenAt)}`)),
-        d.current && h('span', { class: 'chip' }, 'This device'),
-        h('button', { class: 'btn', type: 'button', onclick: () => openForm(`device:${d.id}`) }, 'Rename'),
-        !d.current && h('button', {
-          class: 'btn btn-danger',
-          type: 'button',
-          onclick: (event) => confirm(`Revoke “${d.name}”? Everyone is signed out of it, and it has to ask again.`) && act(() => api(`/devices/${d.id}`, { method: 'DELETE' }))(event),
-        }, 'Revoke device')),
-      themePicker(d),
-      screen.form === `device:${d.id}` && renameForm(d),
-      !screenDevice && h('div', { class: 'device-people' },
-        links.map((l) => {
-          const me = d.current && l.memberId === state.member.id;
-          const who = state.members.find((m) => m.id === l.memberId);
-          return h('div', { class: 'item' },
-            avatar(who),
-            h('div', { class: 'grow' }, h('b', {}, who.name), h('span', { class: 'muted small block' }, me ? 'You, right now' : LINK_LABEL[l.status])),
-            l.status !== 'approved' && h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(d, l.memberId, 'approve') }, l.status === 'pending' ? 'Approve' : 'Allow again'),
-            l.status !== 'rejected' && !me && h('button', {
-              class: 'btn', type: 'button', 'aria-label': `Turn off ${who.name} on ${d.name}`,
-              onclick: (event) => (l.status === 'pending' || confirm(`Turn off ${who.name} on “${d.name}”? They’re signed out there; everyone else keeps it.`)) && decide(d, l.memberId, 'reject')(event),
-            }, l.status === 'pending' ? 'Reject' : 'Turn off'));
-        }),
-        others.length > 0 && h('div', { class: 'row device-add' },
-          h('span', { class: 'muted small' }, 'Let someone else use it:'), pick,
-          h('button', { class: 'btn', type: 'button', onclick: (event) => decide(d, pick.value, 'approve')(event) }, 'Allow'))));
-  };
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Devices'),
-    screen.form === 'pair' ? pairForm() : h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openForm('pair') }, 'Add a device'),
-    devices.map(card),
-    devices.some((d) => d.shared === 'approved') && nightForm());
-}
-
-/** Approves a new device by the code it shows, for chosen people, as the family screen or as a wall display. */
-function pairForm() {
-  const code = h('input', { required: true, inputMode: 'numeric', autocomplete: 'off', pattern: '\\d{3} ?\\d{3}', maxLength: 7, placeholder: '123 456' });
-  const shared = h('input', { type: 'checkbox' });
-  const display = h('input', { type: 'checkbox' });
-  const people = state.members.map((m) => ({ m, box: h('input', { type: 'checkbox' }) }));
-  const sync = () => {
-    people.forEach(({ box }) => { box.disabled = shared.checked || display.checked; });
-    shared.disabled = display.checked;
-    display.disabled = shared.checked;
-  };
-  shared.addEventListener('change', sync);
-  display.addEventListener('change', sync);
-  const error = errorLine();
-  const close = () => { screen = { name: 'picker' }; return refresh(); };
-  const check = (box, ...label) => h('label', { class: 'check' }, box, ...label);
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (event) => {
-      event.preventDefault();
-      error.hidden = true;
-      const body = { code: code.value.replace(/\s/g, '') };
-      if (shared.checked) body.shared = true;
-      else if (display.checked) body.display = true;
-      else body.memberIds = people.filter(({ box }) => box.checked).map(({ m }) => m.id);
-      try {
-        await api('/devices/pair', { method: 'POST', body });
-        await close();
-      } catch (err) {
-        fail(error, err);
-      }
-    },
-  },
-  h('b', {}, 'Add a device'),
-  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. A wall display shows its code by itself. Type the code here.'),
-  field('Code on the new device', code),
-  h('fieldset', { class: 'field' }, h('legend', {}, 'Who uses it'), h('div', { class: 'checks' },
-    people.map(({ m, box }) => check(box, avatar(m), m.name)),
-    check(shared, 'The family screen: anyone there sees the family’s day'),
-    check(display, 'A wall display: shows the family’s day, and nobody uses it'))),
-  error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Approve'),
-    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
-}
-
-function renameForm(device) {
-  const name = h('input', { required: true, maxLength: 40, value: device.name });
-  const error = errorLine();
-  const close = () => { screen = { name: 'picker' }; return refresh(); };
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (event) => {
-      event.preventDefault();
-      error.hidden = true;
-      try {
-        await api(`/devices/${device.id}`, { method: 'PATCH', body: { name: name.value } });
-        await close();
-      } catch (err) {
-        fail(error, err);
-      }
-    },
-  },
-  h('b', {}, 'Rename device'),
-  field('Name', name), error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save'),
-    h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
-}
-
-function nightForm() {
-  const start = h('input', { type: 'time', required: true, value: state.nightStart ?? '20:30' });
-  const end = h('input', { type: 'time', required: true, value: state.nightEnd ?? '06:30' });
-  const error = errorLine();
-  return h('form', {
-    class: 'row night-form',
-    onsubmit: async (e) => {
-      e.preventDefault();
-      try {
-        await api('/household/night', { method: 'PUT', body: { nightStart: start.value, nightEnd: end.value } });
-        await refresh();
-      } catch (err) {
-        fail(error, err);
-      }
-    },
-  }, h('div', { class: 'grow' }, field('Screen night from', start)), h('div', { class: 'grow' }, field('until', end)), h('button', { class: 'btn', type: 'submit' }, 'Save'), error);
 }
 
 const dayName = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });

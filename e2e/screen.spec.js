@@ -1,4 +1,4 @@
-import { addJob, addTask, enterPin, ensureMember, expect, openSection, test } from './fixtures.js';
+import { addJob, addTask, enterPin, ensureMember, expect, openSettings, test } from './fixtures.js';
 
 test('the family screen ticks a kid’s task with their PIN', async ({ page, admin, devices }) => {
   const rosa = await ensureMember(admin, { name: 'Rosa', pin: '8642' });
@@ -12,15 +12,14 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   const code = (await screen.locator('.join-code').textContent()).replace(/\s/g, '');
 
   await page.goto('/');
-  await openSection(page, 'Family and devices');
-  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
-  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
-  const pairForm = devicesPanel.locator('form.subform');
+  await openSettings(page, 'Devices');
+  await page.getByRole('button', { name: 'Add a device', exact: true }).click();
+  const pairForm = page.getByRole('form', { name: 'Add a device' });
   await pairForm.getByLabel('Code on the new device').fill(code);
   await pairForm.getByRole('checkbox', { name: /The family screen/ }).check();
   await expect(pairForm.getByRole('checkbox', { name: 'Rosa' })).toBeDisabled();
   await pairForm.getByRole('button', { name: 'Approve' }).click();
-  await expect(devicesPanel.locator('.device', { hasText: 'Kitchen screen' })).toContainText('Family screen');
+  await expect(page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Kitchen screen' }).first()).toContainText('Family screen');
 
   // The Job board sits where the shopping list was, so kids see the extra stars.
   const board = screen.locator('.kitchen-board');

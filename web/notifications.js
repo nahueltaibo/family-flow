@@ -94,11 +94,6 @@ export async function notificationsPage(ctx, data) {
     const box = h('input', { type: 'checkbox', checked: data.summaryEmail, onchange: run(() => api('/notifications/preferences', { method: 'PUT', body: { summaryEmail: box.checked } })) });
     settings.push(h('label', { class: 'row small' }, box, 'Email me the evening summary (to a confirmed address)'));
   }
-  if (me.role === 'admin') {
-    const time = h('input', { type: 'time', required: true, value: data.summaryTime });
-    settings.push(h('form', { class: 'row', onsubmit: run(() => api('/household/summary', { method: 'PUT', body: { time: time.value } })) },
-      h('label', { class: 'grow small' }, 'Evening summary at ', time),
-      h('button', { class: 'btn', type: 'submit' }, 'Save')));
-  }
+  if (me.role === 'admin') settings.push(h('p', { class: 'muted small' }, `The summary goes out at ${data.summaryTime}. Change the time in Settings › Home and schedule.`));
   return [latest, h('section', { class: 'panel', 'aria-label': 'Notification settings' }, h('h2', {}, 'Settings'), h('div', { class: 'notice-settings' }, settings))];
 }

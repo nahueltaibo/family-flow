@@ -74,6 +74,12 @@ export async function openSection(page, label) {
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: label, exact: true }).click();
 }
 
+/** Opens a tab of Settings from the laptop side menu. Either may carry a waiting count in its name. */
+export async function openSettings(page, tab) {
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Settings/ }).click();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: new RegExp(`^${tab}`) }).click();
+}
+
 export const test = base.extend({
   // A dialog from confirm() is always accepted; a test that needs a refusal handles it itself.
   page: async ({ page }, use) => {

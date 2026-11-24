@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS, AI_FOR_MEMBER, AI_ON_ITS_OWN, can } from '../src/permissions.js';
-import { KID_SECTIONS, columnCount, dealColumns, layoutOf, sectionsFor } from '../web/layout.js';
+import { KID_SECTIONS, SETTINGS_TABS, columnCount, dealColumns, groupDevices, layoutOf, parseSection, sectionsFor, waitingCount } from '../web/layout.js';
 import { savingFor } from '../web/rewards.js';
 import { hourRange, localTime, placeDay } from '../web/weekgrid.js';
 
@@ -21,11 +21,50 @@ test('panels are dealt left to right, keeping their order in each column', () =>
   assert.deepEqual(dealColumns(['a'], 1), [['a']]);
 });
 
-test('only admins see the family and devices section', () => {
+test('only admins see Settings, last in the menu; other parents keep Claude and email', () => {
   const keys = (role) => sectionsFor(role).map((s) => s.key);
-  assert.ok(keys('admin').includes('family'));
-  assert.ok(!keys('parent').includes('family'));
+  assert.equal(keys('admin').at(-1), 'settings');
+  assert.ok(!keys('admin').includes('claude'));
+  assert.ok(!keys('parent').includes('settings') && keys('parent').includes('claude'));
+  for (const role of ['admin', 'parent']) assert.ok(keys(role).includes('activity') && !keys(role).includes('family'), role);
   assert.equal(keys('parent')[0], 'today');
+  // Every part of Settings is something only an admin may change.
+  assert.ok(['members.manage', 'devices.manage', 'household.manage', 'ai.manage'].every((a) => can('admin', a) && !can('parent', a) && !can('kid', a)));
+  assert.deepEqual(SETTINGS_TABS.map((t) => t.key), ['family', 'devices', 'home', 'claude']);
+});
+
+test('the address names the section and the part of it', () => {
+  assert.deepEqual(parseSection('#settings/devices'), { section: 'settings', sub: 'devices' });
+  assert.deepEqual(parseSection('#settings/devices/abc'), { section: 'settings', sub: 'devices/abc' });
+  assert.deepEqual(parseSection('today'), { section: 'today', sub: '' });
+  assert.deepEqual(parseSection(''), { section: '', sub: '' });
+});
+
+test('devices group into shared screens, in use and not seen for 30 days, last seen first', () => {
+  const now = Date.parse('2026-11-23T12:00:00Z');
+  const ago = (days) => new Date(now - days * 86_400_000).toISOString();
+  const d = (id, days, extra = {}) => ({ id, lastSeenAt: ago(days), shared: null, display: false, members: [], ...extra });
+  const devices = [
+    d('old-phone', 41), d('laptop', 2), d('phone', 0.01), d('guest', 63),
+    d('kitchen', 0, { shared: 'approved' }), d('hall', 0.5, { display: true }), d('asking', 1, { shared: 'pending' }),
+  ];
+  const ids = (list) => list.map((x) => x.id);
+  const groups = groupDevices(devices, now);
+  assert.deepEqual(ids(groups.shared), ['kitchen', 'hall']);
+  assert.deepEqual(ids(groups.inUse), ['phone', 'asking', 'laptop']);
+  assert.deepEqual(ids(groups.stale), ['old-phone', 'guest']);
+  // A screen not seen for months is still a shared screen.
+  assert.deepEqual(ids(groupDevices([d('kitchen', 90, { shared: 'approved' })], now).shared), ['kitchen']);
+});
+
+test('the waiting count adds people asking and screens asking', () => {
+  const devices = [
+    { members: [{ status: 'pending' }, { status: 'approved' }], shared: null },
+    { members: [{ status: 'pending' }], shared: 'pending' },
+    { members: [{ status: 'rejected' }], shared: 'approved' },
+  ];
+  assert.equal(waitingCount(devices), 3);
+  assert.equal(waitingCount([]), 0);
 });
 
 test('Lists is gone from every menu and from the permissions', () => {
@@ -43,7 +82,7 @@ test('a kid’s menu holds only sections a kid can open, the job board second', 
   for (const s of KID_SECTIONS) assert.ok(can('kid', needs[s.key]), s.key);
   assert.deepEqual(KID_SECTIONS[1], { key: 'jobs', label: 'Job board', emoji: '🧰' });
   // Parent-only sections stay off it.
-  for (const key of ['routines', 'family', 'claude', 'activity']) assert.ok(!KID_SECTIONS.some((s) => s.key === key), key);
+  for (const key of ['routines', 'settings', 'claude', 'activity']) assert.ok(!KID_SECTIONS.some((s) => s.key === key), key);
   assert.ok(!can('kid', 'audit.read') && !can('kid', 'routines.manage'));
 });
 

@@ -1,4 +1,4 @@
-import { ADMIN, call, expect, openSection, test } from './fixtures.js';
+import { ADMIN, call, expect, openSettings, test } from './fixtures.js';
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 } });
@@ -38,12 +38,12 @@ test.describe('with Dark picked for this device on a light system', () => {
     const { device } = await call(admin, 'GET', '/session');
     try {
       await page.goto('/');
-      await openSection(page, 'Family and devices');
-      const picker = page.getByRole('combobox', { name: `Theme on ${device.name}` });
-      await picker.selectOption('dark');
-      // The picker is disabled until the save and the redraw are done; reloading sooner aborts them.
-      await expect(picker).toBeEnabled();
-      await expect(picker).toHaveValue('dark');
+      await openSettings(page, 'Devices');
+      await page.getByRole('button', { name: `Manage ${device.name}` }).first().click();
+      const picker = page.getByRole('group', { name: `Theme on ${device.name}` });
+      await picker.getByRole('button', { name: 'Dark' }).click();
+      // The redraw marks Dark once the save is done; reloading sooner aborts it.
+      await expect(picker.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
       await page.reload();
       await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 23, 26)');
       const vars = await page.evaluate(() => {
