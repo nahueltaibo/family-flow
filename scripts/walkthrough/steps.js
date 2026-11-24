@@ -65,14 +65,22 @@ export const STEPS = [
       const { page } = laptop;
       await page.goto('/');
       await caption(page, '1 · Open Family Flow for the first time to set up your family.', LAPTOP);
-      const form = page.locator('form', { has: page.getByRole('heading', { name: 'Set up your family' }) });
+      const form = page.getByRole('form', { name: 'Let’s set up your family' });
       await expect(form).toBeVisible();
       await type(form.getByLabel('Family name'), FAMILY);
-      await caption(page, 'The time zone fills itself in. Add your name and a 4-digit PIN.');
+      await caption(page, 'Add your name and a 4-digit PIN.');
       await type(form.getByLabel('Your name'), ADMIN.name);
       await type(form.getByLabel('Your 4-digit PIN'), ADMIN.pin);
       await type(form.getByLabel('PIN again'), ADMIN.pin);
       await tap(form.getByRole('button', { name: 'Create our family' }));
+      // The setup wizard follows. The next clips show each part in Settings, so this one skips it.
+      await expect(page.getByRole('form', { name: 'Where do you live?' })).toBeVisible();
+      await caption(page, 'A short setup follows: your town, the family, a first routine, the kids’ devices. Each can wait.');
+      await pause(page, 1500);
+      for (const step of ['Where do you live?', 'Who’s in your family?', 'Pick a first routine', 'Add the kids’ devices']) {
+        await tap(page.getByRole('form', { name: step }).getByRole('button', { name: 'Skip for now' }));
+      }
+      await tap(page.getByRole('region', { name: 'You’re set' }).getByRole('button', { name: 'Go to Today' }));
       await expect(page.getByRole('heading', { name: `Hi, ${ADMIN.name}` })).toBeVisible();
       await caption(page, 'Done. You’re the family’s admin, signed in on this device.');
       await pause(page, 2500);

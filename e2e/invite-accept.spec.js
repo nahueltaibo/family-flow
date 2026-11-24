@@ -12,6 +12,8 @@ test('a friend proves their email, names their family, and their kid sees only t
 
   // A phone that isn't set up opens it. First it proves the inbox.
   const phone = await devices.blank();
+  // A fake clock that still runs, so the test can jump past the page's 15 s redraw.
+  await phone.clock.install();
   await phone.goto(path);
   const invite = phone.getByRole('region', { name: 'Invite' });
   await expect(invite).toContainText('This invite was sent to k•••@example.net');
@@ -41,6 +43,59 @@ test('a friend proves their email, names their family, and their kid sees only t
   await expect(form.getByRole('alert')).toHaveText('The two PINs don’t match.');
   await form.getByLabel('PIN again').fill(GUEST.pin);
   await form.getByRole('button', { name: 'Create our family' }).click();
+
+  // The setup wizard follows. Step 2: the time zone, picked by hand (a town search would leave the test machine).
+  const place = phone.getByRole('form', { name: 'Where do you live?' });
+  await place.getByLabel('Time zone').selectOption('Europe/Lisbon');
+  await expect.poll(async () => (await call(phone.request, 'GET', '/session')).household.timezone).toBe('Europe/Lisbon');
+  await place.getByRole('button', { name: 'Continue' }).click();
+
+  // Step 3: a kid, after a try with no name.
+  const people = phone.getByRole('form', { name: 'Who’s in your family?' });
+  const add = people.getByRole('group', { name: 'Add someone' });
+  await add.getByRole('button', { name: '＋ Add' }).click();
+  await expect(add.getByRole('alert')).toHaveText('Type their name.');
+  await add.getByLabel('Name').fill(KID.name);
+  await add.getByRole('radio', { name: 'Green' }).click();
+  await add.getByLabel('Their 4-digit PIN').fill(KID.pin);
+  await add.getByRole('button', { name: '＋ Add' }).click();
+  await expect(people.getByRole('list', { name: 'Family' }).getByRole('listitem')).toHaveText([/Kim\s*You · Admin/, /Ari\s*Kid/]);
+  await people.getByRole('button', { name: 'Continue' }).click();
+
+  // Step 4: a template, one task left out.
+  const pick = phone.getByRole('form', { name: 'Pick a first routine' });
+  await pick.getByRole('radio', { name: /School morning/ }).click();
+  await expect(pick.getByRole('group', { name: 'For' }).getByRole('button', { name: KID.name })).toHaveAttribute('aria-pressed', 'true');
+  await pick.getByRole('button', { name: 'Next: check the tasks' }).click();
+  const tasks = phone.getByRole('form', { name: '🌅 School morning' });
+  await tasks.getByLabel('Closes at').fill('08:30');
+  await tasks.getByRole('checkbox', { name: 'Make bed' }).uncheck();
+  // Neither a change elsewhere in the family nor the timed redraw wipes picks not saved yet.
+  await call(phone.request, 'PUT', '/household/night', { nightStart: '21:00', nightEnd: '06:30' });
+  await phone.clock.runFor(16_000);
+  await expect(tasks.getByRole('checkbox', { name: 'Make bed' })).not.toBeChecked();
+  await expect(tasks.getByLabel('Closes at')).toHaveValue('08:30');
+  await tasks.getByRole('button', { name: 'Add the routine' }).click();
+
+  // Step 5: Ari's tablet, by the code it shows, after a wrong one.
+  const tablet = await devices.blank();
+  const { join } = await call(tablet.request, 'POST', '/devices/join', { deviceName: 'Ari tablet' });
+  const pair = phone.getByRole('form', { name: 'Add the kids’ devices' }).getByRole('group', { name: 'Add a device' });
+  await pair.getByLabel('Code on the device').fill(join.code === '000000' ? '111111' : '000000');
+  await pair.getByRole('button', { name: 'Add this device' }).click();
+  await expect(pair.getByRole('alert')).toHaveText('No device is showing that code. Check it, or ask for a new one.');
+  await pair.getByLabel('Code on the device').fill(join.code);
+  await pair.getByRole('button', { name: KID.name }).click();
+  await pair.getByRole('button', { name: 'Add this device' }).click();
+  await expect(phone.getByRole('list', { name: 'Devices added' })).toContainText('Ari tablet');
+  await phone.getByRole('button', { name: 'Finish' }).click();
+
+  const done = phone.getByRole('region', { name: 'You’re set' });
+  await expect(done.getByRole('list', { name: 'Done' }).getByRole('listitem')).toHaveText([
+    new RegExp(GUEST.family), /2 people/, /3 tasks in Routines.*Brush teeth/, /1 device\s*Ari tablet/,
+  ]);
+  await expect(done.getByRole('list', { name: 'When you’re ready' }).getByRole('listitem')).toHaveText([/Your town/]);
+  await done.getByRole('button', { name: 'Go to Today' }).click();
   await expect(phone.getByRole('heading', { name: `Hi, ${GUEST.name}` })).toBeVisible();
   await expect(phone).toHaveURL(/#today$/);
   const session = await call(phone.request, 'GET', '/session');
@@ -52,11 +107,7 @@ test('a friend proves their email, names their family, and their kid sees only t
   await expect(phone.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Devices/ })).toBeVisible();
   await expect(phone.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Families' })).toHaveCount(0);
 
-  // Kim adds a kid and pairs a third device for them.
-  const { member: kid } = await call(phone.request, 'POST', '/members', KID);
-  const tablet = await devices.blank();
-  const { join } = await call(tablet.request, 'POST', '/devices/join', { deviceName: 'Ari tablet' });
-  await call(phone.request, 'POST', '/devices/pair', { code: join.code, memberIds: [kid.id] });
+  // The kid's tablet, paired in the wizard, opens on the kid's own view.
   await tablet.goto('/');
   await tablet.getByRole('button', { name: /Ari/ }).click();
   await enterPin(tablet, KID.pin);

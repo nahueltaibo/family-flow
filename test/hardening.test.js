@@ -111,6 +111,16 @@ test('outgoing mail can go through another SMTP service, which needs all of its 
   assert.throws(() => loadConfig({ ...base, FF_SMTP_HOST: 'smtp.resend.com' }), /FF_SMTP_USER/);
 });
 
+test('the address people email is FF_MAIL_ADDRESS, and shown in dev mail only when set up there', () => {
+  const box = { FF_MAIL_USER: 'robot@example.org', FF_MAIL_PASSWORD: 'app pass word' };
+  assert.equal(loadConfig({ ...box, FF_MAIL_ADDRESS: 'family@taibo.ca' }).mailAddress, 'family@taibo.ca');
+  assert.equal(loadConfig(box).mailAddress, 'robot@example.org');
+  assert.equal(loadConfig({ FF_DEV_MAIL: '1', FF_MAIL_ADDRESS: 'family@taibo.ca' }).mailAddress, 'family@taibo.ca');
+  assert.equal(loadConfig({ FF_DEV_MAIL: '1' }).mailAddress, 'family@localhost');
+  // Not set up: no mailbox and no dev mail, so no address is shown.
+  assert.equal(loadConfig({ FF_MAIL_ADDRESS: 'family@taibo.ca' }).mailAddress, null);
+});
+
 test('mail sent through another service replies to the family inbox, unless the message says otherwise', async () => {
   const sent = [];
   const transport = { sendMail: async (m) => { sent.push(m); } };

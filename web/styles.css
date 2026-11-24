@@ -1067,3 +1067,27 @@ html:has(.emoji-dialog[open]) { overflow: hidden; }
 @media (min-width: 600px) {
   .emoji-dialog { width: min(560px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 64px)); margin: auto; border-radius: var(--radius-lg); border: 1px solid var(--line); }
 }
+/* Setup wizard: one narrow panel per step, a five-part progress bar, the main button last. */
+.wizard { gap: var(--s3); }
+.wizard h2 { margin: 0; font: 600 var(--step-3)/1.2 var(--font-display); }
+.wizard-top { display: flex; align-items: center; min-height: var(--tap); }
+.wizard-top .back { color: var(--accent); }
+.wizard-progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.wizard-progress i { display: block; height: 6px; border-radius: 999px; background: var(--line); }
+.wizard-progress i.on { background: var(--accent); }
+.wizard-foot { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
+.wizard-foot .btn { width: 100%; }
+.wizard .list-head { padding: 10px 12px 4px; }
+.wizard .row-link .t { min-width: 0; overflow-wrap: anywhere; }
+.wizard-tasks { margin: 0; padding: 0; }
+.wizard-tasks legend { padding: 10px 12px 4px; float: left; width: 100%; }
+.wizard-tasks .row-link input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
+.template { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--s3); align-items: start; flex: none; }
+.template[aria-checked="true"] { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 400; }
+.template-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 26px; }
+.wizard-how { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.wizard-how li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; }
+.wizard-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font: 600 14px/1 var(--font-sans); }
+.wizard-check { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--good-soft); color: var(--good); font-weight: 600; }
+.wizard-done { display: flex; flex-direction: column; align-items: center; gap: var(--s2); text-align: center; }
+.wizard-hero { font-size: 48px; line-height: 1; }
