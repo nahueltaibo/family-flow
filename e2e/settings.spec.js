@@ -3,27 +3,27 @@ import { call, ensureMember, expect, openSection, openSettings, test } from './f
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 
 test('a request to join shows its count on Settings and leads Devices, where the admin approves it', async ({ page, admin, devices }) => {
-  const wren = await ensureMember(admin, { name: 'Wren', pin: '4826' });
+  const rowan = await ensureMember(admin, { name: 'Rowan', pin: '4826' });
   const ash = await ensureMember(admin, { name: 'Ash', pin: '9153' });
-  // Wren's phone joins from an iPhone browser, then asks for Ash too.
+  // Rowan's phone joins from an iPhone browser, then asks for Ash too.
   const phone = await devices.blank({ userAgent: IPHONE });
-  const { join } = await call(phone.request, 'POST', '/devices/join', { deviceName: 'Wren phone' });
-  await call(admin, 'POST', '/devices/pair', { code: join.code, memberIds: [wren.id] });
+  const { join } = await call(phone.request, 'POST', '/devices/join', { deviceName: 'Rowan phone' });
+  await call(admin, 'POST', '/devices/pair', { code: join.code, memberIds: [rowan.id] });
   await call(phone.request, 'POST', '/devices/request', { memberId: ash.id });
 
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /^Settings, \d+$/ })).toBeVisible();
   // Waiting for you stays on Today too.
-  await expect(page.getByRole('region', { name: 'Waiting for you' }).or(page.locator('section.accent', { hasText: 'Waiting for you' }))).toContainText('Ash on “Wren phone”');
+  await expect(page.getByRole('region', { name: 'Waiting for you' }).or(page.locator('section.accent', { hasText: 'Waiting for you' }))).toContainText('Ash on “Rowan phone”');
 
   await openSettings(page, 'Devices');
   await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Devices, \d+ waiting$/ })).toBeVisible();
-  const row = page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Wren phone' });
+  const row = page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Rowan phone' });
   await expect(row).toContainText('Phone · added');
   await expect(row).toContainText('Ash asks');
 
-  await row.getByRole('button', { name: 'Manage Wren phone' }).click();
-  const panel = page.getByRole('form', { name: 'Wren phone' });
+  await row.getByRole('button', { name: 'Manage Rowan phone' }).click();
+  const panel = page.getByRole('form', { name: 'Rowan phone' });
   await expect(panel).toContainText('Who uses it · 1, and 1 asking');
   await panel.locator('.person-row', { hasText: 'Ash' }).getByRole('button', { name: 'Approve' }).click();
   // The panel stays open and shows the change.
@@ -34,9 +34,9 @@ test('a request to join shows its count on Settings and leads Devices, where the
   await panel.getByLabel('Name').fill('');
   await panel.getByRole('button', { name: 'Save' }).click();
   expect(await panel.getByLabel('Name').evaluate((el) => el.validity.valueMissing)).toBe(true);
-  await panel.getByLabel('Name').fill('Wren’s phone');
+  await panel.getByLabel('Name').fill('Rowan’s phone');
   await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Wren’s phone' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Rowan’s phone' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('form.device-panel')).toHaveCount(0);
 });
@@ -85,8 +85,8 @@ test('Claude and email in Settings has the family’s part; a parent who isn’t
   await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Claude and email' })).toHaveCount(0);
 
-  const quill = await ensureMember(admin, { name: 'Quill', role: 'parent', pin: '3719' });
-  const laptop = await devices.as(quill);
+  const ellis = await ensureMember(admin, { name: 'Ellis', role: 'parent', pin: '3719' });
+  const laptop = await devices.as(ellis);
   const menu = laptop.getByRole('navigation', { name: 'Sections' });
   await expect(menu.getByRole('link', { name: /^Settings/ })).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Activity' })).toBeVisible();
