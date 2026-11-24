@@ -479,8 +479,8 @@ async function claudeTab(ctx) {
 
 // --- Families -----------------------------------------------------------------
 
-// The link from the last invite made here. The server never shows its token again.
-let freshLink = null;
+// The address the last invite from this page went to, to say it was sent.
+let lastSent = null;
 
 const INVITE_STATUS = {
   waiting: ['Waiting', 'chip-warn'],
@@ -491,7 +491,7 @@ const INVITE_STATUS = {
 
 function inviteLine(invite) {
   switch (invite.status) {
-    case 'waiting': return `Made ${shortDate(invite.createdAt)} · works until ${shortDate(invite.expiresAt)}`;
+    case 'waiting': return `Sent ${shortDate(invite.createdAt)} · works until ${shortDate(invite.expiresAt)}`;
     case 'used': return `${invite.family?.name ?? 'A family'} set up ${shortDate(invite.usedAt)}`;
     case 'expired': return `Not used by ${shortDate(invite.expiresAt)}`;
     default: return `Revoked ${shortDate(invite.revokedAt)}`;
@@ -500,59 +500,38 @@ function inviteLine(invite) {
 
 async function familiesTab(ctx) {
   const { invites } = await api('/invites');
-  const label = h('input', { required: true, maxLength: 80, autocomplete: 'off', placeholder: 'The Smiths' });
+  const email = h('input', { type: 'email', required: true, maxLength: 120, autocomplete: 'off', placeholder: 'friend@example.com' });
   const error = errorLine();
+  const sent = h('p', { class: 'muted small', role: 'status' }, lastSent ? `Invite sent to ${lastSent}.` : '');
+  const button = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Send invite');
   const createPanel = h('section', { class: 'panel' },
     h('h2', {}, 'Invite a family'),
-    h('p', { class: 'muted small' }, 'A one-time link for friends to set up their own family here. Their people, tasks and events stay apart from yours, and you can’t see them. It works for 7 days.'),
+    h('p', { class: 'muted small' }, 'We email them a one-time link. When they open it, a code goes to the same address, so only they can use it. They name their family and set it up. Their people, tasks and events stay apart from yours, and you can’t see them. The link works for 7 days.'),
     h('form', {
       class: 'row night-form',
       'aria-label': 'Invite a family',
       onsubmit: async (e) => {
         e.preventDefault();
         error.hidden = true;
+        button.disabled = true;
         try {
-          const made = await api('/invites', { method: 'POST', body: { label: label.value } });
-          freshLink = { id: made.invite.id, label: made.invite.label, url: `${location.origin}${made.path}` };
+          const made = await api('/invites', { method: 'POST', body: { email: email.value.trim() } });
+          lastSent = made.invite.email;
           await ctx.refresh();
         } catch (err) {
           fail(error, err);
+          button.disabled = false;
         }
       },
     },
-    h('div', { class: 'grow' }, field('Who it’s for', label)), h('button', { class: 'btn btn-primary', type: 'submit' }, 'Make a link')),
-    error);
-
-  const fresh = freshLink && invites.some((i) => i.id === freshLink.id && i.status === 'waiting') ? freshLink : null;
-  let linkPanel = null;
-  if (fresh) {
-    const link = h('input', { readOnly: true, value: fresh.url, onfocus: (e) => e.currentTarget.select() });
-    const copied = h('span', { class: 'muted small', role: 'status' });
-    linkPanel = h('section', { class: 'panel accent', 'aria-label': 'New invite link' },
-      h('h2', {}, `🔗 Link for ${fresh.label}`),
-      h('p', { class: 'small' }, 'Send it to them yourself. Copy it now: it won’t be shown again.'),
-      field('Invite link', link),
-      h('div', { class: 'row' },
-        h('button', {
-          class: 'btn btn-primary', type: 'button',
-          onclick: async () => {
-            try {
-              await navigator.clipboard.writeText(fresh.url);
-              copied.textContent = 'Copied.';
-            } catch {
-              link.select();
-              copied.textContent = 'Select the link and copy it.';
-            }
-          },
-        }, 'Copy link'),
-        h('button', { class: 'btn', type: 'button', onclick: () => { freshLink = null; return ctx.refresh(); } }, 'Done'),
-        copied));
-  }
+    h('div', { class: 'grow' }, field('Their email', email)), button),
+    error, sent);
 
   const revoke = (invite) => act(ctx, async () => {
-    if (!confirm(`Revoke the link for ${invite.label}? It stops working at once.`)) return;
+    const who = invite.email ?? invite.label;
+    if (!confirm(`Revoke the invite for ${who}? The link stops working at once.`)) return;
     await api(`/invites/${invite.id}`, { method: 'DELETE' });
-    if (freshLink?.id === invite.id) freshLink = null;
+    if (lastSent === invite.email) lastSent = null;
   }, { close: false });
   const listPanel = h('section', { class: 'panel', 'aria-label': 'Invites' },
     h('h2', {}, `Invites · ${invites.length}`),
@@ -560,10 +539,10 @@ async function familiesTab(ctx) {
     invites.map((invite) => {
       const [text, chip] = INVITE_STATUS[invite.status];
       return h('div', { class: 'item' },
-        h('div', { class: 'grow' }, h('b', {}, invite.label), h('span', { class: 'muted small block' }, inviteLine(invite))),
+        h('div', { class: 'grow' }, h('b', {}, invite.email ?? invite.label), h('span', { class: 'muted small block' }, inviteLine(invite))),
         h('span', { class: `chip ${chip}` }, text),
         invite.status === 'waiting' ? h('button', { class: 'btn', type: 'button', onclick: revoke(invite) }, 'Revoke') : null);
     }));
 
-  return h('div', { class: 'settings-grid' }, linkPanel, createPanel, listPanel);
+  return h('div', { class: 'settings-grid' }, createPanel, listPanel);
 }

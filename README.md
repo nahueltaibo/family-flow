@@ -67,12 +67,12 @@ flowchart TD
 - **A new device sees no names.** Until an admin approves it, it gets no family name, no people and no PIN checks. That's what makes it safe to reach from the internet.
 - **A known device can ask for one more person**, and an admin approves that with a click.
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
-- **Tries are limited per address:** setup and joining 10 per 15 minutes, pairing 30 per 15 minutes, making invite links 20 per 15 minutes, opening or accepting one 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
+- **Tries are limited per address:** setup and joining 10 per 15 minutes, pairing 30 per 15 minutes, sending invites 20 per 15 minutes, opening one, asking for its code, checking it or accepting 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
 - **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
-- **The super admin runs the server.** That's the first family's first admin, set at setup or on upgrade. Only they see Settings › Families, where they invite another family with a one-time link. It never shows them another family's people, tasks or events, and Claude can't act for them there.
-- **An invite link** is `<origin>/#/invite/<token>`. It works once, for 7 days, until revoked. The server keeps only the token's hash and shows the link once.
+- **The super admin runs the server.** That's the first family's first admin, set at setup or on upgrade. Only they see Settings › Families, where they invite another family by email. It never shows them another family's people, tasks or events, and Claude can't act for them there.
+- **An invite link** is `<origin>/#/invite/<token>`, emailed to the invited address and never shown in the app. It works once, for 7 days, until revoked. The server keeps only the token's hash.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
 - **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone, but only from the home network or Tailscale. From the internet the claim is off and no name shows. Only the owner's family can claim, since the home network is theirs. A hosted family that's locked out asks the server owner.
@@ -93,10 +93,12 @@ flowchart TD
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
-| `GET`, `POST /api/v1/invites` | super admin | List invite links with their status, or make one for a label like "The Smiths"; the link shows once |
-| `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite link |
-| `GET /api/v1/invites/:token` | open | Whether an invite link still works, and its label. Nothing else |
-| `POST /api/v1/invites/:token/accept` | open, from a device with no family | Create the invited family and its admin, as setup does, and sign them in here |
+| `GET`, `POST /api/v1/invites` | super admin | List invites with their status, or email one to an address; a new one to the same address replaces the waiting one |
+| `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite |
+| `GET /api/v1/invites/:token` | open | Whether an invite link still works, and its address masked (`k•••@example.net`). Nothing else |
+| `POST /api/v1/invites/:token/code` | open, from a device with no family | Email a 6-digit code to the invited address, at most once a minute |
+| `POST /api/v1/invites/:token/verify` | open | Check the code, and say who sent the invite |
+| `POST /api/v1/invites/:token/accept` | open, from a device with no family | With the code, create the invited family and its admin, as setup does, and sign them in here |
 | `GET /api/v1/members` | signed in | The family |
 | `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
 | `GET /api/v1/audit` | admin, parent | Activity log |
@@ -147,16 +149,20 @@ The server owner can host a friend's family, so the friend needs no server of th
 
 ```mermaid
 flowchart TD
-    A[Owner makes an invite link<br/>in Settings › Families] --> B[Friend opens it on a device<br/>with no family yet]
-    B --> C[The setup form: family name,<br/>time zone, name, colour, PIN]
+    A[Owner types the friend's email<br/>in Settings › Families] --> B[The link arrives<br/>in that inbox]
+    B --> F[Friend opens it on a device<br/>with no family yet]
+    F --> G[A code goes to the same inbox,<br/>and they type it in]
+    G --> C[The setup form: family name,<br/>time zone, name, colour, PIN]
     C --> D[A new family, with the friend<br/>as its admin on this device]
     D --> E[They add people and pair devices<br/>with codes, as usual]
 ```
 
 - **Each family sees only itself.** People, tasks, events, devices, notifications, mail and Claude use all stay in their own family. The owner can't read a hosted family's things either.
+- **Only the inbox owner gets in.** A forwarded or leaked link is no use without the code, which goes to the invited address. Codes last 30 minutes, and 5 wrong ones cancel the code. That address becomes the new admin's confirmed email, so they can mail Family Flow at once.
+- **The invited admin names their family.** The owner only gives an address.
+- **Mail must be set up** (`FF_MAIL_*`). Without it, the owner can't send invites.
 - **A dead link says so.** A used, expired or revoked link shows a plain message and no form. A device that already has a family can't accept one.
 - **A join code joins the family whose admin types it in,** and nobody else's.
-- **Behind Cloudflare Access, add each invited admin's email** to the Access policy first. Access only lets in the emails it lists, so the friend can't open the link until theirs is there. The same goes for anyone else in their family who uses Family Flow from the internet.
 
 Two things to know:
 

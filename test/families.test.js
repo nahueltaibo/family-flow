@@ -1,48 +1,99 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createInvite } from '../src/invites.js';
-import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
+import { addMemberWithDevice, client, fakeClock, invite as sendInvite, inviteCode, joinDevice, lastMail, mailingApp, setUpFamily } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
 const ari = { name: 'Ari', role: 'kid', color: '#f2a65a', pin: '1357' };
+const KIM = 'kim@example.net';
 const guestForm = {
   deviceName: 'Kim’s phone',
   household: { name: 'The Okafors', timezone: 'Europe/Lisbon' },
   admin: { name: 'Kim', pin: '9753', color: '#c39bd3' },
 };
 
-/** The owner's family, with a kid, and an invite link for a friend. */
+/** The owner's family, and an invite emailed to Kim. */
 async function hostWithInvite(options = {}) {
   const clock = fakeClock();
-  const { app, db } = testApp({ now: clock.now, ...options });
+  const { app, db, outbox } = mailingApp({ now: clock.now, ...options });
   const { admin, adminId } = await setUpFamily(app);
-  const invite = createInvite(db, { label: 'For the Okafors', createdBy: adminId, nowIso: app.nowIso() });
-  return { app, db, clock, admin, adminId, invite };
+  const token = await sendInvite(admin, outbox, KIM);
+  return { app, db, outbox, clock, admin, adminId, token };
 }
 
 /** Two families on one server: the owner's, and one that joined by invite. Each has a kid. */
 async function twoFamilies(options) {
   const host = await hostWithInvite(options);
-  const { app, invite } = host;
+  const { app, outbox, token } = host;
   const guest = client(app, { remoteAddress: '203.0.113.9' });
-  const res = await guest.post(`/api/v1/invites/${invite.token}/accept`, guestForm);
+  const code = await inviteCode(guest, outbox, token, KIM);
+  const res = await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code });
   assert.equal(res.statusCode, 201, res.body);
   const hostKid = await addMemberWithDevice(app, host.admin, robin);
   const guestKid = await addMemberWithDevice(app, guest, ari);
   return { ...host, hostKid, guest, guestId: res.json().admin.id, guestHouseholdId: res.json().household.id, guestKid };
 }
 
-test('an invite link says only whether it works, and its label', async () => {
-  const { app, invite } = await hostWithInvite();
+test('an invite link shows only a masked address, and whether it works', async () => {
+  const { app, token } = await hostWithInvite();
   const stranger = client(app, { remoteAddress: '203.0.113.9' });
-  assert.deepEqual((await stranger.get(`/api/v1/invites/${invite.token}`)).json(), { live: true, label: 'For the Okafors' });
+  assert.deepEqual((await stranger.get(`/api/v1/invites/${token}`)).json(), { live: true, email: 'k•••@example.net' });
   assert.deepEqual((await stranger.get('/api/v1/invites/not-a-real-token')).json(), { live: false });
 });
 
-test('accepting an invite creates a family, its admin and catalog, and signs them in here', async () => {
-  const { app, db, invite, adminId } = await hostWithInvite();
+test('the code goes only to the invited address, and proves the inbox before the form', async () => {
+  const { app, outbox, token, clock } = await hostWithInvite();
+  const guest = client(app);
+  const before = outbox.length;
+  const sent = await guest.post(`/api/v1/invites/${token}/code`);
+  assert.equal(sent.statusCode, 202);
+  assert.deepEqual(sent.json(), { email: 'k•••@example.net', minutes: 30 });
+  assert.equal(outbox.length, before + 1);
+  const mail = lastMail(outbox, KIM);
+  const code = mail.text.match(/\b\d{6}\b/)[0];
+  assert.ok(!sent.body.includes(code));
+
+  // No new code for a minute, so the link can't flood the inbox.
+  const again = await guest.post(`/api/v1/invites/${token}/code`);
+  assert.equal(again.statusCode, 429);
+  assert.match(again.json().error, /Ask again in \d+ s/);
+
+  const wrong = code === '000000' ? '111111' : '000000';
+  const miss = await guest.post(`/api/v1/invites/${token}/verify`, { code: wrong });
+  assert.equal(miss.statusCode, 400);
+  assert.equal(miss.json().error, 'Wrong code. 4 tries left.');
+  assert.equal((await guest.post(`/api/v1/invites/${token}/verify`, { code: '12' })).statusCode, 400);
+  const hit = await guest.post(`/api/v1/invites/${token}/verify`, { code });
+  assert.equal(hit.statusCode, 200);
+  assert.deepEqual(hit.json(), { ok: true, invitedBy: 'Nahuel' });
+
+  // A code lasts 30 minutes.
+  clock.add(31);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/verify`, { code })).statusCode, 410);
+  const fresh = await inviteCode(guest, outbox, token, KIM);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/verify`, { code: fresh })).statusCode, 200);
+});
+
+test('five wrong codes cancel it, and a new one must be asked for', async () => {
+  const { app, outbox, token, clock } = await hostWithInvite();
+  const guest = client(app);
+  const code = await inviteCode(guest, outbox, token, KIM);
+  const wrong = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i += 1) assert.equal((await guest.post(`/api/v1/invites/${token}/verify`, { code: wrong })).statusCode, 400);
+  const last = await guest.post(`/api/v1/invites/${token}/verify`, { code: wrong });
+  assert.equal(last.statusCode, 429);
+  assert.equal(last.json().error, 'Too many wrong codes. Ask for a new one.');
+  assert.equal((await guest.post(`/api/v1/invites/${token}/verify`, { code })).statusCode, 409);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code })).statusCode, 409);
+  clock.add(2);
+  const fresh = await inviteCode(guest, outbox, token, KIM);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code: fresh })).statusCode, 201);
+});
+
+test('accepting creates the family, its admin with the confirmed address, and signs them in here', async () => {
+  const { app, db, outbox, token, adminId } = await hostWithInvite();
   const guest = client(app, { remoteAddress: '203.0.113.9' });
-  const res = await guest.post(`/api/v1/invites/${invite.token}/accept`, guestForm);
+  const code = await inviteCode(guest, outbox, token, KIM);
+  const res = await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code });
   assert.equal(res.statusCode, 201);
   const { household, admin } = res.json();
   assert.deepEqual(household, { id: household.id, name: 'The Okafors', timezone: 'Europe/Lisbon' });
@@ -54,74 +105,88 @@ test('accepting an invite creates a family, its admin and catalog, and signs the
   assert.deepEqual(session.members.map((m) => m.name), ['Kim']);
   assert.equal(session.device.name, 'Kim’s phone');
   assert.ok((await guest.get('/api/v1/rewards/catalog')).json().items.length > 0);
+  // The code proved the inbox, so mail to Family Flow works from that address straight away.
+  assert.deepEqual((await guest.get('/api/v1/me/email')).json(), { ...(await guest.get('/api/v1/me/email')).json(), email: KIM, verified: true });
 
-  // Only the server owner is a super admin; the invite records the family it made.
-  assert.equal(db.prepare('SELECT super_admin FROM members WHERE id = ?').get(admin.id).super_admin, 0);
+  const row = db.prepare('SELECT super_admin, email, email_verified_at FROM members WHERE id = ?').get(admin.id);
+  assert.equal(row.super_admin, 0);
+  assert.ok(row.email_verified_at);
   assert.equal(db.prepare('SELECT super_admin FROM members WHERE id = ?').get(adminId).super_admin, 1);
-  const used = db.prepare('SELECT used_at, household_id FROM household_invites WHERE id = ?').get(invite.id);
+  const used = db.prepare('SELECT used_at, household_id, code_hash FROM household_invites').get();
   assert.equal(used.household_id, household.id);
   assert.ok(used.used_at);
+  assert.equal(used.code_hash, null);
   assert.equal((await guest.get('/api/v1/audit')).json().entries[0].action, 'household.created');
-
-  // The link is spent.
-  assert.deepEqual((await client(app).get(`/api/v1/invites/${invite.token}`)).json(), { live: false });
+  assert.deepEqual((await client(app).get(`/api/v1/invites/${token}`)).json(), { live: false });
 });
 
-test('a used, expired or revoked invite is refused, and nothing is created', async () => {
-  const { app, db, clock, adminId, invite } = await hostWithInvite();
+test('accept needs the right code, and a used, expired or revoked invite is refused', async () => {
+  const { app, db, outbox, clock, admin, token } = await hostWithInvite();
   const count = () => db.prepare('SELECT COUNT(*) AS n FROM households').get().n;
-  assert.equal((await client(app).post(`/api/v1/invites/${invite.token}/accept`, guestForm)).statusCode, 201);
+  const guest = client(app);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, guestForm)).statusCode, 400);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code: '123456' })).statusCode, 409);
+  const code = await inviteCode(guest, outbox, token, KIM);
+  const wrong = code === '000000' ? '111111' : '000000';
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code: wrong })).statusCode, 400);
+  assert.equal(count(), 1);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code })).statusCode, 201);
 
-  const again = await client(app).post(`/api/v1/invites/${invite.token}/accept`, guestForm);
+  const again = await client(app).post(`/api/v1/invites/${token}/accept`, { ...guestForm, code });
   assert.equal(again.statusCode, 410);
   assert.match(again.json().error, /expired or was already used/);
+  assert.equal((await client(app).post(`/api/v1/invites/${token}/code`)).statusCode, 410);
 
-  const revoked = createInvite(db, { label: 'Revoked', createdBy: adminId, nowIso: app.nowIso() });
-  db.prepare('UPDATE household_invites SET revoked_at = ? WHERE id = ?').run(app.nowIso(), revoked.id);
-  assert.equal((await client(app).post(`/api/v1/invites/${revoked.token}/accept`, guestForm)).statusCode, 410);
+  const revoked = await sendInvite(admin, outbox, 'rev@example.net');
+  const { invites } = (await admin.get('/api/v1/invites')).json();
+  await admin.delete(`/api/v1/invites/${invites.find((i) => i.email === 'rev@example.net').id}`);
+  assert.equal((await client(app).post(`/api/v1/invites/${revoked}/code`)).statusCode, 410);
 
-  const old = createInvite(db, { label: 'Old', createdBy: adminId, nowIso: app.nowIso() });
+  const old = await sendInvite(admin, outbox, 'old@example.net');
+  const late = client(app);
+  const oldCode = await inviteCode(late, outbox, old, 'old@example.net');
   clock.add(8 * 24 * 60);
-  assert.deepEqual((await client(app).get(`/api/v1/invites/${old.token}`)).json(), { live: false });
-  assert.equal((await client(app).post(`/api/v1/invites/${old.token}/accept`, guestForm)).statusCode, 410);
-  assert.equal((await client(app).post('/api/v1/invites/made-up/accept', guestForm)).statusCode, 410);
+  assert.deepEqual((await late.get(`/api/v1/invites/${old}`)).json(), { live: false });
+  assert.equal((await late.post(`/api/v1/invites/${old}/accept`, { ...guestForm, code: oldCode })).statusCode, 410);
+  assert.equal((await late.post('/api/v1/invites/made-up/accept', { ...guestForm, code: oldCode })).statusCode, 410);
   assert.equal(count(), 2);
 });
 
-test('a device that already belongs to a family can’t accept, and a bad form changes nothing', async () => {
-  const { app, db, admin, invite } = await hostWithInvite();
-  const mine = await admin.post(`/api/v1/invites/${invite.token}/accept`, guestForm);
+test('a device that already belongs to a family can’t ask for a code or accept, and a bad form changes nothing', async () => {
+  const { app, db, outbox, admin, token } = await hostWithInvite();
+  assert.equal((await admin.post(`/api/v1/invites/${token}/code`)).statusCode, 409);
+  const guest = client(app);
+  const code = await inviteCode(guest, outbox, token, KIM);
+  const mine = await admin.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code });
   assert.equal(mine.statusCode, 409);
   assert.match(mine.json().error, /already belongs to a family/);
 
-  const guest = client(app);
-  assert.equal((await guest.post(`/api/v1/invites/${invite.token}/accept`, { ...guestForm, admin: { name: 'Kim', pin: '12' } })).statusCode, 400);
-  assert.equal((await guest.post(`/api/v1/invites/${invite.token}/accept`, { ...guestForm, household: { name: '  ', timezone: 'UTC' } })).statusCode, 400);
-  assert.equal((await guest.post(`/api/v1/invites/${invite.token}/accept`, { ...guestForm, household: { name: 'X', timezone: 'Mars/Base' } })).statusCode, 400);
-  assert.equal((await guest.post(`/api/v1/invites/${invite.token}/accept`, {})).statusCode, 400);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code, admin: { name: 'Kim', pin: '12' } })).statusCode, 400);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code, household: { name: '  ', timezone: 'UTC' } })).statusCode, 400);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code, household: { name: 'X', timezone: 'Mars/Base' } })).statusCode, 400);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM households').get().n, 1);
-  assert.deepEqual((await guest.get(`/api/v1/invites/${invite.token}`)).json(), { live: true, label: 'For the Okafors' });
 
   // A device showing a join code may still accept, and its code goes away.
   const { join } = (await guest.post('/api/v1/devices/join', { deviceName: 'Tablet' })).json();
-  assert.equal((await guest.post(`/api/v1/invites/${invite.token}/accept`, guestForm)).statusCode, 201);
+  assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code })).statusCode, 201);
   assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, shared: true })).statusCode, 404);
 });
 
 test('two people racing one invite: only one family is made', async () => {
-  const { app, db, invite } = await hostWithInvite();
-  const results = await Promise.all([1, 2, 3].map(() => client(app).post(`/api/v1/invites/${invite.token}/accept`, guestForm)));
+  const { app, db, outbox, token } = await hostWithInvite();
+  const code = await inviteCode(client(app), outbox, token, KIM);
+  const results = await Promise.all([1, 2, 3].map(() => client(app).post(`/api/v1/invites/${token}/accept`, { ...guestForm, code })));
   assert.deepEqual(results.map((r) => r.statusCode).sort(), [201, 410, 410]);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM households').get().n, 2);
 });
 
 test('the invite routes are rate-limited', async () => {
   const { rateLimiter } = await import('../src/ratelimit.js');
-  const { app, invite } = await hostWithInvite({ limiter: rateLimiter({ limits: { inviteLink: [2, 60] } }) });
+  const { app, token } = await hostWithInvite({ limiter: rateLimiter({ limits: { inviteLink: [2, 60] } }) });
   const c = client(app);
-  assert.equal((await c.get(`/api/v1/invites/${invite.token}`)).statusCode, 200);
-  assert.equal((await c.get('/api/v1/invites/x')).statusCode, 200);
-  assert.equal((await c.get(`/api/v1/invites/${invite.token}`)).statusCode, 429);
+  assert.equal((await c.get(`/api/v1/invites/${token}`)).statusCode, 200);
+  assert.equal((await c.post(`/api/v1/invites/${token}/verify`, { code: '123456' })).statusCode, 409);
+  assert.equal((await c.post(`/api/v1/invites/${token}/verify`, { code: '123456' })).statusCode, 429);
 });
 
 test('an unknown device learns no family’s name, and only the owner’s family can claim from home', async () => {

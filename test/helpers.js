@@ -65,3 +65,31 @@ export function fakeClock(iso = '2026-11-23T12:00:00Z') {
   clock.add = (minutes) => { clock.ms += minutes * 60_000; };
   return clock;
 }
+
+/** An app that sends mail into `outbox` instead of a real mailbox. */
+export function mailingApp(options = {}) {
+  const outbox = [];
+  const { app, db } = testApp({ mailAddress: 'flow@example.org', mailer: async (m) => { outbox.push(m); }, ...options });
+  return { app, db, outbox };
+}
+
+/** The last mail to an address, or throws. */
+export function lastMail(outbox, to) {
+  const mail = outbox.findLast((m) => m.to === to);
+  if (!mail) throw new Error(`no mail to ${to}`);
+  return mail;
+}
+
+/** The super admin invites an address; returns the token from the emailed link. */
+export async function invite(admin, outbox, email) {
+  const res = await admin.post('/api/v1/invites', { email });
+  if (res.statusCode !== 201) throw new Error(`invite: ${res.statusCode} ${res.body}`);
+  return lastMail(outbox, email).text.match(/#\/invite\/([\w-]+)/)[1];
+}
+
+/** The invited device asks for a code and returns it, read from the inbox. */
+export async function inviteCode(guest, outbox, token, email) {
+  const res = await guest.post(`/api/v1/invites/${token}/code`);
+  if (res.statusCode !== 202) throw new Error(`code: ${res.statusCode} ${res.body}`);
+  return lastMail(outbox, email).text.match(/\b\d{6}\b/)[0];
+}
