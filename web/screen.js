@@ -136,13 +136,13 @@ function parentMenu(ctx, task, kid) {
   const actions = [
     task.review === 'pending' && ['approve', 'Approve'],
     task.review === 'pending' && ['reject', 'Send back'],
-    task.state === 'open' && ['complete', `Mark done for ${kid.name}`],
+    (task.state === 'open' || task.state === 'missed') && ['complete', `Mark done for ${kid.name}`],
   ].filter(Boolean);
   const close = () => sheet.remove();
   const choose = (action, label) => {
     const go = (parent) => {
       close();
-      actAs(ctx, task, parent, action, `${parent.name}, your PIN to ${label.toLowerCase()}`);
+      actAs(ctx, task, parent, action, `${parent.name}, your PIN to ${label[0].toLowerCase()}${label.slice(1)}`);
     };
     if (parents.length === 1) return go(parents[0]);
     body.replaceChildren(h('p', {}, 'Who’s this?'), h('div', { class: 'row wrap' }, parents.map((p) => h('button', { class: 'btn who', type: 'button', onclick: () => go(p) }, avatar(p), p.name))));

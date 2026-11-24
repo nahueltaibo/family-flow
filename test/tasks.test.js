@@ -66,7 +66,7 @@ test('a task stays open until Gone at, then it is missed', async () => {
   assert.equal(app.db.prepare('SELECT done_late FROM tasks WHERE id = ?').get(a).done_late, 0);
 
   clock.set('2026-11-23T14:00:00Z'); // 09:00, expired
-  assert.equal((await kid.device.post(`/api/v1/tasks/${b}/complete`)).statusCode, 409);
+  assert.equal((await kid.device.post(`/api/v1/tasks/${b}/complete`)).statusCode, 403);
   const states = (await tasksOf(kid.device)).tasks.map((t) => [t.title, t.state]).sort();
   assert.deepEqual(states, [['Brush teeth', 'missed'], ['Feed the dog', 'done']]);
 });
@@ -275,4 +275,89 @@ test('an older page that still sends a due time saves, and the due time is ignor
   assert.equal((await kid.device.post('/api/v1/routines', {
     title: 'X', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', dueAt: '07:15', expiresAt: '08:45', reward: { amount: 5 },
   })).statusCode, 403);
+});
+
+test('a parent marks a missed task done: it pays once, counts as approved, and can be undone', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z'); // 07:45
+  const { app, admin, kid } = await family(clock);
+  const { id } = (await admin.post('/api/v1/tasks', oneOff(kid.id, { needsApproval: true }))).json().task;
+  const points = async () => (await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().points;
+  const paid = () => app.db.prepare("SELECT SUM(amount) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(id).n ?? 0;
+
+  clock.set('2026-11-23T15:00:00Z'); // 10:00, an hour past Gone at
+  const refused = await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  assert.equal(refused.statusCode, 403);
+  assert.match(refused.json().error, /Ask a parent/);
+  assert.equal(await points(), 0);
+
+  const done = (await admin.post(`/api/v1/tasks/${id}/complete`)).json().task;
+  assert.equal(done.state, 'done');
+  assert.equal(done.review, 'approved');
+  assert.equal(done.afterGoneAt, true);
+  assert.equal(await points(), 5 + 10); // the task and the all-done bonus, as if ticked on time
+
+  // A double tap is refused and pays nothing more.
+  assert.equal((await admin.post(`/api/v1/tasks/${id}/complete`)).statusCode, 409);
+  assert.equal(paid(), 5);
+
+  const entry = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'task.completed');
+  assert.deepEqual(entry.detail, { for: 'Robin', afterGoneAt: true });
+  const notice = app.db.prepare("SELECT title, body FROM notifications WHERE member_id = ? AND kind = 'review'").get(kid.id);
+  assert.match(notice.title, /marked “Feed the dog” done/);
+  assert.match(notice.body, /After Gone at/);
+
+  // Undo takes the stars and bonus back; marking it again pays them once more, never twice.
+  const undone = (await admin.post(`/api/v1/tasks/${id}/undo`)).json().task;
+  assert.equal(undone.state, 'missed');
+  assert.equal(await points(), 0);
+  assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 403);
+  await admin.post(`/api/v1/tasks/${id}/complete`);
+  assert.equal(paid(), 5);
+  assert.equal(await points(), 5 + 10);
+});
+
+test('a missed task can be marked done until the end of the next day, and recounts that day’s streak', async () => {
+  const clock = fakeClock('2026-11-23T12:45:00Z'); // Monday 07:45
+  const { app, admin, kid } = await family(clock);
+  const monday = (await admin.post('/api/v1/tasks', oneOff(kid.id))).json().task.id;
+  const sunday = (await admin.post('/api/v1/tasks', oneOff(kid.id, { date: '2026-11-22', title: 'Water plants' }))).json().task.id;
+  const rewards = async () => (await admin.get(`/api/v1/rewards/members/${kid.id}`)).json();
+
+  clock.set('2026-11-24T14:00:00Z'); // Tuesday 09:00: Monday was yesterday
+  assert.equal((await admin.get('/api/v1/tasks?date=2026-11-23')).json().tasks[0].state, 'missed');
+  assert.equal((await admin.post(`/api/v1/tasks/${monday}/complete`)).json().task.state, 'done');
+  // Monday's all-done bonus comes back, so the streak counts it.
+  assert.equal((await rewards()).points, 5 + 10);
+  assert.equal((await rewards()).streak, 1);
+
+  // Sunday is two days back: too long ago.
+  const old = await admin.post(`/api/v1/tasks/${sunday}/complete`);
+  assert.equal(old.statusCode, 409);
+  assert.match(old.json().error, /Too long ago/);
+  assert.equal(app.db.prepare('SELECT done_at FROM tasks WHERE id = ?').get(sunday).done_at, null);
+});
+
+test('a parent can mark a kid’s expired taken job done; another household’s task stays hidden', async () => {
+  const clock = fakeClock('2026-11-23T16:00:00Z'); // 11:00
+  const { app, admin, kid } = await family(clock);
+  const { db } = app;
+  await admin.post('/api/v1/routines', {
+    title: 'Wash the car', icon: '🚗', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'],
+    showAt: '10:00', expiresAt: '12:00', reward: { amount: 20 }, requiredFirst: false,
+  });
+  const board = (await kid.device.get(`/api/v1/jobs?memberId=${kid.id}`)).json();
+  const taken = (await kid.device.post(`/api/v1/jobs/${board.jobs[0].id}/take`)).json().task;
+
+  clock.set('2026-11-23T17:30:00Z'); // 12:30, past Gone at
+  assert.equal((await kid.device.post(`/api/v1/tasks/${taken.id}/complete`)).statusCode, 403);
+  const done = (await admin.post(`/api/v1/tasks/${taken.id}/complete`)).json().task;
+  assert.equal(done.state, 'done');
+  assert.equal(app.db.prepare("SELECT SUM(amount) AS n FROM ledger WHERE task_id = ? AND reason = 'task'").get(taken.id).n, 20);
+
+  db.exec(`INSERT INTO households (id, name, timezone, created_at) VALUES ('h2', 'Others', 'UTC', '2026-01-01');
+    INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES ('m2', 'h2', 'Other', 'kid', '#000000', 'x', '2026-01-01');
+    INSERT INTO tasks (id, household_id, member_id, date, title, show_at, due_at, expires_at, reward_kind, reward_amount, created_at)
+      VALUES ('t2', 'h2', 'm2', '${MONDAY}', 'Theirs', '2026-11-23T00:00:00Z', '2026-11-23T01:00:00Z', '2026-11-23T01:00:00Z', 'points', 1, '2026-01-01');`);
+  assert.equal((await admin.post('/api/v1/tasks/t2/complete')).statusCode, 404);
+  assert.equal(db.prepare("SELECT done_at FROM tasks WHERE id = 't2'").get().done_at, null);
 });

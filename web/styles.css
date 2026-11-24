@@ -227,6 +227,8 @@ fieldset.field > legend { font-weight: 600; font-size: 14px; padding: 0; margin-
 .btn-big { min-width: var(--tap); min-height: var(--tap); font-size: 22px; border-radius: 50%; padding: 0; }
 .person-tasks { display: flex; flex-direction: column; margin-top: 8px; }
 .person-tasks .item { padding-left: 8px; }
+.yesterday { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.yesterday h3 { font-family: Outfit, Inter, sans-serif; font-size: 16px; line-height: 22px; font-weight: 600; margin: 0; }
 .checks, .icons { display: flex; gap: 8px; flex-wrap: wrap; }
 .check { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); font-weight: 400; }
 .check input { width: 20px; height: 20px; min-height: 0; }

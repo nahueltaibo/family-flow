@@ -41,10 +41,10 @@ test('a task earns once whenever it is done before Gone at, and undo takes it ba
   assert.equal(after.points, 5 + 15 + 150 + 10); // all three, and the all-done bonus
   assert.deepEqual(after.ledger.filter((e) => e.reason === 'task').map((e) => e.amount), [150, 15, -15, 15, 5]);
 
-  // Once it's gone it can't be ticked, so it can't pay.
+  // Once it's gone the kid can't tick it, so it can't pay. Only a parent can mark it done.
   const gone = await give(admin, kid.id, { title: 'Shoes on' });
   clock.set('2026-11-23T14:00:00Z'); // 09:00
-  assert.equal((await kid.device.post(`/api/v1/tasks/${gone}/complete`)).statusCode, 409);
+  assert.equal((await kid.device.post(`/api/v1/tasks/${gone}/complete`)).statusCode, 403);
   assert.equal((await rewardsOf(kid.device, kid.id)).points, 5 + 15 + 150);
 });
 

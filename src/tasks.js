@@ -4,6 +4,8 @@ import { dateIn, weekdayOf, zonedToUtc } from './time.js';
 export const DAY_TYPES = ['school', 'work', 'weekend', 'holiday'];
 /** How long the person who ticked a task can take it back. Parents can undo any time. */
 export const UNDO_MS = 10_000;
+/** How many days back a parent can still mark a missed task done: today and yesterday. */
+export const LATE_MARK_DAYS = 1;
 
 export function householdOf(db, householdId) {
   return db.prepare('SELECT id, timezone FROM households WHERE id = ?').get(householdId);
@@ -99,6 +101,7 @@ export function publicTask(task, now) {
     claim: task.claim ?? null,
     state: taskState(task, now),
     doneAt: task.done_at,
+    afterGoneAt: Boolean(task.done_at && task.done_at >= task.expires_at),
     review: task.review,
   };
 }

@@ -1,4 +1,4 @@
-import { addJob, addTask, enterPin, ensureMember, expect, openSettings, test } from './fixtures.js';
+import { ADMIN, addJob, addTask, call, enterPin, ensureMember, expect, openSettings, test } from './fixtures.js';
 
 test('the family screen ticks a kid’s task with their PIN', async ({ page, admin, devices }) => {
   const rosa = await ensureMember(admin, { name: 'Rosa', pin: '8642' });
@@ -41,4 +41,25 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(rosaOnScreen).toContainText('1 of 1 done');
   await rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' }).click();
   await expect(rosaOnScreen.getByRole('button', { name: /^Water the plants, done\./ }).locator('.state-icon.state-done')).toBeVisible();
+});
+
+test('on the family screen a parent marks a missed task done with their PIN', async ({ admin, devices }) => {
+  const bramble = await ensureMember(admin, { name: 'Bramble', pin: '6174' });
+  const date = (await call(admin, 'GET', '/tasks')).today;
+  await call(admin, 'POST', '/tasks', {
+    memberId: bramble.id, date, title: 'Hang the coat', icon: '🧥', showAt: '00:00', expiresAt: '02:00', reward: { amount: 2 }, needsApproval: false,
+  });
+  const screen = await devices.screen('Hall screen');
+  const person = screen.locator('.kitchen-person', { hasText: 'Bramble' });
+  const row = person.getByRole('button', { name: /^Hang the coat, missed\./ });
+  await row.click({ button: 'right' });
+  const sheet = screen.getByRole('dialog', { name: 'Parent options' });
+  await sheet.getByRole('button', { name: 'Mark done for Bramble' }).click();
+  // With more than one parent the sheet asks who first.
+  const dana = sheet.getByRole('button', { name: 'Dana' });
+  if (await dana.isVisible()) await dana.click();
+  const pad = screen.getByRole('dialog', { name: 'Dana, your PIN to mark done for Bramble' });
+  await enterPin(pad, ADMIN.pin);
+  await expect(pad).toBeHidden();
+  await expect(person).toContainText('1 of 1 done');
 });

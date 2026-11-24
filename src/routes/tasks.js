@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { addDays } from '../calendar.js';
 import { notify } from '../notify.js';
 import { settleAfterTaskChange, settleDay } from '../rewards.js';
-import { householdOf, materialize, publicTask, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
+import { householdOf, LATE_MARK_DAYS, materialize, publicTask, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
 
 export const rewardSchema = {
@@ -53,7 +54,10 @@ const isParent = (member) => member.role === 'admin' || member.role === 'parent'
 const targetOf = (task) => ({ type: 'task', id: task.id, name: task.title });
 const findTask = (db, id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 
-/** `actor` ticks `task`: their own, or a kid's as a parent, which is the approval too. Returns { code, body }. */
+/**
+ * `actor` ticks `task`: their own, or a kid's as a parent, which is the approval too.
+ * After Gone at only a parent can, until the end of the next day. Returns { code, body }.
+ */
 export function completeTask(app, task, actor) {
   const { db } = app;
   const forKid = task.member_id !== actor.id;
@@ -62,15 +66,22 @@ export function completeTask(app, task, actor) {
   const state = taskState(task, now);
   if (state === 'done') return { code: 409, body: { error: 'Already done.' } };
   if (state === 'upcoming') return { code: 409, body: { error: 'This one isn’t open yet.' } };
-  if (state === 'missed') return { code: 409, body: { error: 'Too late, this one expired.' } };
+  const late = state === 'missed';
+  if (late && !isParent(actor)) return { code: 403, body: { error: 'Too late, this one expired. Ask a parent to mark it done.' } };
+  if (late && task.date < addDays(todayFor(app, task.household_id), -LATE_MARK_DAYS)) {
+    return { code: 409, body: { error: 'Too long ago. A missed task can be marked done until the end of the next day.' } };
+  }
 
-  const review = !task.needs_approval ? null : forKid ? 'approved' : 'pending';
+  // A parent's tick is the approval, and so is any tick after Gone at, since only a parent can make one.
+  const approved = forKid || late;
+  const review = !task.needs_approval ? null : approved ? 'approved' : 'pending';
   const nowIso = new Date(now).toISOString();
   db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = 0, review = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
-    .run(nowIso, actor.id, review, forKid && review ? actor.id : null, forKid && review ? nowIso : null, task.id);
+    .run(nowIso, actor.id, review, approved && review ? actor.id : null, approved && review ? nowIso : null, task.id);
   const forName = forKid && db.prepare('SELECT name FROM members WHERE id = ?').get(task.member_id)?.name;
-  recordAudit(app, task.household_id, { member: actor, action: 'task.completed', target: targetOf(task), detail: forKid ? { for: forName } : null });
-  if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${actor.name} marked “${task.title}” done`, body: null });
+  const detail = { ...(forKid && { for: forName }), ...(late && { afterGoneAt: true }) };
+  recordAudit(app, task.household_id, { member: actor, action: 'task.completed', target: targetOf(task), detail: Object.keys(detail).length ? detail : null });
+  if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${actor.name} marked “${task.title}” done`, body: late ? 'After Gone at, and it still counts.' : null });
   if (review === 'pending') notify(app, { householdId: task.household_id, to: 'parents', except: actor.id, kind: 'approval', title: `${actor.name} did “${task.title}”`, body: 'Waiting for your OK.' });
   settleAfterTaskChange(app, task, actor.id);
   app.events.publish('tasks.changed', { householdId: task.household_id, id: task.id });
