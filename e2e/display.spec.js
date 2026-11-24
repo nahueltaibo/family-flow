@@ -99,3 +99,30 @@ test('a display goes dark for the night, and keeps its last data when the server
   await expect(todayPanel).toContainText('Sable’s swim meet');
   await expect(todayPanel).not.toContainText('Sable’s late event');
 });
+
+test('with six kids the wall shows them two across, every row inside its panel', async ({ admin, devices }) => {
+  const names = ['Alder', 'Birch', 'Cedar', 'Hazel', 'Larch', 'Maple'];
+  for (const [i, name] of names.entries()) await ensureMember(admin, { name, pin: `${7100 + i}` });
+  const wall = await devices.blank(FULL_HD);
+  // The test family has many kids; the wall gets just these six.
+  await wall.route('**/api/v1/display', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (json.kids) {
+      const six = new Set(json.members.filter((m) => names.includes(m.name)).map((m) => m.id));
+      json.kids = json.kids.filter((k) => six.has(k.memberId));
+    }
+    await route.fulfill({ response: res, json });
+  });
+  await wall.goto('/display');
+  const code = (await wall.locator('.code').textContent()).replace(/\s/g, '');
+  await call(admin, 'POST', '/devices/pair', { code, display: true });
+
+  const panel = wall.getByRole('region', { name: 'Kids today' });
+  await expect(panel.locator('.kid')).toHaveCount(6);
+  expect(await panel.locator('.kid-rows').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2);
+  const bottom = await panel.evaluate((el) => el.getBoundingClientRect().bottom);
+  for (const b of await panel.locator('.kid').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().bottom))) expect(b).toBeLessThanOrEqual(bottom);
+  await expect(wall.locator('.stars.two .star-row')).toHaveCount(6);
+  expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
+});

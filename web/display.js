@@ -131,12 +131,12 @@ function sidePanel(now) {
     weather?.alert && h('div', { class: 'alert' },
       svg(ICONS.alert, 24, 'alert-icon'),
       h('div', {}, h('div', { class: 'alert-title' }, weather.alert.title), h('div', { class: 'small' }, weather.alert.detail))),
-    kids.length > 0 && h('div', { class: 'panel card stars' },
+    kids.length > 0 && h('div', { class: `panel card stars${kids.length > 3 ? ' two' : ''}` },
       h('div', { class: 'eyebrow' }, 'Stars'),
-      kids.map((k) => {
+      h('div', { class: 'star-rows' }, kids.map((k) => {
         const m = members.find((p) => p.id === k.memberId);
         return m && h('div', { class: 'row star-row' }, avatar(m), h('span', { class: 'clip grow' }, m.name), h('span', { class: 'points' }, `★ ${k.points}`));
-      })));
+      }))));
 }
 
 function offlineBanner() {
@@ -186,22 +186,26 @@ function todayPanel(now) {
     hidden > 0 && h('p', { class: 'more' }, `+${hidden} more`));
 }
 
+/** Past three kids the rows go two across, so six fit the panel; a wall can't scroll. */
+const kidColumns = (kids) => (kids > 3 ? 2 : 1);
+
 function kidsPanel() {
   const byId = membersById();
   const kids = view.data.kids.filter((k) => byId.has(k.memberId));
   return h('section', { class: 'panel section kids', 'aria-label': 'Kids today' },
     h('h2', {}, 'Kids today', asOf()),
     kids.length === 0 && h('p', { class: 'empty' }, 'No kids’ tasks today.'),
-    kids.map((k) => {
+    h('div', { class: 'kid-rows', style: `--cols:${kidColumns(kids.length)}` }, kids.map((k) => {
       const m = byId.get(k.memberId);
       const allDone = k.total > 0 && k.done === k.total;
-      return h('div', { class: 'kid' }, avatar(m, false),
+      // The ring fills as tasks get done, around the avatar.
+      return h('div', { class: 'kid' },
+        h('span', { class: 'ring', style: `--p:${k.total ? Math.round((k.done / k.total) * 100) : 0}` }, avatar(m, false)),
         h('span', { class: 'kid-body' },
           h('span', { class: 'kid-head' }, h('span', { class: 'clip' }, `${m.name} · ${k.done} of ${k.total}`), h('span', { class: 'points' }, `★ ${k.points}`)),
-          h('span', { class: 'bar' }, h('span', { style: `width:${k.total ? Math.round((k.done / k.total) * 100) : 0}%` })),
           h('span', { class: 'kid-next clip', 'data-done': allDone ? 'true' : null },
             allDone ? 'All done' : k.next ? `Next: ${k.next}` : k.total ? `${k.total - k.done - k.missed} still to come` : 'Nothing today')));
-    }));
+    })));
 }
 
 function weekStrip() {
