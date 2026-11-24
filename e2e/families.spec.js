@@ -1,6 +1,6 @@
 import { call, ensureMember, expect, mailTo, openSettings, test } from './fixtures.js';
 
-test('the server owner emails an invite from Settings › Families, and revokes it', async ({ page }) => {
+test('the server owner emails an invite from Settings › Families, and revokes it', async ({ page, devices }) => {
   await page.goto('/');
   await openSettings(page, 'Families');
 
@@ -25,6 +25,11 @@ test('the server owner emails an invite from Settings › Families, and revokes 
   await row.getByRole('button', { name: 'Revoke' }).click();
   await expect(row).toContainText('Revoked');
   await expect(row.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+
+  // The revoked link is dead on the friend's device too.
+  const friend = await devices.blank();
+  await friend.goto(link.slice(link.indexOf('/#/invite/')));
+  await expect(friend.getByRole('heading', { name: 'This invite link doesn’t work any more' })).toBeVisible();
 });
 
 test('another admin sees no Families tab, and the API refuses them', async ({ admin, devices }) => {

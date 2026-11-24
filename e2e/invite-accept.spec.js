@@ -20,6 +20,9 @@ test('a friend proves their email, names their family, and their kid sees only t
   const [code] = await mailTo(GUEST.email, CODE);
 
   const check = phone.getByRole('form', { name: 'Invite code' });
+  // A new code waits a minute, so the link can't flood the inbox.
+  await check.getByRole('button', { name: 'Send a new code' }).click();
+  await expect(check.getByRole('alert')).toContainText('A code was just sent. Ask again in');
   await check.getByLabel('Code from the email').fill(code === '000000' ? '111111' : '000000');
   await check.getByRole('button', { name: 'Continue' }).click();
   await expect(check.getByRole('alert')).toHaveText('Wrong code. 4 tries left.');
@@ -67,6 +70,8 @@ test('a friend proves their email, names their family, and their kid sees only t
   await expect(tablet.locator('body')).not.toContainText(FAMILY);
   const owners = await call(admin, 'GET', '/members');
   expect(owners.members.some((m) => m.name === KID.name || m.name === GUEST.name)).toBe(false);
+  const sent = (await call(admin, 'GET', '/invites')).invites.find((i) => i.email === GUEST.email);
+  expect([sent.status, sent.family.name]).toEqual(['used', GUEST.family]);
 
   // The link is spent: opening it again says so.
   const late = await devices.blank();
