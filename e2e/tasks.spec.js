@@ -85,9 +85,15 @@ test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
 test('a parent adds a repeating task and it shows up in today’s tasks', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
+  // Today has its own Add a task, so wait for Routines before clicking.
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('What', { exact: true }).fill('Brush teeth');
+  const icons = form.getByRole('radiogroup', { name: 'Icon' });
+  await expect(icons.getByRole('radio', { name: 'star' })).toHaveAttribute('aria-checked', 'true');
+  await icons.getByRole('radio', { name: 'teeth' }).click();
+  await expect(icons.getByRole('radio', { name: 'teeth' })).toHaveAttribute('aria-checked', 'true');
   await pickOnly(form, 'Milo');
   await expect(form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Repeats' })).toHaveAttribute('aria-pressed', 'true');
   const types = form.getByRole('group', { name: 'Day types' });
@@ -98,6 +104,7 @@ test('a parent adds a repeating task and it shows up in today’s tasks', async 
   await expect(form).toBeHidden();
   const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
   await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('Milo');
+  await expect(list.locator('.item', { hasText: 'Brush teeth' }).locator('.task-icon')).toHaveText('🦷');
   await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('School, Work, Weekend, Holiday · 00:00–23:59 · ★');
   await expect(list.locator('.item', { hasText: 'Brush teeth' })).not.toContainText('due');
 

@@ -3,11 +3,11 @@ import { recordAudit } from '../audit.js';
 import { settleDay } from '../rewards.js';
 import { DAY_TYPES, rematerialize, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
-import { dropDueAt, rewardSchema, timeFields, TIMES_ERROR, timesInOrder } from './tasks.js';
+import { dropDueAt, ICON_ERROR, iconSchema, isIcon, rewardSchema, timeFields, TIMES_ERROR, timesInOrder } from './tasks.js';
 
 const fields = {
   title: { type: 'string', minLength: 1, maxLength: 60 },
-  icon: { type: ['string', 'null'], maxLength: 8 },
+  icon: iconSchema,
   kind: { enum: ['required', 'optional'] },
   claim: { enum: ['one', 'each', null] },
   anyKid: { type: 'boolean' },
@@ -81,7 +81,9 @@ export default async function routineRoutes(app) {
     app.events.publish('tasks.changed', { householdId, id });
   };
   const show = (r) => publicRoutine(r, r.any_kid ? [] : membersOf(r.id));
-  const checked = (next) => {
+  // Only a sent icon is checked, so an edit never trips on one saved before the check.
+  const checked = (next, body) => {
+    if (!isIcon(body.icon)) return ICON_ERROR;
     next.title = next.title.trim();
     if (next.anyKid) next.memberIds = [];
     return problem(next);
@@ -97,7 +99,7 @@ export default async function routineRoutes(app) {
       kind: 'required', claim: null, anyKid: false, memberIds: [], date: null, dayTypes: [], weekdays: null, needsApproval: false, requiredFirst: true,
       ...request.body,
     };
-    const bad = checked(next);
+    const bad = checked(next, request.body);
     if (bad) return reply.code(400).send({ error: bad });
     if (unknownMember(householdId, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
     const id = randomUUID();
@@ -114,7 +116,7 @@ export default async function routineRoutes(app) {
     const routine = find(request);
     if (!routine) return reply.code(404).send({ error: 'No such routine.' });
     const next = { ...show(routine), ...request.body };
-    const bad = checked(next);
+    const bad = checked(next, request.body);
     if (bad) return reply.code(400).send({ error: bad });
     if (unknownMember(routine.household_id, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
     db.prepare(`UPDATE routines SET title = ?, icon = ?, kind = ?, claim = ?, any_kid = ?, once_date = ?, day_types = ?, weekdays = ?,
