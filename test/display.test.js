@@ -67,7 +67,7 @@ test('the summary has today’s events, the next days, kids’ progress and star
   assert.deepEqual([dentist.location, dentist.memberIds, dentist.allDay], ['Oak Street Dental', [robin.id], false]);
   assert.ok(!('notes' in dentist));
 
-  assert.deepEqual(day.kids, [{ memberId: robin.id, done: 1, missed: 0, total: 3, next: 'Get dressed', points: 5 }]);
+  assert.deepEqual(day.kids, [{ memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5 }]);
   assert.ok(!('shopping' in day));
   assert.deepEqual(day.countdowns, [{ title: 'Robin’s birthday', kind: 'birthday', daysAway: 5 }]);
   assert.equal(day.weather, null);

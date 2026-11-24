@@ -3,7 +3,7 @@
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
-import { action, clock, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
+import { action, clock, doneFold, foldLine, laterFold, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const DAYS_AHEAD = 6;
@@ -54,9 +54,6 @@ export function needsList({ tasks, requests, devices, members }) {
     ...devices.filter((d) => d.shared === 'pending').map((d) => ({ kind: 'screen', id: d.id, device: d })),
   ];
 }
-
-/** The line a kid's finished tasks fold behind. */
-export const doneFold = (n, open) => `✓ ${n} completed · ${open ? 'hide' : 'show'}`;
 
 /** The line the day's finished events fold behind, when the day doesn't fit. */
 export const earlierFold = (n) => `↑ ${n} earlier ${n === 1 ? 'event' : 'events'} · show`;
@@ -279,9 +276,9 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
 
 // --- Kids' tasks -----------------------------------------------------------------
 
-// Whose finished tasks are unfolded, which kid the phone's pill pair shows, and whether
+// Which kid's folds are open, which kid the phone's pill pair shows, and whether
 // the day's earlier events were shown.
-const openDone = new Set();
+const unfolded = new Set();
 let pickedKid = null;
 let earlierShown = false;
 
@@ -326,23 +323,24 @@ function kidCard(d, m, error) {
   const s = summarize(theirs);
   // Approvals live only in Needs you.
   const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
-  const rest = theirs.filter((t) => t.state === 'open' || t.state === 'upcoming' || t.state === 'missed');
+  // Open first, then missed: what can still be done comes first. Later and done fold below.
+  const rest = ['open', 'missed'].flatMap((state) => theirs.filter((t) => t.state === state));
+  const later = theirs.filter((t) => t.state === 'upcoming');
   const points = d.rewards.members.find((r) => r.memberId === m.id)?.points;
-  const unfolded = openDone.has(m.id);
   const row = taskRows(d, m, error);
+  const fold = (key, list, label, tone) => [
+    foldLine(unfolded, `${m.id}:${key}`, list.length, label, d.ctx.rerender, tone),
+    list.length > 0 && unfolded.has(`${m.id}:${key}`) && list.map(row),
+  ];
   return h('div', { class: 'lane kidc', 'data-member': m.id },
     h('header', { class: 'kidc-head' },
       ring(m, s.done, s.total),
       h('b', { class: 'grow' }, `${m.name} · ${s.done} of ${s.total}`),
       points != null && h('span', { class: 'reward' }, starsText(points))),
-    done.length > 0 && h('button', {
-      class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
-      onclick: () => { if (unfolded) openDone.delete(m.id); else openDone.add(m.id); d.ctx.rerender(); },
-    }, doneFold(done.length, unfolded)),
-    unfolded && done.map(row),
-    // Open first, then later, then missed: what can still be done comes first.
-    ['open', 'upcoming', 'missed'].flatMap((state) => rest.filter((t) => t.state === state)).map(row),
-    !rest.length && s.total > 0 && s.done === s.total && h('span', { class: 'small good-text' }, 'All done for today'));
+    rest.map(row),
+    !rest.length && !later.length && s.total > 0 && s.done === s.total && h('span', { class: 'small good-text' }, 'All done for today'),
+    ...fold('later', later, laterFold),
+    ...fold('done', done, doneFold, 'good'));
 }
 
 /** Yesterday's missed tasks, and those marked done after Gone at so they can be undone. */

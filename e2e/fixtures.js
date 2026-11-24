@@ -69,6 +69,15 @@ export async function addTask(request, member, title, { needsApproval = false, s
   return task;
 }
 
+/** A one-off task that opens at 22:00, later today where the run's family lives. */
+export async function addLaterTask(request, member, title) {
+  const { task } = await call(request, 'POST', '/tasks', {
+    memberId: member.id, date: await today(request), title, icon: '⏰',
+    showAt: '22:00', expiresAt: '23:59', reward: { amount: 2 }, needsApproval: false,
+  });
+  return task;
+}
+
 /** In the task form's Who, picks only this person: "Any kid" first clears the others, then the name replaces it. */
 export async function pickOnly(form, name) {
   const who = form.getByRole('group', { name: 'Who' });
