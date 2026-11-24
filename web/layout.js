@@ -90,14 +90,15 @@ export function icon(name) {
 export function sectionsFor(role) {
   return [
     ['today', 'Today'],
-    ['notifications', 'Notifications'],
+    // The rail's 88 px fit a short label; the full one stays the link's name.
+    ['notifications', 'Notifications', 'Alerts'],
     ['calendar', 'Calendar'],
     ['routines', 'Routines'],
     ['rewards', 'Rewards'],
-    role !== 'admin' && ['claude', 'Claude and email'],
+    role !== 'admin' && ['claude', 'Claude and email', 'Claude'],
     ['activity', 'Activity'],
     role === 'admin' && ['settings', 'Settings'],
-  ].filter(Boolean).map(([key, label]) => ({ key, label }));
+  ].filter(Boolean).map(([key, label, short = label]) => ({ key, label, short }));
 }
 
 /** Settings' four parts, in tab order. Each is in the address as #settings/<key>. */
@@ -186,7 +187,7 @@ export function sideNav({ role, current, household, onPick, onSignOut, badges = 
     title: s.label,
     'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]}` : s.label,
     onclick: (e) => { e.preventDefault(); onPick(s.key); },
-  }, icon(s.key), h('span', { class: 'grow side-label' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
+  }, icon(s.key), h('span', { class: 'grow side-label' }, collapsed ? s.short : s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null);
   const sections = sectionsFor(role);
   const settings = sections.find((s) => s.key === 'settings');
   return h('aside', { class: `side${collapsed ? ' collapsed' : ''}` },

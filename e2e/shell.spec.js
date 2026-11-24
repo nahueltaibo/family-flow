@@ -20,16 +20,20 @@ test('a parent gets tabs under 600 px, an 88 px rail to 1279 px and the labelled
   for (const w of [600, 1024, 1279]) {
     await page.setViewportSize({ width: w, height: 900 });
     await expect(page.locator('.frame.menu-folded')).toBeVisible();
-    expect(await width(page.locator('.side')), `${w} px`).toBe(88);
+    await expect.poll(() => width(page.locator('.side')), { message: `${w} px` }).toBe(88);
     await expect(nav.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible();
     await expect(nav.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(nav.getByRole('button', { name: /menu/ })).toHaveCount(0);
+    // Every label on one line, whole words only.
+    const lines = await page.locator('.side-nav .side-label').evaluateAll((labels) => labels.map((l) => Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight))));
+    expect(lines.every((n) => n === 1), `${w} px: ${lines}`).toBe(true);
+    await expect(nav.getByRole('link', { name: 'Notifications' })).toContainText('Alerts');
     expect(await fitsWindow(page), `${w} px`).toBe(true);
   }
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator('.frame.menu-folded')).toHaveCount(0);
-  expect(await width(page.locator('.side'))).toBe(240);
+  await expect.poll(() => width(page.locator('.side'))).toBe(240);
   // The side menu still folds to the rail on request.
   await page.getByRole('button', { name: 'Hide the menu' }).click();
   await expect.poll(() => width(page.locator('.side'))).toBe(88);
@@ -45,7 +49,7 @@ test('a kid gets tabs under 600 px and keeps the 88 px rail on any wider screen'
   for (const w of [600, 1024, 1920]) {
     await kid.setViewportSize({ width: w, height: 900 });
     await expect(kid.locator('.kid-rail')).toBeVisible();
-    expect(await width(kid.locator('.kid-rail')), `${w} px`).toBe(88);
+    await expect.poll(() => width(kid.locator('.kid-rail')), { message: `${w} px` }).toBe(88);
     await expect(kid.locator('.kid-tabs')).toHaveCount(0);
     expect(await fitsWindow(kid), `${w} px`).toBe(true);
   }
