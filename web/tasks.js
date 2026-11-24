@@ -492,7 +492,7 @@ export function daysPanel(ctx, days) {
     h('div', { class: 'row dc-head' },
       h('h2', { class: 'grow' }, 'Days'),
       h('button', { class: 'btn dc-nav', type: 'button', 'aria-label': 'Previous month', onclick: () => moveMonth(-1) }, '‹'),
-      h('b', { class: 'dc-month nowrap', 'aria-live': 'polite' }, monthName),
+      h('b', { class: 'dc-month clip', 'aria-live': 'polite' }, monthName),
       h('button', { class: 'btn dc-nav', type: 'button', 'aria-label': 'Next month', onclick: () => moveMonth(1) }, '›')),
     h('p', { class: 'muted small' }, 'Routines run on the day types you pick. Change a day for everyone, like a PD day, or for one person, like a sick day.'),
     h('div', { class: 'dc-legend' },

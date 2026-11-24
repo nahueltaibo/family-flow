@@ -50,6 +50,11 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* The backstop: one row wider than the phone must never widen the page, or Chrome opens it zoomed in. */
+html { overflow-x: clip; }
+/* Text in a grid or flex cell wraps anywhere; nowrap only with an ellipsis. */
+.t { min-width: 0; overflow-wrap: anywhere; }
+.clip { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Inter and Outfit load up to 600, so bold would be synthesized. */
 b, strong { font-weight: 600; }
 
@@ -221,7 +226,7 @@ fieldset.field > legend { font-weight: 600; font-size: 14px; padding: 0; margin-
 .times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 input[type="number"], input[type="date"], input[type="time"] { min-width: 0; }
 /* On a phone the buttons wrap under the text instead of squeezing it. */
-.item > .grow { flex: 1 1 220px; }
+.item > .grow { flex: 1 1 220px; overflow-wrap: anywhere; }
 .item > select { max-width: 100%; min-width: 0; }
 .progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 2px; }
 .progress > span { display: block; height: 100%; border-radius: 999px; transition: width 0.3s; }
@@ -240,7 +245,7 @@ details.history > summary { cursor: pointer; min-height: var(--tap); display: fl
 .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-head.today b { color: var(--accent); }
 .event { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; flex-wrap: wrap; }
-.event > .grow { flex: 1 1 200px; }
+.event > .grow { flex: 1 1 200px; overflow-wrap: anywhere; }
 .dots { display: inline-flex; gap: 3px; flex-wrap: wrap; }
 .event > .dots { flex-direction: column; padding-top: 6px; }
 .dot-sm { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
@@ -257,6 +262,8 @@ details.history > summary { cursor: pointer; min-height: var(--tap); display: fl
 /* Days: a month of day types. Cells drop their note text when the panel is narrow. */
 .days-cal { container-type: inline-size; }
 .dc-head { gap: 8px; flex-wrap: nowrap; }
+/* The title keeps its word; the month label gives way with an ellipsis. */
+.dc-head > .grow { flex: 1 0 auto; }
 .dc-nav { width: var(--tap); padding: 0; font-size: 22px; flex: none; }
 .dc-month { min-width: 9em; text-align: center; }
 .dc-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
@@ -506,9 +513,11 @@ a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 }
 
 /* --- Phones, tablets and kids: Today on one page, a tab bar for parents --- */
-.narrow-head { display: flex; align-items: center; gap: 10px; }
+.narrow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .narrow-head .hello { font-size: 24px; line-height: 30px; }
 .narrow-head .btn { flex: none; }
+/* The greeting is never narrower than its longest word; past that the buttons wrap under it. */
+.narrow-head > .grow { flex: 1 1 4em; min-width: auto; overflow-wrap: break-word; }
 .stars-chip { border-color: transparent; background: var(--points-soft); color: var(--points); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface-raised); border-top: 1px solid var(--line); }
 .tabbar button { position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); font: 600 12px/14px Inter, sans-serif; cursor: pointer; }
@@ -533,19 +542,13 @@ body.kid-rail-on .brand { display: none; }
 .kid-me { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font: 600 14px/18px Inter, sans-serif; text-align: center; overflow-wrap: anywhere; }
 .kid-rail-end { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 .kid-main { min-width: 0; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
-body:not(.shell) .coming-up { overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; flex: none; }
-body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
-@media (min-width: 640px) {
-  body:not(.shell) .coming-up { margin: 0; padding: 0; }
-}
 @media (max-width: 639px) {
   .narrow-head .muted.small { display: none; }
   .narrow-head .hello { font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* A kid's header holds the avatar, greeting, stars, bell and Done in one row. */
   .narrow-head { gap: 8px; }
   .narrow-head > .avatar-lg { width: var(--tap); height: var(--tap); font-size: 18px; }
-  .narrow-head > .grow { min-width: 0; }
-  .kid-head .hello { white-space: normal; overflow-wrap: anywhere; line-height: 24px; }
+  .kid-head .hello { white-space: normal; line-height: 24px; }
   .narrow-head .stars-chip { padding: 0 10px; }
   .narrow-head > .btn { padding: 0 12px; }
 }
@@ -734,7 +737,7 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .ev[data-next="true"] { background: var(--accent-soft); }
 .ev[data-past="true"] { opacity: 0.55; }
 .ev-time { font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ev-body { min-width: 0; display: flex; flex-direction: column; }
+.ev-body { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .ev-title { font-size: 16px; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
 .ev-meta > span:not(.dash-dots) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -751,7 +754,7 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
   .tk-buttons { grid-column: 2; }
 }
 .kidc-head { display: flex; align-items: center; gap: 12px; }
-.kidc-head b { font-size: 17px; line-height: 22px; }
+.kidc-head b { font-size: 17px; line-height: 22px; overflow-wrap: anywhere; }
 .kidc-head .progress { display: block; margin: 6px 0 0; }
 .kidc .fold { text-align: left; }
 .tk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 52px; padding: 4px 6px 4px 12px; border-radius: 12px; background: var(--surface-raised); }
@@ -763,7 +766,7 @@ body:not(.shell) .coming-up::-webkit-scrollbar { display: none; }
 .yesterday-kid { display: flex; flex-direction: column; gap: 6px; }
 .tk-icon { font-size: 20px; text-align: center; }
 .tk-body { min-width: 0; }
-.tk-body b { font-size: 15px; line-height: 20px; }
+.tk-body b { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
 .tk-buttons { display: flex; gap: 4px; }
 .tk-delete { width: var(--tap); padding: 0; color: var(--ink-muted); }
 
@@ -794,7 +797,7 @@ body:not(.shell) .ev { grid-template-columns: max-content minmax(0, 1fr) auto; g
 /* With the pill pair, the pill already names the kid. */
 .kid-pills ~ .kid-cols .kidc-head .avatar, .kid-pills ~ .kid-cols .kidc-head b { display: none; }
 .dash-days.scroll .dash-day header { flex-direction: column; gap: 0; }
-.dash-strip, .dash-days.scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+.dash-strip, .dash-days.scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .dash-strip::-webkit-scrollbar, .dash-days.scroll::-webkit-scrollbar { display: none; }
 .dash-strip .count { padding: 6px 12px; gap: 8px; }
 .dash-strip .count b { font-size: 20px; line-height: 24px; }
@@ -807,9 +810,6 @@ body:not(.shell) .ev { grid-template-columns: max-content minmax(0, 1fr) auto; g
 .kid-pills .avatar { width: 22px; height: 22px; font-size: 10px; }
 body:not(.shell) .kidc { padding: 0; background: none; }
 body:not(.shell) .tk { background: var(--surface-sunken); }
-@media (min-width: 640px) {
-  .dash-strip, .dash-days.scroll { margin: 0; padding: 0; }
-}
 
 @media (min-width: 1024px) {
   .shell-main.today-main { padding: 24px; }
@@ -854,7 +854,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .tile { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; padding: 10px 12px; border: 2px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .tile .ic { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 26px; line-height: 1; }
-.tile-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.tile-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
 .tile .task-title { font-size: 18px; line-height: 22px; overflow-wrap: anywhere; }
 .tile .reward { font-size: 13px; line-height: 18px; padding: 0 8px; }
 .tile .go { width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 22px; line-height: 1; cursor: pointer; }

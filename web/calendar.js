@@ -171,7 +171,7 @@ export async function calendarPanel(ctx) {
       h('button', { type: 'button', 'aria-pressed': String(view.mode === 'month'), onclick: setMode('month') }, 'Month')));
   const nav = h('div', { class: 'row' },
     h('button', { class: 'btn', type: 'button', 'aria-label': `Previous ${view.mode}`, onclick: move(-1) }, '‹'),
-    h('b', { class: 'grow center-text nowrap' }, title),
+    h('b', { class: 'grow center-text clip' }, title),
     !(from <= today && today <= to) && h('button', { class: 'btn', type: 'button', onclick: () => { view.anchor = today; view.selected = today; ctx.rerender(); } }, 'Today'),
     h('button', { class: 'btn', type: 'button', 'aria-label': `Next ${view.mode}`, onclick: move(1) }, '›'));
 
