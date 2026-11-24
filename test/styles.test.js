@@ -82,7 +82,7 @@ test('kids get the same tap size as everyone, and the current menu item is more 
   assert.match(block('.kid-rail .kid-item {'), /min-height: 56px/);
   assert.ok(block('.kid-tabs .kid-item[aria-current="page"] .kid-emoji {').includes('background: var(--accent-soft)'));
   assert.ok(block('.kid-rail .kid-item[aria-current="page"] {').includes('background: var(--accent-soft)'));
-  assert.ok(block('.frame.with-nav.menu-folded, .frame.kid-frame {').includes('grid-template-columns: var(--rail)'));
+  assert.ok(block('.side-nav a[aria-current="page"] {').includes('background:'));
 });
 
 test('nothing can make the page wider than the window', () => {
@@ -98,9 +98,11 @@ test('nothing can make the page wider than the window', () => {
 });
 
 test('one shell for every role: bars are rows and columns of a grid, never fixed boxes', () => {
-  assert.match(block(':root {'), /--rail: 88px;\s+--side: 240px;/);
+  assert.match(block(':root {'), /--rail: 88px;/);
   assert.match(block('.frame {'), /grid-template-rows: minmax\(0, 1fr\) auto/);
-  assert.match(block('.frame.with-nav {'), /grid-template-columns: var\(--side\) minmax\(0, 1fr\)/);
+  // One rail width for every role and window: no labelled menu, no toggle to show one.
+  assert.match(block('.frame.with-nav {'), /grid-template-columns: var\(--rail\) minmax\(0, 1fr\)/);
+  assert.doesNotMatch(css, /--side:|menu-folded|side-toggle/);
   for (const bar of ['.tabbar {', '.kid-tabs {']) {
     assert.match(block(bar), /position: sticky; bottom: 0/, bar);
     assert.doesNotMatch(block(bar), /position: fixed|left: 0|right: 0/, bar);

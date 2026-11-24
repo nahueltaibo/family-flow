@@ -1,6 +1,6 @@
 import { api, avatar, guessDeviceName, h, timeAgo, useMembers } from './dom.js';
 import { calendarPanel } from './calendar.js';
-import { KID_SECTIONS, columnCount, dealColumns, icon, kidRail, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
+import { KID_SECTIONS, columnCount, dealColumns, kidRail, menuEmoji, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { helpPage } from './help.js';
@@ -506,8 +506,6 @@ let { section, sub } = parseSection(location.hash || (() => {
 })());
 if (!section) section = 'today';
 let drawerOpened = false;
-// The side menu is open from 1280 px; its toggle folds it to the rail until reload.
-let menuOpen = true;
 function openNotifications() {
   goSection('notifications');
 }
@@ -558,7 +556,7 @@ async function homeView() {
   const me = state.member;
   const layout = currentLayout();
   const shell = me.role !== 'kid' && (layout === 'laptop' || layout === 'wide');
-  const nav = navOf(window.innerWidth, me.role);
+  const nav = navOf(window.innerWidth);
   document.body.classList.toggle('shell', shell);
   document.body.classList.add('framed');
   const rerender = () => { if (!screen.form) render().catch(() => {}); };
@@ -603,18 +601,16 @@ async function homeView() {
       h('h1', {}, `Hi, ${me.name}`)),
     h('span', { class: 'grow' }),
     notices.button);
-  const collapsed = nav === 'rail' || !menuOpen;
-  return [h('div', { class: `frame with-nav app-shell${collapsed ? ' menu-folded' : ''}${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
+  return [h('div', { class: `frame with-nav app-shell${screen.form ? ' drawer-open' : ''}${section === 'calendar' || section === 'settings' ? ' overlay-drawer' : ''}` },
     sideNav({
-      role: me.role, current: section, household: state.household.name, onPick: goSection, collapsed,
+      role: me.role, current: section, household: state.household.name, onPick: goSection,
       badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(devices) },
       onSignOut: signOutNow,
-      onToggle: nav === 'side' ? () => { menuOpen = collapsed; render().catch(() => {}); } : null,
     }),
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
 }
 
-const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['routines', 'Routines'], ['rewards', 'Rewards'], ['more', 'More']];
+const TABS = [['today', '🏠', 'Today'], ['calendar', '📅', 'Calendar'], ['routines', '✅', 'Routines'], ['rewards', '⭐', 'Rewards'], ['more', '☰', 'More']];
 
 /** A kid's stars; a tap opens their rewards. */
 async function starsChip(ctx) {
@@ -623,9 +619,9 @@ async function starsChip(ctx) {
 }
 
 function tabBar(current, badges) {
-  return h('nav', { class: 'tabbar', 'aria-label': 'Sections' }, TABS.map(([key, label]) => h('button', {
+  return h('nav', { class: 'tabbar', 'aria-label': 'Sections' }, TABS.map(([key, emoji, label]) => h('button', {
     type: 'button', 'aria-current': key === current ? 'page' : false, onclick: () => goSection(key),
-  }, icon(key === 'more' ? 'activity' : key), h('span', {}, label), badges[key] ? h('span', { class: 'tab-badge' }, String(badges[key])) : null)));
+  }, menuEmoji(emoji), h('span', {}, label), badges[key] ? h('span', { class: 'tab-badge' }, String(badges[key])) : null)));
 }
 
 function moreMenu(role, signOut, badges) {
@@ -634,7 +630,7 @@ function moreMenu(role, signOut, badges) {
     h('h2', {}, 'More'),
     sectionsFor(role).filter((s) => !inTabs.has(s.key)).map((s) => h('button', {
       class: 'list-link', type: 'button', 'aria-label': badges[s.key] ? `${s.label}, ${badges[s.key]} waiting` : s.label, onclick: () => goSection(s.key),
-    }, icon(s.key), h('span', { class: 'grow' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null, h('span', { 'aria-hidden': 'true' }, '›'))),
+    }, menuEmoji(s.emoji), h('span', { class: 'grow' }, s.label), badges[s.key] ? h('span', { class: 'chip chip-accent' }, String(badges[s.key])) : null, h('span', { 'aria-hidden': 'true' }, '›'))),
     signOut);
 }
 
@@ -717,11 +713,11 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
   }
   if (rail) {
     const menu = sideNav({
-      role: me.role, current, household: ctx.state.household.name, onPick: goSection, collapsed: true,
+      role: me.role, current, household: ctx.state.household.name, onPick: goSection,
       badges: { today: waiting, notifications: notices.data.unread, settings: waitingCount(ctx.devices) },
       onSignOut: () => signOut.click(),
     });
-    return [h('div', { class: 'frame with-nav menu-folded' }, menu, flow(head, ...body))];
+    return [h('div', { class: 'frame with-nav' }, menu, flow(head, ...body))];
   }
   const inMore = ['settings', 'claude', 'activity', 'notifications', 'help'].includes(current);
   return [h('div', { class: 'frame' }, flow(head, ...body), tabBar(inMore ? 'more' : current, { today: waiting, more: waitingCount(ctx.devices) }))];
