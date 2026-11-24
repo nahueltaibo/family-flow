@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" \
     && cp -L /root/.local/bin/claude /usr/local/bin/claude
 
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS base
 
 LABEL org.opencontainers.image.source="https://github.com/nahueltaibo/family-flow"
 
@@ -20,9 +20,15 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY src src
 COPY web web
 
-# Same uid as the box's user, so it can write the mounted appdata folder.
-USER 1000:1000
 EXPOSE 8071
+
+# Fly mounts its volume owned by root: hand it to uid 1000 (node), then run as node.
+FROM base AS fly
+CMD ["sh", "-c", "chown -R node:node /app/data && exec runuser -u node -- node src/server.js"]
+
+# The default build, for homelab-p1. Same uid as the box's user, so it can write the mounted appdata folder.
+FROM base
+USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:8071/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 
