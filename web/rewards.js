@@ -1,5 +1,5 @@
 import { api, avatar, h, timeAgo } from './dom.js';
-import { ICONS, starsText } from './tasks.js';
+import { starsText } from './tasks.js';
 import { autogrid, cluster, stack } from './ui.js';
 
 const streakText = (n) => (n > 0 ? `🔥 ${n}-day streak` : 'No streak yet');
@@ -242,7 +242,7 @@ function catalogForm(ctx, item) {
     preview.textContent = `${icon} ${title.value.trim() || 'This reward'} · ★ ${n >= 1 ? n : '…'}`;
   };
   const icons = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
-  const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', ...ICONS.slice(0, 4)];
+  const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', '👕', '🦷', '🎒', '🥣'];
   const paint = () => {
     icons.replaceChildren(...choices.map((i) => h('button', {
       class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i, onclick: () => { icon = i; paint(); },
