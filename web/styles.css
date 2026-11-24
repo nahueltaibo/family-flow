@@ -678,6 +678,13 @@ body.kid-rail-on .brand { display: none; }
 .dash-sub { margin-top: 6px; }
 .ev { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 10px; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .ev[data-next="true"] { background: var(--accent-soft); }
+/* A narrow events panel puts the "In 20 min" chip under the title instead of cutting it off. */
+.dash-events { container: events / inline-size; }
+@container events (max-width: 300px) {
+  .dash-events .ev { grid-template-columns: max-content minmax(0, 1fr); }
+  .ev > :last-child { grid-column: 1 / -1; justify-self: start; }
+  .ev > span:empty { display: none; }
+}
 .ev[data-past="true"] { opacity: 0.55; }
 .ev-time { font-size: var(--step--1); line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ev-body { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -731,7 +738,7 @@ body.kid-rail-on .brand { display: none; }
 .dash-now-date { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
 .dash-now-date .dash-chips { margin: 0; }
 .dash-now-wear { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; }
-body:not(.shell) .ev { grid-template-columns: max-content minmax(0, 1fr) auto; }
+:where(body:not(.shell)) .ev { grid-template-columns: max-content minmax(0, 1fr) auto; }
 .ev-time { white-space: nowrap; }
 /* With the pill pair, the pill already names the kid. */
 .kid-pills ~ .kid-cols .kidc-head .avatar, .kid-pills ~ .kid-cols .kidc-head b { display: none; }
@@ -753,8 +760,8 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-well { container-type: inline-size; padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); border-radius: var(--radius-lg); background: var(--surface-sunken); }
   .dash-well .needs { margin-top: auto; }
   .dash-main { min-width: 0; display: flex; flex-direction: column; gap: var(--gutter); }
-  /* The well's clock follows the well's width, so a 250 px well still fits it. */
-  .dash-well .dash-clock { font-size: min(var(--step-4), 28cqi); }
+  /* The well's clock follows the well's own width: 80 px in a 360 px well, about 60 in a 250 px one. */
+  .dash-well .dash-clock { font-size: clamp(44px, 28cqi, 80px); }
   .dash-head { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
   .dash-hello { flex: none; }
   .dash-hello h1 { margin: 0; font: 600 var(--step-3)/1.2 var(--font-display); white-space: nowrap; }
