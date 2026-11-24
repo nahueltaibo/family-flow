@@ -11,8 +11,8 @@ const MAX_ACTIONS = 15;
 export const MAX_ATTEMPTS = 3;
 
 /** What mail can ask for. Deletes are only for things the same thread added, so a reply can fix them. */
-const MAIL_ACTIONS = ['add_event', 'add_task', 'add_routine', 'add_list_item', 'set_day_type', 'delete_event', 'delete_task', 'remove_list_item'];
-const FIXES = new Set(['delete_event', 'delete_task', 'remove_list_item']);
+const MAIL_ACTIONS = ['add_event', 'add_task', 'add_routine', 'set_day_type', 'delete_event', 'delete_task'];
+const FIXES = new Set(['delete_event', 'delete_task']);
 
 const SYSTEM = `You read one email sent to a family's Family Flow app, and list what to do in the app.
 
@@ -22,14 +22,11 @@ Resolve relative dates ("Thursday", "tomorrow") from the date the email was sent
 
 People (id, name, role):
 {members}
-
-Lists (id, name, kind):
-{lists}
 {thread}
 Use the people's ids in memberIds and memberId. "I", "me" and "my" mean the sender.
 Events: keep titles short, like a calendar entry; put details worth keeping in notes. Leave out times for all-day events. Only events with a date; skip anything already past.
 Tasks are things one person must do on a day; show at is when it appears, expires at is when it's gone, and it's missed if not done by then. Rewards are stars. A task that repeats is a routine. An optional routine (kind optional) is a job kids may pick for extra stars, not something they must do.
-List items: one add_list_item per item, with text like "2 avocados".
+Family Flow has no lists. For a shopping or to-do item, add nothing and say in note that lists aren't in Family Flow.
 Use set_day_type for days off: a PA or PD day is ["holiday"] for each kid it affects, a sick day is [] for one person. For a run of days, like a school break, give until (the last day) instead of one action per day; weekends in it stay as they are.
 If nothing in the email belongs in the app, return no actions and say why in note.
 
@@ -71,7 +68,6 @@ function describe(name, args, body, ctx) {
     }
     case 'add_task': return `Task: ${body.task.title} for ${who(body.task.memberId)}, ${args.date}, until ${args.expiresAt}`;
     case 'add_routine': return `${body.routine.kind === 'optional' ? 'Job' : 'Routine'}: ${body.routine.title} for ${body.routine.anyKid ? 'any kid' : people(body.routine.memberIds)}`;
-    case 'add_list_item': return `${body.merged ? 'Updated on' : 'Added to'} ${ctx.lists.find((l) => l.id === args.id)?.name ?? 'a list'}: ${[body.item.quantity, body.item.name].filter(Boolean).join(' ')}`;
     case 'set_day_type': return `Day: ${args.until ? `${args.date} to ${args.until}` : args.date} set to ${args.types.length ? args.types.join(', ') : 'nothing'} for ${args.memberId ? who(args.memberId) : 'everyone'}`;
     default: return `Removed what this thread added (${name.replace('_', ' ')})`;
   }
@@ -83,7 +79,6 @@ function undoFor(name, args, body) {
     case 'add_event': return ['delete_event', { id: body.event.id }, body.event.id];
     case 'add_task': return ['delete_task', { id: body.task.id }, body.task.id];
     case 'add_routine': return ['delete_routine', { id: body.routine.id }, body.routine.id];
-    case 'add_list_item': return body.merged ? [null, null, body.item.id] : ['remove_list_item', { id: body.item.id }, body.item.id];
     case 'set_day_type': return ['reset_day_type', { date: args.date, ...(args.until ? { until: args.until } : {}), ...(args.memberId ? { memberId: args.memberId } : {}) }, null];
     default: return [null, null, null];
   }
@@ -104,6 +99,11 @@ export async function undoThread(app, threadKey, identity) {
     const lines = [];
     for (const step of steps) {
       const action = app.actions.find((a) => a.name === step.undo_action);
+      // A step whose undo left the app, like a list item, has nothing left to take back.
+      if (!action) {
+        app.db.prepare('UPDATE mail_actions SET undone_at = ? WHERE id = ?').run(app.nowIso(), step.id);
+        continue;
+      }
       const res = await callAction(app, auth, action, JSON.parse(step.undo_args));
       if (res.status < 300 || res.status === 404) {
         app.db.prepare('UPDATE mail_actions SET undone_at = ? WHERE id = ?').run(app.nowIso(), step.id);
@@ -151,9 +151,13 @@ export async function handleMessage(app, deps, raw) {
   }
 
   const actions = app.actions.filter((a) => MAIL_ACTIONS.includes(a.name) && allowed(identity, a.access));
+  // A kid's email can add nothing, so Claude isn't asked.
+  if (!actions.length) {
+    log('nothing', 'Nothing email can do for this member');
+    return { status: 'nothing', reply: 'Email can’t add anything to Family Flow for you. Ask a parent to add it.', msg };
+  }
   const ctx = {
     members: db.prepare('SELECT id, name, role FROM members WHERE household_id = ? ORDER BY created_at').all(household.id),
-    lists: db.prepare('SELECT id, name, kind FROM lists WHERE household_id = ? ORDER BY position').all(household.id),
   };
   const earlier = db.prepare('SELECT * FROM mail_actions WHERE thread_key = ? AND undone_at IS NULL AND target_id IS NOT NULL ORDER BY created_at').all(msg.threadKey);
   const today = dateIn(household.timezone, app.now());
@@ -163,7 +167,6 @@ export async function handleMessage(app, deps, raw) {
     .replace('{tz}', household.timezone)
     .replace('{sender}', `The sender is ${member.name} (${member.role}). Act for them.`)
     .replace('{members}', ctx.members.map((m) => `- ${m.id}, ${m.name}, ${m.role}`).join('\n'))
-    .replace('{lists}', ctx.lists.map((l) => `- ${l.id}, ${l.name}, ${l.kind}`).join('\n') || '- none')
     .replace('{thread}', earlier.length
       ? `\nThis email replies to an earlier one. What was done then (id, what). To fix one, remove it by its id and add it again:\n${earlier.map((s) => `- ${s.target_id}, ${s.summary}`).join('\n')}\n`
       : '');

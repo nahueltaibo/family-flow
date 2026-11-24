@@ -7,7 +7,6 @@ import { summarize } from '../weather.js';
 
 /** Today and the next five days: the wall display's week strip. */
 export const DISPLAY_DAYS = 6;
-const SHOPPING_PREVIEW = 3;
 const COUNTDOWNS = 2;
 
 /** Everything a wall display shows, in one read, so a slow device makes one request per change. */
@@ -45,11 +44,6 @@ export function displaySummary(app, householdId) {
     };
   });
 
-  const shopping = db.prepare("SELECT id FROM lists WHERE household_id = ? AND kind = 'shopping' ORDER BY position LIMIT 1").get(householdId);
-  const items = shopping
-    ? db.prepare('SELECT name FROM list_items WHERE list_id = ? AND household_id = ? AND done_at IS NULL ORDER BY created_at').all(shopping.id, householdId)
-    : [];
-
   const row = db.prepare('SELECT data, fetched_at FROM weather WHERE household_id = ?').get(householdId);
   let weather = null;
   if (row) {
@@ -65,7 +59,6 @@ export function displaySummary(app, householdId) {
     members: members.map(publicMember),
     events,
     kids,
-    shopping: shopping ? { count: items.length, first: items.slice(0, SHOPPING_PREVIEW).map((i) => i.name) } : null,
     countdowns: upcoming(app, householdId, today).filter((i) => i.daysAway > 0).slice(0, COUNTDOWNS)
       .map((i) => ({ title: i.title, kind: i.kind, daysAway: i.daysAway })),
     weather,

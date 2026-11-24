@@ -48,7 +48,6 @@ const PATHS = {
   calendar: 'M3.5 7.5a2.5 2.5 0 012.5-2.5h12a2.5 2.5 0 012.5 2.5v10a2.5 2.5 0 01-2.5 2.5H6a2.5 2.5 0 01-2.5-2.5zM3.5 10h17M8 3v4M16 3v4',
   routines: 'M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8M12 20h8',
   rewards: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z',
-  lists: 'M3 4h2l2.4 11h10.2L20 8H6.2M9 19.5h.01M17 19.5h.01',
   family: 'M9 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2',
   claude: 'M4 6h16v10H9l-5 4zM8 10h8M8 13h5',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
@@ -75,7 +74,6 @@ export function sectionsFor(role) {
     ['calendar', 'Calendar'],
     ['routines', 'Routines'],
     ['rewards', 'Rewards'],
-    ['lists', 'Lists'],
     role === 'admin' && ['family', 'Family and devices'],
     ['claude', 'Claude and email'],
     ['activity', 'Activity'],
@@ -88,7 +86,6 @@ export const KID_SECTIONS = [
   { key: 'jobs', label: 'Job board', emoji: '🧰' },
   { key: 'rewards', label: 'Rewards', emoji: '⭐' },
   { key: 'calendar', label: 'Calendar', emoji: '📅' },
-  { key: 'lists', label: 'Lists', emoji: '🛒' },
   { key: 'notifications', label: 'Notifications', emoji: '🔔' },
 ];
 
@@ -101,7 +98,7 @@ function kidItem(s, current, onPick, badges) {
   count ? h('span', { class: 'kid-badge', 'aria-hidden': 'true' }, String(count)) : null);
 }
 
-/** A kid's menu under 1024 px: five tabs at the bottom. */
+/** A kid's menu under 1024 px: four tabs at the bottom. */
 export function kidTabBar({ current, onPick, badges = {} }) {
   return h('nav', { class: 'kid-tabs', 'aria-label': 'Sections' },
     KID_SECTIONS.filter((s) => s.key !== 'notifications').map((s) => kidItem(s, current, onPick, badges)));

@@ -65,10 +65,6 @@ export function buildSummary(app, household, today = dateIn(household.timezone, 
     if (planned.length) lines.push(`- ${k.name}: ${planned.length} ${planned.length === 1 ? 'task' : 'tasks'}, from ${planned[0].routine.show_at} (${planned.slice(0, 3).map((p) => p.routine.title).join(', ')}${planned.length > 3 ? ', …' : ''})`);
   }
 
-  const shopping = db.prepare(`SELECT COUNT(*) AS n FROM list_items i JOIN lists l ON l.id = i.list_id
-    WHERE l.household_id = ? AND l.kind = 'shopping' AND i.done_at IS NULL`).get(household.id).n;
-  if (shopping) lines.push('', `Shopping list: ${shopping} ${shopping === 1 ? 'item' : 'items'}`);
-
   return { title: `${household.name}: tomorrow and today`, body: lines.join('\n').trim(), date: today };
 }
 

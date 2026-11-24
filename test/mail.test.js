@@ -70,8 +70,7 @@ async function family() {
   await confirmEmail(admin, outbox, 'nahuel@example.org');
   const kid = await addMemberWithDevice(app, admin, robin);
   await confirmEmail(kid.device, outbox, 'robin@example.org');
-  const { lists } = (await admin.get('/api/v1/lists')).json();
-  return { app, db, clock, outbox, admin, adminId, kid, shopping: lists.find((l) => l.kind === 'shopping') };
+  return { app, db, clock, outbox, admin, adminId, kid };
 }
 
 const eventArgs = { title: 'Swim lesson', allDay: false, startDate: '2026-11-24', startTime: '16:00', endDate: '2026-11-24', endTime: '17:00' };
@@ -89,12 +88,9 @@ test('Gmail’s own DMARC result is the only one that counts', () => {
 });
 
 test('a family member’s email becomes actions done as them, with a reply', async () => {
-  const { app, admin, shopping } = await family();
+  const { app, admin } = await family();
   const f = fakes([{
-    actions: [
-      { action: 'add_event', args: eventArgs },
-      { action: 'add_list_item', args: { id: shopping.id, text: '2 avocados' } },
-    ],
+    actions: [{ action: 'add_event', args: eventArgs }],
     note: 'I guessed the lesson is an hour.',
   }]);
   f.put(email({ id: '<m1@example.org>' }));
@@ -104,15 +100,14 @@ test('a family member’s email becomes actions done as them, with a reply', asy
   assert.equal(f.sent.length, 1);
   assert.equal(f.sent[0].to, 'nahuel@example.org');
   assert.match(f.sent[0].text, /Event: Swim lesson, 2026-11-24 16:00–17:00/);
-  assert.match(f.sent[0].text, /Added to Shopping: 2 avocados/);
   assert.match(f.sent[0].text, /I guessed the lesson is an hour/);
   assert.match(f.sent[0].text, /Reply “undo”/);
 
-  // Claude was told who sent it and which lists exist, and offered only email's actions.
+  // Claude was told who sent it, and offered only email's actions.
   assert.match(f.asked[0].system, /The sender is Nahuel \(admin\)/);
-  assert.match(f.asked[0].system, new RegExp(shopping.id));
   const offered = f.asked[0].schema.properties.actions.items.anyOf.map((a) => a.properties.action.const);
   assert.ok(offered.includes('add_routine') && !offered.includes('delete_routine') && !offered.includes('update_event'));
+  assert.ok(!offered.some((name) => /list/.test(name)));
 
   const log = (await admin.get('/api/v1/audit')).json().entries.filter((e) => e.actor.type === 'ai');
   assert.ok(log.every((e) => e.actor.name === 'Claude, for Nahuel (email)'));
@@ -142,22 +137,46 @@ test('an address that isn’t confirmed yet is ignored, like a stranger’s', as
   assert.equal(f.asked.length + f.sent.length, 0);
 });
 
-test('a kid’s email can only do what the kid can', async () => {
-  const { app, shopping } = await family();
-  const f = fakes([{ actions: [{ action: 'add_event', args: eventArgs }, { action: 'add_list_item', args: { id: shopping.id, text: 'chocolate' } }] }]);
+test('a kid’s email can add nothing, so Claude isn’t asked', async () => {
+  const { app } = await family();
+  const f = fakes([]);
   f.put(email({ id: '<k1@example.org>', from: 'robin@example.org' }));
   await runOnce(app, f.deps);
-  const offered = f.asked[0].schema.properties.actions.items.anyOf.map((a) => a.properties.action.const);
-  assert.deepEqual(offered, ['add_list_item', 'remove_list_item']);
-  assert.match(f.sent[0].text, /Skipped add_event: not allowed by email/);
-  assert.match(f.sent[0].text, /Added to Shopping: chocolate/);
+  assert.equal(f.asked.length, 0);
+  assert.deepEqual(f.filed.map(([, s]) => s), ['nothing']);
+  assert.match(f.sent[0].text, /Ask a parent/);
+});
+
+test('an email asking for a list item gets a reply that lists aren’t in the app', async () => {
+  const { app, admin } = await family();
+  const f = fakes([{ actions: [], note: 'Lists aren’t in Family Flow, so I didn’t add milk.' }]);
+  f.put(email({ id: '<l1@example.org>', body: 'Add milk to the shopping list' }));
+  await runOnce(app, f.deps);
+  assert.match(f.asked[0].system, /Family Flow has no lists/);
+  assert.ok(!/add_list_item/.test(JSON.stringify(f.asked[0].schema)));
+  assert.match(f.sent[0].text, /Nothing to do in Family Flow from this email/);
+  assert.match(f.sent[0].text, /Lists aren’t in Family Flow/);
+  assert.equal((await admin.get('/api/v1/lists')).statusCode, 404);
+});
+
+test('undo skips a step from before lists left the app', async () => {
+  const { app, db, admin } = await family();
+  const f = fakes([{ actions: [{ action: 'add_event', args: eventArgs }] }]);
+  f.put(email({ id: '<o1@example.org>' }));
+  await runOnce(app, f.deps);
+  const [m] = (await admin.get('/api/v1/mail')).json().messages;
+  db.prepare(`INSERT INTO mail_actions (id, mail_id, thread_key, action, summary, target_id, undo_action, undo_args, created_at)
+    SELECT 'old', mail_id, thread_key, 'add_list_item', 'Added to Shopping: milk', 'i1', 'remove_list_item', '{"id":"i1"}', created_at FROM mail_actions LIMIT 1`).run();
+  const { lines } = (await admin.post(`/api/v1/mail/${m.id}/undo`)).json();
+  assert.deepEqual(lines, ['Took back: Event: Swim lesson, 2026-11-24 16:00–17:00 (everyone)']);
+  assert.ok(db.prepare("SELECT undone_at FROM mail_actions WHERE id = 'old'").get().undone_at);
 });
 
 test('replying “undo” takes the thread back; a fix removes only what the thread added', async () => {
-  const { app, admin, shopping } = await family();
+  const { app, admin } = await family();
   let eventId;
   const f = fakes([
-    { actions: [{ action: 'add_event', args: eventArgs }, { action: 'add_list_item', args: { id: shopping.id, text: 'milk' } }] },
+    { actions: [{ action: 'add_event', args: eventArgs }] },
     (args) => {
       eventId = args.system.match(/- ([0-9a-f-]{36}), Event: Swim lesson/)[1];
       return { actions: [
@@ -180,10 +199,8 @@ test('replying “undo” takes the thread back; a fix removes only what the thr
   await runOnce(app, f.deps);
   assert.equal(f.asked.length, 2, 'undo needs no Claude');
   assert.match(f.sent[2].text, /Took back: Event: Swim lesson, 2026-11-24 17:00–18:00/);
-  assert.match(f.sent[2].text, /Took back: Added to Shopping: milk/);
   events = (await admin.get('/api/v1/events?from=2026-11-23&to=2026-11-29')).json().occurrences;
   assert.deepEqual(events, []);
-  assert.equal((await admin.get(`/api/v1/lists/${shopping.id}`)).json().items.length, 0);
 });
 
 test('a parent can undo an email from the app', async () => {

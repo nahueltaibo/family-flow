@@ -20,6 +20,25 @@ test('migrations run once and survive a reopen', () => {
   reopened.close();
 });
 
+test('the lists migration drops lists and their items, and keeps Activity lines about them', () => {
+  const db = openDatabase(path.join(tempDir(), 'ff.db'));
+  migrate(db);
+  const tables = () => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('lists', 'list_items', 'item_memory')").all();
+  assert.deepEqual(tables(), []);
+
+  // A family from before: lists with items, and a log line about one.
+  db.exec(fs.readFileSync(new URL('../src/db/migrations/006_lists.sql', import.meta.url), 'utf8'));
+  db.exec(`INSERT INTO households (id, name, timezone, created_at) VALUES ('h1', 'Test', 'UTC', '2026-01-01');
+    INSERT INTO lists (id, household_id, name, kind, position, created_at) VALUES ('l1', 'h1', 'Shopping', 'shopping', 0, '2026-01-01');
+    INSERT INTO list_items (id, list_id, household_id, name, created_at) VALUES ('i1', 'l1', 'h1', 'milk', '2026-01-01');
+    INSERT INTO audit_log (household_id, at, actor_type, action, target_type, target_id, target_name) VALUES ('h1', '2026-01-01', 'system', 'list.created', 'list', 'l1', 'Shopping');
+    DELETE FROM schema_migrations WHERE name = '020_no_lists.sql';`);
+  migrate(db);
+  assert.deepEqual(tables(), []);
+  assert.equal(db.prepare("SELECT target_name FROM audit_log WHERE action = 'list.created'").get().target_name, 'Shopping');
+  db.close();
+});
+
 const TORONTO = 'America/Toronto';
 
 // Runs backupDaily once an hour from `from` and returns when each snapshot was written.

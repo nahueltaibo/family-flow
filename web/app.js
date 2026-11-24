@@ -3,12 +3,11 @@ import { comingUp, todayCard, wearCard, weekStrip } from './ahead.js';
 import { calendarPanel, weatherCard } from './calendar.js';
 import { KID_SECTIONS, MENU_OPEN_FROM, columnCount, dealColumns, icon, kidRail, kidTabBar, sectionsFor, sideNav, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
-import { listsPanel, listsSummary } from './lists.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { emailPanel } from './me.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage } from './notifications.js';
-import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, weekPanel } from './rewards.js';
+import { catalogPanel, houseRulesPanel, myRewardsPanel, rewardsPanel, rewardsToday, savingForCard, weekPanel } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel, todayPanel } from './tasks.js';
 
 const COLORS = { '#6ca8ff': 'Blue', '#f2a65a': 'Orange', '#7fd1ae': 'Green', '#d7a6f5': 'Purple', '#f4e3a1': 'Yellow', '#f28b82': 'Red' };
@@ -69,7 +68,6 @@ function connectStream() {
   stream.addEventListener('rewards.changed', onChange);
   stream.addEventListener('events.changed', onChange);
   stream.addEventListener('weather.changed', onChange);
-  stream.addEventListener('lists.changed', onChange);
   stream.addEventListener('mail.changed', onChange);
   stream.addEventListener('notifications.changed', onChange);
 }
@@ -447,7 +445,7 @@ async function homeView() {
     h('main', { class: `shell-main${section === 'today' ? ' today-main' : ''}` }, top, content))];
 }
 
-const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['lists', 'Lists'], ['rewards', 'Rewards'], ['more', 'More']];
+const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['routines', 'Routines'], ['rewards', 'Rewards'], ['more', 'More']];
 
 /** A kid's stars; a tap opens their rewards. */
 async function starsChip(ctx) {
@@ -497,23 +495,23 @@ async function narrowView(ctx, notices, signOut, layout) {
 
   let body;
   if (section === 'today' && kid) {
-    const [coming, lists, jobs] = await Promise.all([comingUp(ctx), listsSummary(ctx), jobsEntry(ctx, board)]);
+    const [coming, saving, jobs] = await Promise.all([comingUp(ctx), savingForCard(ctx), jobsEntry(ctx, board)]);
     if (wide) {
       body = [coming, h('div', { class: 'today-e' },
-        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx), jobs), lists),
+        h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, myTasksPanel(ctx)), h('div', { class: 'today-side' }, saving, jobs)),
         await weekStrip(ctx, { onlyFor: me.id }))];
     } else {
       const [wear, day] = await Promise.all([wearCard(ctx), todayCard(ctx, { title: 'My day', onlyFor: me.id, weather: false })]);
-      body = [coming, wear, myTasksPanel(ctx), jobs, day, lists];
+      body = [coming, wear, myTasksPanel(ctx), saving, jobs, day];
     }
   } else if (section === 'today') {
-    const [coming, devices, lists, day] = await Promise.all([
+    const [coming, devices, rewards, day] = await Promise.all([
       comingUp(ctx),
       me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
-      listsSummary(ctx),
+      rewardsToday(ctx),
       todayCard(ctx, { onAdd: () => openForm('event:new', 'calendar') }),
     ]);
-    body = [coming, requestsPanel(devices), todayPanel(ctx), lists, day];
+    body = [coming, requestsPanel(devices), todayPanel(ctx), rewards, day];
   } else if (section === 'notifications') {
     body = [columns(await notificationsPage(ctx, notices.data), layout)];
   } else if (section === 'more') {
@@ -522,7 +520,7 @@ async function narrowView(ctx, notices, signOut, layout) {
     body = await jobBoardPage(ctx, board);
   } else if (kid) {
     const panels = section === 'rewards' ? await Promise.all([myRewardsPanel(ctx), emailPanel(ctx)])
-      : section === 'calendar' ? [await calendarPanel(ctx)] : [await listsPanel(ctx)];
+      : [await calendarPanel(ctx)];
     body = [columns(panels, layout)];
   } else {
     body = [columns(await sectionPanels(section, ctx, layout), layout, { full: section === 'calendar' || section === 'activity' })];
@@ -541,7 +539,7 @@ async function narrowView(ctx, notices, signOut, layout) {
     }
     return [head, ...body, kidTabBar({ current: section, onPick: goSection, badges })].filter(Boolean);
   }
-  return [head, ...body, tabBar(section === 'routines' || section === 'family' || section === 'claude' || section === 'activity' || section === 'notifications' ? 'more' : section, { today: waiting })]
+  return [head, ...body, tabBar(section === 'family' || section === 'claude' || section === 'activity' || section === 'notifications' ? 'more' : section, { today: waiting })]
     .filter(Boolean);
 }
 
@@ -557,7 +555,6 @@ async function sectionPanels(key, ctx, layout) {
       return [routinesPanel(ctx, routines), daysPanel(ctx, days)];
     }
     case 'rewards': return Promise.all([rewardsPanel(ctx), catalogPanel(ctx), houseRulesPanel(ctx), weekPanel(ctx, ctx.tasks.today)]);
-    case 'lists': return [await listsPanel(ctx)];
     case 'family': {
       const [list, weather] = await Promise.all([devices(), weatherCard(ctx)]);
       return [requestsPanel(list), familyPanel(), devicesPanel(list), weather];
@@ -569,19 +566,19 @@ async function sectionPanels(key, ctx, layout) {
 }
 
 /**
- * Today on a laptop: tasks and lists take the top half, the next seven days
+ * Today on a laptop: tasks and rewards take the top half, the next seven days
  * the bottom half, today twice as wide.
  */
 async function todayPage(ctx) {
   const me = ctx.state.member;
-  const [devices, lists, week] = await Promise.all([
+  const [devices, rewards, week] = await Promise.all([
     me.role === 'admin' ? api('/devices').then((r) => r.devices) : [],
-    listsSummary(ctx),
+    rewardsToday(ctx),
     weekStrip(ctx),
   ]);
   return h('div', { class: 'today-e' },
     requestsPanel(devices),
-    h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, todayPanel(ctx)), lists),
+    h('div', { class: 'today-top' }, h('div', { class: 'today-tasks' }, todayPanel(ctx)), rewards),
     week);
 }
 
