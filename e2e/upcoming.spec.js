@@ -70,6 +70,9 @@ test('the family screen folds a kid’s later tasks, and shows no link when ther
   await card.getByRole('button', { name: '⏳ 1 upcoming · show' }).click();
   const row = card.getByRole('button', { name: /^Read a chapter, from / });
   await expect(row).toHaveAttribute('data-s', 'later');
+  // Not open yet, so a tap asks nobody for a PIN.
+  await row.click();
+  await expect(screen.getByRole('dialog')).toHaveCount(0);
   await card.getByRole('button', { name: '⏳ 1 upcoming · hide' }).click();
   await expect(row).toHaveCount(0);
 
