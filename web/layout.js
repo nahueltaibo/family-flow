@@ -98,6 +98,12 @@ export const SETTINGS_TABS = [
   { key: 'claude', label: 'Claude and email', emoji: '✉️' },
 ];
 
+/** Only the server owner sees Families, where other families get invited onto this server. */
+export const FAMILIES_TAB = { key: 'families', label: 'Families', emoji: '🏘️' };
+export function settingsTabs(member) {
+  return member?.superAdmin ? [...SETTINGS_TABS, FAMILIES_TAB] : SETTINGS_TABS;
+}
+
 /** "#settings/devices/abc" → { section: 'settings', sub: 'devices/abc' }. */
 export function parseSection(hash = '') {
   const [section = '', ...rest] = hash.replace(/^#/, '').split('/');

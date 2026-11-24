@@ -1,5 +1,5 @@
 import { api, avatar, h, timeAgo } from './dom.js';
-import { SETTINGS_TABS, STALE_DAYS, groupDevices, icon, waitingCount } from './layout.js';
+import { STALE_DAYS, groupDevices, icon, settingsTabs, waitingCount } from './layout.js';
 import { weatherCard } from './calendar.js';
 import { claudePanel } from './claude.js';
 import { emailPanel } from './me.js';
@@ -76,8 +76,9 @@ export async function settingsPage(ctx) {
   const devices = ctx.devices;
   const [tab, deviceId] = ctx.sub.split('/');
   const phone = ctx.layout === 'phone';
-  if (phone && !SETTINGS_TABS.some((t) => t.key === tab)) return phoneIndex(ctx, devices);
-  const current = SETTINGS_TABS.find((t) => t.key === tab) ?? SETTINGS_TABS[0];
+  const tabs = settingsTabs(ctx.state.member);
+  if (phone && !tabs.some((t) => t.key === tab)) return phoneIndex(ctx, devices);
+  const current = tabs.find((t) => t.key === tab) ?? tabs[0];
 
   if (current.key === 'devices' && deviceId && !ctx.shell) {
     const device = devices.find((d) => d.id === deviceId);
@@ -89,7 +90,7 @@ export async function settingsPage(ctx) {
     ? [backLink(ctx, 'Settings', 'settings'), h('h1', { class: 'settings-title' }, current.label)]
     : [h('div', { class: 'set-head' }, h('h1', { class: 'settings-title' }, 'Settings'),
       h('p', { class: 'muted small' }, 'Only admins see this. Make someone an admin with Edit › Role.')),
-    h('nav', { class: 'stabs', 'aria-label': 'Settings' }, SETTINGS_TABS.map((t) => {
+    h('nav', { class: 'stabs', 'aria-label': 'Settings' }, tabs.map((t) => {
       const count = t.key === 'devices' ? waiting : 0;
       return h('a', {
         href: `#settings/${t.key}`, 'aria-current': t.key === current.key ? 'page' : false,
@@ -100,7 +101,8 @@ export async function settingsPage(ctx) {
   const body = current.key === 'family' ? familyTab(ctx, devices)
     : current.key === 'devices' ? devicesTab(ctx, devices)
       : current.key === 'home' ? await homeTab(ctx)
-        : await claudeTab(ctx);
+        : current.key === 'families' ? await familiesTab(ctx)
+          : await claudeTab(ctx);
   return h('div', { class: 'settings' }, head, body);
 }
 
@@ -114,12 +116,13 @@ function phoneIndex(ctx, devices) {
     devices: `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${stale.length ? ` · ${stale.length} not seen for ${STALE_DAYS} days` : ''}`,
     home: `Night ${ctx.state.nightStart ?? '20:30'}–${ctx.state.nightEnd ?? '06:30'} · town, holidays, evening summary`,
     claude: 'Use, monthly limit, and your own email',
+    families: 'Invite another family onto this server',
   };
   return h('div', { class: 'settings' },
     backLink(ctx, 'More', 'more'),
     h('div', {}, h('h1', { class: 'settings-title' }, 'Settings'), h('p', { class: 'muted small' }, 'Only admins see this.')),
     requestsPanel(ctx, devices),
-    h('div', { class: 'plist' }, SETTINGS_TABS.map((t) => {
+    h('div', { class: 'plist' }, settingsTabs(ctx.state.member).map((t) => {
       const count = t.key === 'devices' ? waiting : 0;
       return h('a', {
         class: 'prow', href: `#settings/${t.key}`, 'aria-label': count ? `${t.label}, ${count} waiting` : t.label,
@@ -472,4 +475,95 @@ async function homeTab(ctx) {
 async function claudeTab(ctx) {
   const panels = await Promise.all([familyClaudePanel(ctx), claudePanel(ctx), emailPanel(ctx)]);
   return h('div', { class: 'settings-grid' }, panels);
+}
+
+// --- Families -----------------------------------------------------------------
+
+// The link from the last invite made here. The server never shows its token again.
+let freshLink = null;
+
+const INVITE_STATUS = {
+  waiting: ['Waiting', 'chip-warn'],
+  used: ['Used', 'chip-ok'],
+  expired: ['Expired', ''],
+  revoked: ['Revoked', ''],
+};
+
+function inviteLine(invite) {
+  switch (invite.status) {
+    case 'waiting': return `Made ${shortDate(invite.createdAt)} · works until ${shortDate(invite.expiresAt)}`;
+    case 'used': return `${invite.family?.name ?? 'A family'} set up ${shortDate(invite.usedAt)}`;
+    case 'expired': return `Not used by ${shortDate(invite.expiresAt)}`;
+    default: return `Revoked ${shortDate(invite.revokedAt)}`;
+  }
+}
+
+async function familiesTab(ctx) {
+  const { invites } = await api('/invites');
+  const label = h('input', { required: true, maxLength: 80, autocomplete: 'off', placeholder: 'The Smiths' });
+  const error = errorLine();
+  const createPanel = h('section', { class: 'panel' },
+    h('h2', {}, 'Invite a family'),
+    h('p', { class: 'muted small' }, 'A one-time link for friends to set up their own family here. Their people, tasks and events stay apart from yours, and you can’t see them. It works for 7 days.'),
+    h('form', {
+      class: 'row night-form',
+      'aria-label': 'Invite a family',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        error.hidden = true;
+        try {
+          const made = await api('/invites', { method: 'POST', body: { label: label.value } });
+          freshLink = { id: made.invite.id, label: made.invite.label, url: `${location.origin}${made.path}` };
+          await ctx.refresh();
+        } catch (err) {
+          fail(error, err);
+        }
+      },
+    },
+    h('div', { class: 'grow' }, field('Who it’s for', label)), h('button', { class: 'btn btn-primary', type: 'submit' }, 'Make a link')),
+    error);
+
+  const fresh = freshLink && invites.some((i) => i.id === freshLink.id && i.status === 'waiting') ? freshLink : null;
+  let linkPanel = null;
+  if (fresh) {
+    const link = h('input', { readOnly: true, value: fresh.url, onfocus: (e) => e.currentTarget.select() });
+    const copied = h('span', { class: 'muted small', role: 'status' });
+    linkPanel = h('section', { class: 'panel accent', 'aria-label': 'New invite link' },
+      h('h2', {}, `🔗 Link for ${fresh.label}`),
+      h('p', { class: 'small' }, 'Send it to them yourself. Copy it now: it won’t be shown again.'),
+      field('Invite link', link),
+      h('div', { class: 'row' },
+        h('button', {
+          class: 'btn btn-primary', type: 'button',
+          onclick: async () => {
+            try {
+              await navigator.clipboard.writeText(fresh.url);
+              copied.textContent = 'Copied.';
+            } catch {
+              link.select();
+              copied.textContent = 'Select the link and copy it.';
+            }
+          },
+        }, 'Copy link'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { freshLink = null; return ctx.refresh(); } }, 'Done'),
+        copied));
+  }
+
+  const revoke = (invite) => act(ctx, async () => {
+    if (!confirm(`Revoke the link for ${invite.label}? It stops working at once.`)) return;
+    await api(`/invites/${invite.id}`, { method: 'DELETE' });
+    if (freshLink?.id === invite.id) freshLink = null;
+  }, { close: false });
+  const listPanel = h('section', { class: 'panel', 'aria-label': 'Invites' },
+    h('h2', {}, `Invites · ${invites.length}`),
+    invites.length ? null : h('p', { class: 'muted small' }, 'No invites yet. Only you see this, as the one who runs this server.'),
+    invites.map((invite) => {
+      const [text, chip] = INVITE_STATUS[invite.status];
+      return h('div', { class: 'item' },
+        h('div', { class: 'grow' }, h('b', {}, invite.label), h('span', { class: 'muted small block' }, inviteLine(invite))),
+        h('span', { class: `chip ${chip}` }, text),
+        invite.status === 'waiting' ? h('button', { class: 'btn', type: 'button', onclick: revoke(invite) }, 'Revoke') : null);
+    }));
+
+  return h('div', { class: 'settings-grid' }, linkPanel, createPanel, listPanel);
 }

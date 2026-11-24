@@ -49,7 +49,7 @@ function setupNeeded(db) {
 }
 
 /**
- * First-run setup: creates the first household and its admin, and signs the admin in
+ * First-run setup: creates the first household and its admin, who owns the server, and signs the admin in
  * on this device. Hosting more households comes with invites.
  */
 export default async function setupRoutes(app) {
@@ -72,7 +72,7 @@ export default async function setupRoutes(app) {
       if (!setupNeeded(app.db)) return false;
       app.db.prepare('INSERT INTO households (id, name, timezone, created_at) VALUES (?, ?, ?, ?)')
         .run(householdId, name, household.timezone, now);
-      app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at, super_admin) VALUES (?, ?, ?, ?, ?, ?, ?, 1)')
         .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now);
       seedCatalog(app, householdId);
       return true;

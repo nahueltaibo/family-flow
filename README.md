@@ -67,10 +67,12 @@ flowchart TD
 - **A new device sees no names.** Until an admin approves it, it gets no family name, no people and no PIN checks. That's what makes it safe to reach from the internet.
 - **A known device can ask for one more person**, and an admin approves that with a click.
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
-- **Tries are limited per address:** setup and joining 10 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
+- **Tries are limited per address:** setup and joining 10 per 15 minutes, invite links 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
 - **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
+- **The super admin runs the server.** That's the first family's first admin, set at setup or on upgrade. Only they see Settings › Families, where they invite another family with a one-time link. It never shows them another family's people, tasks or events, and Claude can't act for them there.
+- **An invite link** is `<origin>/#/invite/<token>`. It works once, for 7 days, until revoked. The server keeps only the token's hash and shows the link once.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
 - **Locked out with no admin device?** While no admin has an approved device, an admin can claim one with their PIN alone, but only from the home network or Tailscale. From the internet the claim is off and no name shows.
@@ -91,6 +93,8 @@ flowchart TD
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
+| `GET`, `POST /api/v1/invites` | super admin | List invite links with their status, or make one for a label like "The Smiths"; the link shows once |
+| `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite link |
 | `GET /api/v1/members` | signed in | The family |
 | `POST`, `PATCH`, `DELETE /api/v1/members` | admin | Add, change, remove people |
 | `GET /api/v1/audit` | admin, parent | Activity log |
