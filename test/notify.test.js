@@ -23,7 +23,7 @@ async function family({ push, mailer = null, address = '142.250.1.1' } = {}) {
 
 const bell = async (c) => (await c.get('/api/v1/notifications')).json();
 const give = async (admin, memberId, extra = {}) => (await admin.post('/api/v1/tasks', {
-  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '07:30', dueAt: '08:00', expiresAt: '09:00',
+  memberId, date: '2026-11-23', title: 'Feed the dog', showAt: '07:30', expiresAt: '09:00',
   reward: { amount: 5 }, ...extra,
 })).json().task.id;
 
@@ -114,7 +114,7 @@ test('the evening summary goes once to each parent, by bell and confirmed email'
   tick(app, clock.now());
   const summaries = (await bell(admin)).notifications.filter((n) => n.kind === 'summary');
   assert.equal(summaries.length, 1);
-  assert.match(summaries[0].body, /Robin: 1 of 2 on time, 1 missed, ★ 5/);
+  assert.match(summaries[0].body, /Robin: 1 of 2 done, 1 missed, ★ 5/);
   assert.match(summaries[0].body, /4:00 PM: Swim class \(Robin\)/);
   assert.equal((await bell(parent.device)).notifications.filter((n) => n.kind === 'summary').length, 1);
   assert.equal((await bell(kid.device)).notifications.filter((n) => n.kind === 'summary').length, 0);

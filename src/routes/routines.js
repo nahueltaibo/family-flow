@@ -3,7 +3,7 @@ import { recordAudit } from '../audit.js';
 import { settleDay } from '../rewards.js';
 import { DAY_TYPES, rematerialize, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
-import { rewardSchema, timeFields, timesInOrder } from './tasks.js';
+import { dropDueAt, rewardSchema, timeFields, TIMES_ERROR, timesInOrder } from './tasks.js';
 
 const fields = {
   title: { type: 'string', minLength: 1, maxLength: 60 },
@@ -22,7 +22,7 @@ const fields = {
 };
 const createBody = {
   type: 'object',
-  required: ['title', 'showAt', 'dueAt', 'expiresAt', 'reward'],
+  required: ['title', 'showAt', 'expiresAt', 'reward'],
   additionalProperties: false,
   properties: fields,
 };
@@ -41,7 +41,6 @@ function publicRoutine(r, memberIds) {
     dayTypes: JSON.parse(r.day_types),
     weekdays: r.weekdays ? JSON.parse(r.weekdays) : null,
     showAt: r.show_at,
-    dueAt: r.due_at,
     expiresAt: r.expires_at,
     reward: { amount: r.reward_amount },
     needsApproval: Boolean(r.needs_approval),
@@ -52,7 +51,7 @@ function publicRoutine(r, memberIds) {
 /** What's wrong with a routine as a whole, or null. Covers what the schema can't. */
 function problem(next) {
   if (!next.title) return 'The title can’t be blank.';
-  if (!timesInOrder(next)) return 'Times must go shows, then due, then expires.';
+  if (!timesInOrder(next)) return TIMES_ERROR;
   if (!next.anyKid && !next.memberIds.length) return 'Pick who it’s for.';
   if (next.date && !isRealDate(next.date)) return 'Not a real date.';
   if (!next.date && !next.dayTypes.length) return 'Pick a date, or at least one day type.';
@@ -72,7 +71,7 @@ export default async function routineRoutes(app) {
   const columns = (next) => [
     next.title, next.icon || null, next.kind, next.kind === 'optional' ? next.claim : null, next.anyKid ? 1 : 0, next.date || null,
     JSON.stringify(next.dayTypes), next.weekdays ? JSON.stringify(next.weekdays) : null,
-    next.showAt, next.dueAt, next.expiresAt, 'points', next.reward.amount, next.needsApproval ? 1 : 0, next.requiredFirst ? 1 : 0,
+    next.showAt, next.expiresAt, next.expiresAt, 'points', next.reward.amount, next.needsApproval ? 1 : 0, next.requiredFirst ? 1 : 0,
   ];
   // Today's untouched required tasks follow the change at once; ticked and taken ones keep what they were.
   const applyToday = (householdId, id) => {
@@ -92,7 +91,7 @@ export default async function routineRoutes(app) {
     routines: db.prepare('SELECT * FROM routines WHERE household_id = ? ORDER BY show_at, title').all(request.member.household_id).map(show),
   }));
 
-  app.post('/api/v1/routines', { config: { access: 'routines.manage' }, schema: { body: createBody } }, async (request, reply) => {
+  app.post('/api/v1/routines', { config: { access: 'routines.manage' }, preValidation: dropDueAt, schema: { body: createBody } }, async (request, reply) => {
     const householdId = request.member.household_id;
     const next = {
       kind: 'required', claim: null, anyKid: false, memberIds: [], date: null, dayTypes: [], weekdays: null, needsApproval: false, requiredFirst: true,
@@ -111,7 +110,7 @@ export default async function routineRoutes(app) {
     return reply.code(201).send({ routine: show(db.prepare('SELECT * FROM routines WHERE id = ?').get(id)) });
   });
 
-  app.patch('/api/v1/routines/:id', { config: { access: 'routines.manage' }, schema: { body: updateBody } }, async (request, reply) => {
+  app.patch('/api/v1/routines/:id', { config: { access: 'routines.manage' }, preValidation: dropDueAt, schema: { body: updateBody } }, async (request, reply) => {
     const routine = find(request);
     if (!routine) return reply.code(404).send({ error: 'No such routine.' });
     const next = { ...show(routine), ...request.body };

@@ -9,7 +9,7 @@ const isParent = (m) => m.role === 'admin' || m.role === 'parent';
 function windowOf(db, routine, date) {
   const { timezone } = householdOf(db, routine.household_id);
   const at = (time) => Date.parse(new Date(zonedToUtc(date, time, timezone)).toISOString());
-  return { show: at(routine.show_at), due: at(routine.due_at), expires: at(routine.expires_at) };
+  return { show: at(routine.show_at), expires: at(routine.expires_at) };
 }
 
 /** Required tasks of the day that are open now and not done. They keep the board closed. */
@@ -54,7 +54,6 @@ function jobFor(db, routine, member, date, now, ctx) {
     needsApproval: Boolean(routine.needs_approval),
     requiredFirst: Boolean(routine.required_first),
     showAt: new Date(win.show).toISOString(),
-    dueAt: new Date(win.due).toISOString(),
     expiresAt: new Date(win.expires).toISOString(),
     status,
     task: mine ? publicTask(mine, now) : null,
@@ -94,8 +93,8 @@ const REFUSAL = {
 };
 
 /**
- * `member` takes an optional task for today. A `one` job is held until its due
- * time (or its expiry, if taken later); an `each` job is done on the spot.
+ * `member` takes an optional task for today. A `one` job is held until its
+ * Gone at time; an `each` job is done on the spot.
  * Returns { code, body }.
  */
 export function takeJob(app, routine, member, complete) {
@@ -115,8 +114,7 @@ export function takeJob(app, routine, member, complete) {
     const [code, error] = REFUSAL[job.status];
     return { code, body: { error } };
   }
-  // The hold ends at the due time; taken after it, at the expiry. A job is never late.
-  const until = new Date(now < win.due ? win.due : win.expires).toISOString();
+  const until = new Date(win.expires).toISOString();
   // An earlier hold of theirs that ran out never paid, so it makes way.
   db.prepare('DELETE FROM tasks WHERE routine_id = ? AND member_id = ? AND date = ? AND done_at IS NULL').run(routine.id, member.id, date);
   const id = randomUUID();

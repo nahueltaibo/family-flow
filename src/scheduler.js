@@ -5,7 +5,7 @@ import { materialize } from './tasks.js';
 
 /**
  * One pass: makes sure each household has today's tasks, and tells open pages
- * when a task appeared, fell due or expired since the last pass.
+ * when a task appeared or expired since the last pass.
  */
 export function tick(app, since) {
   const now = app.now();
@@ -14,8 +14,8 @@ export function tick(app, since) {
   for (const h of app.db.prepare('SELECT id, timezone FROM households').all()) {
     const created = materialize(app, h.id, dateIn(h.timezone, now));
     const crossed = app.db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE household_id = ? AND (
-      (show_at > ? AND show_at <= ?) OR (due_at > ? AND due_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
-      .get(h.id, fromIso, toIso, fromIso, toIso, fromIso, toIso).n;
+      (show_at > ? AND show_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
+      .get(h.id, fromIso, toIso, fromIso, toIso).n;
     if (created || crossed) app.events.publish('tasks.changed', { householdId: h.id });
     const missed = app.db.prepare(`SELECT t.title, m.id AS member_id, m.name FROM tasks t JOIN members m ON m.id = t.member_id
       WHERE t.household_id = ? AND t.kind = 'required' AND t.done_at IS NULL AND t.expires_at > ? AND t.expires_at <= ? ORDER BY m.name, t.expires_at`).all(h.id, fromIso, toIso);

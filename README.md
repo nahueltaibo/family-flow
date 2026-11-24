@@ -146,15 +146,14 @@ Two things to know:
 
 ## Tasks and routines
 
-Parents add every task from one form. A task is **required**, given to each person picked, or **optional**, put on the job board for kids to pick for extra stars. It runs once on a date, or repeats on day types. Behind the form it's a routine: a task template with its times, which makes one task per person per day it runs. A task's show, due and expiry times are clock times in the family's time zone, and its state comes from the server's clock.
+Parents add every task from one form. A task is **required**, given to each person picked, or **optional**, put on the job board for kids to pick for extra stars. It runs once on a date, or repeats on day types. Behind the form it's a routine: a task template with its times, which makes one task per person per day it runs. A task has two times, Shows at and Gone at: clock times in the family's time zone. It's open in between, and its state comes from the server's clock.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Upcoming
     Upcoming --> Open: show time
-    Open --> Done: ticked before due, earns the reward
-    Open --> Done: ticked after due, late, earns nothing
-    Open --> Missed: expiry
+    Open --> Done: ticked, earns the reward
+    Open --> Missed: Gone at
     Done --> Open: undo, or a parent sends it back
 ```
 
@@ -164,7 +163,7 @@ stateDiagram-v2
 - **A school calendar can change the kids' days.** Its "PA Day", "PD Day" and break events turn the chosen people's weekdays into holidays, with no tap. Weekends stay as they are.
 - **A person's change always wins.** A calendar never writes over a day someone changed, and putting a day back to normal hands it to the calendars again.
 - **Changing a routine or a day** rebuilds today's untouched tasks at once. Ticked ones keep what they were.
-- **A scheduler** builds each day's required tasks and tells open pages when one opens, falls due or expires.
+- **A scheduler** builds each day's required tasks and tells open pages when one opens or expires.
 
 ### The job board
 
@@ -173,7 +172,7 @@ An optional task makes nothing up front. Taking it makes a normal task for that 
 - **One kid or each kid.** A "one kid" job, like washing the car, goes to whoever takes it first. An "each kid" job, like making your bed, needs no taking: each kid taps Done once.
 - **One job at a time.** A kid holds at most one "one kid" job. "Each kid" jobs don't use the slot.
 - **Required tasks first.** On by default, a job stays locked while any of the kid's required tasks is open. Ones not shown yet, or already missed, don't hold it.
-- **A hold lasts until the job's due time,** or its expiry when taken later. A job not done by then goes back on the board, and a job is never late, so it never costs stars.
+- **A hold lasts until the job's Gone at.** A job not done by then is gone for the day, and it never costs stars.
 - **Any kid** means every kid, including ones added later. Parents only get jobs they're picked for.
 - **On the kitchen screen** a kid opens their board from their column and takes a job with their PIN, like ticking.
 
@@ -182,14 +181,14 @@ An optional task makes nothing up front. Taking it makes a normal task for that 
 A task's reward is stars, the app's only currency. Stars go into a ledger: one row per amount earned, spent or corrected, never edited. A kid's balance is the sum.
 
 - **Settled, not counted.** Every tick, undo, approval and send-back brings a task's ledger rows to what it should have paid, so nothing pays twice.
-- **On time only.** A task pays when it's done before due and, if it needs one, approved.
+- **Done in time.** A task pays when it's ticked before Gone at and, if it needs one, approved. Tasks ticked late back when tasks had a due time still pay nothing.
 - **All-done bonus:** when every required task of a day pays, the kid gets a bonus in stars (10 by default, set in the Rewards panel). A task added later takes it back until that one's done too. Jobs never count toward it, so an untaken one can't block it.
 - **Streak:** all-done days in a row. Days with no tasks don't break it.
 - **Spending:** kids ask for things from a parent-made catalog. The stars are held until a parent approves or says not now.
 - **Screen time and money are rewards** like any other. Every family starts with "Screen time, 15 min" for 15 stars and "$1 to spend" for 100 stars, and parents can change or remove them. Family Flow only records what was spent; paying is up to you.
 - **Corrections:** a parent adds or takes away stars with a note, never below 0.
 - **Take stars** goes by house rules: fixed costs like "Rude words, 5 stars", most used first. "Something else" names a new one and saves it as a rule unless unticked. It takes what the kid has when that's less than the cost, so stars never go below 0. The kid gets a notice with the reason, and it shows in their history. There's no earn-back.
-- **This week:** per kid, on time, waiting, late and missed required tasks, jobs done, all-done days, and the stars earned, spent and taken.
+- **This week:** per kid, done, waiting and missed required tasks, jobs done, all-done days, and the stars earned, spent and taken.
 
 ## Calendar
 

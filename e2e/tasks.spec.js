@@ -20,8 +20,9 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await expect(form.getByRole('group', { name: 'When' }).getByRole('button', { name: 'Once' })).toHaveAttribute('aria-pressed', 'true');
   await form.getByLabel('What', { exact: true }).fill('Feed the fish');
   await pickOnly(form, 'Milo');
+  // A task has two times: no due time.
+  await expect(form.getByLabel('Due', { exact: true })).toHaveCount(0);
   await form.getByLabel('Shows at').fill('00:00');
-  await form.getByLabel('Due', { exact: true }).fill('23:58');
   await form.getByLabel('Gone at').fill('23:59');
   await form.getByLabel('Stars', { exact: true }).fill('3');
   await form.getByRole('button', { name: 'Save task' }).click();
@@ -37,7 +38,7 @@ test('a parent adds a task, the kid ticks it and undoes it', async ({ page, devi
   await expect(stars).toHaveCSS('background-color', 'rgb(251, 239, 214)');
   await done.click();
   const card = await doneCard(kid, 'Feed the fish');
-  await expect(card).toContainText('Done on time');
+  await expect(card.locator('.state-line')).toHaveText('Done');
   await expect(card.locator('.state-icon.state-done')).toBeVisible();
   await card.getByRole('button', { name: 'Undo' }).click();
   await expect(kid.getByRole('button', { name: 'Done: Feed the fish' })).toBeVisible();
@@ -63,11 +64,14 @@ test('a task that needs approval waits for a parent, who approves it', async ({ 
 test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
   await addTask(admin, milo, 'Pack the lunch');
   await page.goto('/');
+  // The confirm only names the task and the kid: nothing is ever past due.
+  const asked = page.waitForEvent('dialog').then((d) => d.message());
   await page.getByRole('button', { name: 'Mark done: Pack the lunch for Milo' }).click();
+  expect(await asked).toBe('Mark “Pack the lunch” done for Milo?');
   await expect(page.getByRole('button', { name: 'Mark done: Pack the lunch for Milo' })).toBeHidden();
 
   const kid = await devices.as(milo);
-  await expect(await doneCard(kid, 'Pack the lunch')).toContainText('Done on time');
+  await expect((await doneCard(kid, 'Pack the lunch')).locator('.state-line')).toHaveText('Done');
 });
 
 test('a parent adds a repeating task and it shows up in today’s tasks', async ({ page }) => {
@@ -81,39 +85,41 @@ test('a parent adds a repeating task and it shows up in today’s tasks', async 
   const types = form.getByRole('group', { name: 'Day types' });
   for (const type of ['Work', 'Weekend', 'Holiday']) await types.getByRole('button', { name: type }).click();
   await form.getByLabel('Shows at').fill('00:00');
-  await form.getByLabel('Due', { exact: true }).fill('23:58');
   await form.getByLabel('Gone at').fill('23:59');
   await form.getByRole('button', { name: 'Save task' }).click();
   await expect(form).toBeHidden();
   const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
   await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('Milo');
-  await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('School, Work, Weekend, Holiday');
+  await expect(list.locator('.item', { hasText: 'Brush teeth' })).toContainText('School, Work, Weekend, Holiday · 00:00–23:59 · ★');
+  await expect(list.locator('.item', { hasText: 'Brush teeth' })).not.toContainText('due');
 
   await openSection(page, 'Today');
   await expect(page.locator('.person-tasks', { hasText: 'Milo' })).toContainText('Brush teeth');
 });
 
-test('late, later and missed tasks show their icon in the state colour', async ({ page, admin, devices }) => {
+test('an open task has no icon until Gone at; later and missed show theirs in the state colour', async ({ page, admin, devices }) => {
   // The run's family lives where it's about noon, so these times are past, future and past.
   const juno = await ensureMember(admin, { name: 'Juno', pin: '3141' });
   const date = await today(admin);
-  const add = (title, showAt, dueAt, expiresAt) => call(admin, 'POST', '/tasks', {
-    memberId: juno.id, date, title, icon: '⭐', showAt, dueAt, expiresAt, reward: { amount: 1 }, needsApproval: false,
+  const add = (title, showAt, expiresAt) => call(admin, 'POST', '/tasks', {
+    memberId: juno.id, date, title, icon: '⭐', showAt, expiresAt, reward: { amount: 1 }, needsApproval: false,
   });
-  await add('Make the bed', '00:00', '01:00', '23:59');
-  await add('Practise piano', '23:00', '23:30', '23:59');
-  await add('Feed the cat', '00:00', '01:00', '02:00');
+  await add('Make the bed', '00:00', '23:59');
+  await add('Practise piano', '23:00', '23:59');
+  await add('Feed the cat', '00:00', '02:00');
 
   const kid = await devices.as(juno);
-  const late = kid.locator('.task-card', { hasText: 'Make the bed' }).locator('.state-line');
-  await expect(late).toContainText('Late · no reward');
-  await expect(late.locator('.state-icon.state-late')).toBeVisible();
-  await expect(late).toHaveCSS('color', 'rgb(179, 38, 30)');
+  // Open since midnight, so long past any old due time, and still not late.
+  const open = kid.locator('.task-card', { hasText: 'Make the bed' });
+  await expect(open.locator('.state-line')).toContainText('Closes in');
+  await expect(open.locator('.state-icon')).toHaveCount(0);
+  await expect(open).not.toContainText(/late|due/i);
   await expect(kid.locator('.state-line.is-later')).toContainText('Practise piano');
   await expect(kid.locator('.state-line.is-missed')).toContainText('Feed the cat');
   await expect(kid.locator('.state-line.is-missed')).toHaveCSS('color', 'rgb(179, 38, 30)');
 
   await page.goto('/');
   const row = page.locator('.person-tasks', { hasText: 'Juno' }).locator('.item', { hasText: 'Make the bed' });
-  await expect(row.locator('.state-icon.state-late')).toBeVisible();
+  await expect(row.locator('.state-line')).toContainText('Closes in');
+  await expect(row.locator('.state-icon')).toHaveCount(0);
 });

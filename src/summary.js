@@ -27,11 +27,11 @@ export function buildSummary(app, household, today = dateIn(household.timezone, 
   const todayLines = kids.map((k) => {
     const tasks = db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(k.id, today);
     if (!tasks.length) return null;
-    const onTime = tasks.filter((t) => t.done_at && !t.done_late).length;
+    const done = tasks.filter((t) => t.done_at && !t.done_late).length;
     const missed = tasks.filter((t) => !t.done_at && Date.parse(t.expires_at) <= app.now()).length;
     const points = db.prepare(`SELECT IFNULL(SUM(l.amount), 0) AS n FROM ledger l LEFT JOIN tasks t ON t.id = l.task_id
       WHERE l.member_id = ? AND l.kind = 'points' AND ((l.reason = 'task' AND t.date = ?) OR (l.reason = 'bonus' AND l.bonus_date = ?))`).get(k.id, today, today).n;
-    return `- ${k.name}: ${onTime} of ${tasks.length} on time${missed ? `, ${missed} missed` : ''}${points ? `, ★ ${points}` : ''}`;
+    return `- ${k.name}: ${done} of ${tasks.length} done${missed ? `, ${missed} missed` : ''}${points ? `, ★ ${points}` : ''}`;
   }).filter(Boolean);
   if (todayLines.length) lines.push('Today', ...todayLines, '');
 

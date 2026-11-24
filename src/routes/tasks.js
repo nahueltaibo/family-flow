@@ -16,16 +16,21 @@ export const rewardSchema = {
 
 export const timeFields = {
   showAt: { type: 'string', pattern: TIME_PATTERN },
-  dueAt: { type: 'string', pattern: TIME_PATTERN },
   expiresAt: { type: 'string', pattern: TIME_PATTERN },
 };
 
-/** Shows, due and expires must come in that order, within one day. */
-export const timesInOrder = ({ showAt, dueAt, expiresAt }) => showAt <= dueAt && dueAt <= expiresAt;
+/** Shows at can't come after Gone at, within one day. */
+export const timesInOrder = ({ showAt, expiresAt }) => showAt <= expiresAt;
+export const TIMES_ERROR = 'Shows at can’t be after Gone at.';
+
+/** Drops the retired due time that older pages still send, so their saves keep working. */
+export async function dropDueAt(request) {
+  if (request.body && typeof request.body === 'object') delete request.body.dueAt;
+}
 
 const createBody = {
   type: 'object',
-  required: ['memberId', 'date', 'title', 'showAt', 'dueAt', 'expiresAt', 'reward'],
+  required: ['memberId', 'date', 'title', 'showAt', 'expiresAt', 'reward'],
   additionalProperties: false,
   properties: {
     memberId: { type: 'string', maxLength: 64 },
@@ -59,15 +64,13 @@ export function completeTask(app, task, actor) {
   if (state === 'upcoming') return { code: 409, body: { error: 'This one isn’t open yet.' } };
   if (state === 'missed') return { code: 409, body: { error: 'Too late, this one expired.' } };
 
-  const late = now > Date.parse(task.due_at) ? 1 : 0;
   const review = !task.needs_approval ? null : forKid ? 'approved' : 'pending';
   const nowIso = new Date(now).toISOString();
-  db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = ?, review = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
-    .run(nowIso, actor.id, late, review, forKid && review ? actor.id : null, forKid && review ? nowIso : null, task.id);
+  db.prepare('UPDATE tasks SET done_at = ?, done_by = ?, done_late = 0, review = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
+    .run(nowIso, actor.id, review, forKid && review ? actor.id : null, forKid && review ? nowIso : null, task.id);
   const forName = forKid && db.prepare('SELECT name FROM members WHERE id = ?').get(task.member_id)?.name;
-  const detail = { ...(late ? { late: true } : {}), ...(forKid ? { for: forName } : {}) };
-  recordAudit(app, task.household_id, { member: actor, action: 'task.completed', target: targetOf(task), detail: Object.keys(detail).length ? detail : null });
-  if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${actor.name} marked “${task.title}” done`, body: late ? 'It was late, so no reward.' : null });
+  recordAudit(app, task.household_id, { member: actor, action: 'task.completed', target: targetOf(task), detail: forKid ? { for: forName } : null });
+  if (forKid) notify(app, { householdId: task.household_id, to: [task.member_id], kind: 'review', title: `${actor.name} marked “${task.title}” done`, body: null });
   if (review === 'pending') notify(app, { householdId: task.household_id, to: 'parents', except: actor.id, kind: 'approval', title: `${actor.name} did “${task.title}”`, body: 'Waiting for your OK.' });
   settleAfterTaskChange(app, task, actor.id);
   app.events.publish('tasks.changed', { householdId: task.household_id, id: task.id });
@@ -107,7 +110,7 @@ export default async function taskRoutes(app) {
     if (date === today) materialize(app, householdId, date);
     const now = app.now();
     const members = db.prepare('SELECT id FROM members WHERE household_id = ?').all(householdId);
-    const tasks = db.prepare('SELECT * FROM tasks WHERE household_id = ? AND date = ? ORDER BY show_at, due_at, title').all(householdId, date);
+    const tasks = db.prepare('SELECT * FROM tasks WHERE household_id = ? AND date = ? ORDER BY show_at, expires_at, title').all(householdId, date);
     return {
       now: new Date(now).toISOString(),
       today,
@@ -117,13 +120,13 @@ export default async function taskRoutes(app) {
     };
   });
 
-  app.post('/api/v1/tasks', { config: { access: 'tasks.manage' }, schema: { body: createBody } }, async (request, reply) => {
+  app.post('/api/v1/tasks', { config: { access: 'tasks.manage' }, preValidation: dropDueAt, schema: { body: createBody } }, async (request, reply) => {
     const householdId = request.member.household_id;
     const body = request.body;
     const title = body.title.trim();
     if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
     if (!isRealDate(body.date)) return reply.code(400).send({ error: 'Not a real date.' });
-    if (!timesInOrder(body)) return reply.code(400).send({ error: 'Times must go shows, then due, then expires.' });
+    if (!timesInOrder(body)) return reply.code(400).send({ error: TIMES_ERROR });
     if (request.member.agent && !request.member.agent.memberId && body.reward.amount > 0) {
       return reply.code(403).send({ error: 'On its own, Claude can only add tasks with no reward. A parent sets rewards.' });
     }
@@ -134,12 +137,12 @@ export default async function taskRoutes(app) {
     const at = (time) => new Date(zonedToUtc(body.date, time, timezone)).toISOString();
     const task = {
       id: randomUUID(), member_id: member.id, date: body.date, title, icon: body.icon || null,
-      show_at: at(body.showAt), due_at: at(body.dueAt), expires_at: at(body.expiresAt),
+      show_at: at(body.showAt), expires_at: at(body.expiresAt),
       reward_kind: 'points', reward_amount: body.reward.amount, needs_approval: body.needsApproval ? 1 : 0,
     };
     db.prepare(`INSERT INTO tasks (id, household_id, member_id, date, title, icon, show_at, due_at, expires_at,
       reward_kind, reward_amount, needs_approval, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(task.id, householdId, task.member_id, task.date, title, task.icon, task.show_at, task.due_at, task.expires_at,
+      .run(task.id, householdId, task.member_id, task.date, title, task.icon, task.show_at, task.expires_at, task.expires_at,
         task.reward_kind, task.reward_amount, task.needs_approval, app.nowIso(), request.member.id);
     recordAudit(app, householdId, { member: request.member, action: 'task.created', target: target(task), detail: { for: member.name, date: task.date } });
     // A new task can take back today's all-done bonus until it's done too.
