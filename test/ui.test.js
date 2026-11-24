@@ -29,7 +29,7 @@ test('every primitive has its class, reading its options with a default', () => 
   assert.doesNotMatch(css, /\.dash-strip|\.dash-days\.scroll\b/);
 });
 
-test('lanes go one per kid up to three across, then two rows', async () => {
+test('lanes go one per kid up to three across, four as two by two, then three across in rows', async () => {
   const { laneCols } = await import('../web/ui.js');
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 8].map(laneCols), [1, 1, 2, 3, 2, 3, 3, 4]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 9].map(laneCols), [1, 1, 2, 3, 2, 3, 3, 3]);
 });

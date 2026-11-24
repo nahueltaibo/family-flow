@@ -49,8 +49,8 @@ export const lanes = make('lanes');
 /** One kid's card. It reads its own width, not the window's. */
 export const lane = make('lane');
 
-/** How many lanes across: one per kid up to three, then two rows. */
-export const laneCols = (kids) => (kids <= 3 ? Math.max(kids, 1) : Math.ceil(kids / 2));
+/** How many lanes across: one per kid up to three, four as two by two, then three across in rows. */
+export const laneCols = (kids) => (kids <= 3 ? Math.max(kids, 1) : kids === 4 ? 2 : 3);
 
 /** A member's avatar inside a ring that fills as their tasks get done. */
 export function ring(member, done, total, props = {}) {
