@@ -40,11 +40,11 @@ export async function setUpFamily(app) {
   return { admin, adminId: res.json().admin.id };
 }
 
-/** A fresh device asks to join, and the admin types its code in for these people or as the family screen. */
-export async function joinDevice(app, admin, name, { memberIds, shared } = {}) {
+/** A fresh device asks to join, and the admin types its code in for these people, as the family screen or as a wall display. */
+export async function joinDevice(app, admin, name, { memberIds, shared, display } = {}) {
   const device = client(app);
   const { join } = (await device.post('/api/v1/devices/join', { deviceName: name })).json();
-  const res = await admin.post('/api/v1/devices/pair', { code: join.code, ...(shared ? { shared } : { memberIds }) });
+  const res = await admin.post('/api/v1/devices/pair', { code: join.code, ...(shared ? { shared } : display ? { display } : { memberIds }) });
   if (res.statusCode !== 201) throw new Error(`pair: ${res.statusCode} ${res.body}`);
   return { device, deviceId: res.json().device.id };
 }

@@ -1,0 +1,63 @@
+import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
+
+const FULL_HD = { viewport: { width: 1920, height: 1080 } };
+
+test('a wall display shows its code, an admin approves it, and it keeps itself current', async ({ page, admin, devices }) => {
+  const juno = await ensureMember(admin, { name: 'Sable', pin: '8531' });
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: 'Sable’s recital', allDay: true, startDate: date, endDate: date, memberIds: [juno.id] });
+  await addTask(admin, juno, 'Pack the violin');
+
+  // Nobody touches the display: it asks to join by itself and shows a code.
+  const wall = await devices.blank(FULL_HD);
+  await wall.goto('/display');
+  await expect(wall.getByRole('heading', { name: 'Set up this display' })).toBeVisible();
+  await expect(wall.getByRole('status')).toHaveText('Connected to Family Flow. Waiting for an admin to approve.');
+  const code = (await wall.locator('.code').textContent()).replace(/\s/g, '');
+  expect(code).toMatch(/^\d{6}$/);
+
+  await page.goto('/');
+  await openSection(page, 'Family and devices');
+  const devicesPanel = page.locator('section', { has: page.getByRole('heading', { name: 'Devices', exact: true }) });
+  await devicesPanel.getByRole('button', { name: 'Add a device' }).click();
+  const pairForm = devicesPanel.locator('form.subform');
+  await pairForm.getByLabel('Code on the new device').fill(code);
+  await pairForm.getByRole('checkbox', { name: /A wall display/ }).check();
+  await expect(pairForm.getByRole('checkbox', { name: 'Sable' })).toBeDisabled();
+  await expect(pairForm.getByRole('checkbox', { name: /The family screen/ })).toBeDisabled();
+  await pairForm.getByRole('button', { name: 'Approve' }).click();
+  const card = devicesPanel.locator('.device', { hasText: 'Wall display' }).last();
+  await expect(card).toContainText('Wall display ·');
+  await expect(card.locator('.device-people')).toHaveCount(0);
+
+  // It fills in by itself, at full HD with nothing scrolled or cut off.
+  const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
+  await expect(todayPanel).toContainText('Sable’s recital');
+  const junoRow = wall.getByRole('region', { name: 'Kids today' }).locator('.kid', { hasText: 'Sable' });
+  await expect(junoRow).toContainText('Sable · 0 of 1');
+  await expect(junoRow).toContainText('Next: Pack the violin');
+  expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
+
+  // A change elsewhere shows up without a reload.
+  await call(admin, 'POST', '/events', { title: 'Sable’s bake sale', allDay: true, startDate: date, endDate: date, memberIds: [juno.id] });
+  await expect(todayPanel).toContainText('Sable’s bake sale');
+
+  // The app on a display goes straight back to the display.
+  await wall.goto('/');
+  await expect(wall).toHaveURL(/\/display$/);
+  await expect(todayPanel).toContainText('Sable’s recital');
+
+  // Revoked, it's a stranger again and shows a new code by itself.
+  await card.getByRole('button', { name: 'Revoke device' }).click();
+  await expect(wall.getByRole('heading', { name: 'Set up this display' })).toBeVisible();
+  expect((await wall.locator('.code').textContent()).replace(/\s/g, '')).not.toBe(code);
+});
+
+test('a device approved for a person can’t use the display page', async ({ admin, devices }) => {
+  const juno = await ensureMember(admin, { name: 'Sable', pin: '8531' });
+  const tablet = await devices.as(juno, FULL_HD);
+  await tablet.goto('/display');
+  await expect(tablet.getByRole('heading', { name: 'This screen isn’t a display' })).toBeVisible();
+  const res = await tablet.request.get('/api/v1/display');
+  expect(res.status()).toBe(403);
+});
