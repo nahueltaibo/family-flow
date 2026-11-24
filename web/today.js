@@ -78,8 +78,8 @@ function foldOnOverflow(box, pastRows, button) {
   seen.observe(box);
 }
 
-/** One read for the whole page. A part that fails just shows empty. */
-async function load(ctx) {
+/** One read for the whole page. A part that fails just shows empty. `night` overrides the session's window. */
+export async function load(ctx, { night: nightHours = null } = {}) {
   const me = ctx.state.member;
   const kid = me.role === 'kid';
   const today = ctx.tasks.today;
@@ -89,13 +89,15 @@ async function load(ctx) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
-    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
-      : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
+    // The shared screen has no one signed in, so it reads its own stars.
+    me.id == null ? { members: [], requests: [] }
+      : kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
+        : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
     ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
   const now = Date.parse(ctx.tasks.now) || Date.now();
   const tz = ctx.state.household.timezone;
-  const night = isNight(now, { start: ctx.state.nightStart, end: ctx.state.nightEnd }, tz);
+  const night = isNight(now, nightHours ?? { start: ctx.state.nightStart, end: ctx.state.nightEnd }, tz);
   // A kid sees their own events and the family's.
   const theirs = kid ? events.filter((o) => o.source === 'feed' || !o.memberIds.length || o.memberIds.includes(me.id)) : events;
   const sorted = theirs.sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? ''));
@@ -143,7 +145,7 @@ function weatherParts(d) {
   return { icon: d.night ? '🌙' : WEATHER_ICON[today.kind] ?? '·', temp: deg(temp), line, wear, alert: w.alert };
 }
 
-function wellTop(d) {
+export function wellTop(d) {
   const w = weatherParts(d);
   return [
     h('div', { class: 'dash-now' },
@@ -213,7 +215,7 @@ function needsPanel(d, { heading = 'span' } = {}) {
 
 // --- Countdowns ------------------------------------------------------------------
 
-function countdowns(d, cls) {
+export function countdowns(d, cls) {
   const items = d.upcoming.filter((i) => i.daysAway > 0).slice(0, COUNTDOWNS);
   if (!items.length) return null;
   const label = (i) => (i.kind === 'birthday' ? `🎂 ${i.title}` : i.title);
@@ -225,7 +227,7 @@ function countdowns(d, cls) {
 
 // --- Events ----------------------------------------------------------------------
 
-function eventRow(d, o, date, { compact = false } = {}) {
+function eventRow(d, o, date, { compact = false, plain = false } = {}) {
   const past = !o.allDay && Date.parse(o.end) <= d.now;
   const who = o.memberIds.map((id) => d.ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean);
   const soon = !o.allDay && !past && Math.round((Date.parse(o.start) - d.now) / 60_000);
@@ -234,13 +236,14 @@ function eventRow(d, o, date, { compact = false } = {}) {
     h('span', { class: 'ev-time' }, o.allDay || o.startDate !== date ? 'All day' : clock(o.start, d.tz)),
     h('span', { class: 'ev-body' },
       h('b', { class: 'ev-title' }, o.title),
-      h('span', { class: 'ev-meta' }, dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { cls: 'ev-where' }))),
+      h('span', { class: 'ev-meta' }, dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { plain, cls: 'ev-where' }))),
     next && soon > 0 && soon <= SOON_MIN
       ? h('span', { class: 'chip chip-accent nowrap' }, soon < 60 ? `In ${soon} min` : `In ${Math.floor(soon / 60)} h${soon % 60 ? ` ${soon % 60} min` : ''}`)
       : h('span'));
 }
 
-function eventsPanel(d, { phone = false, kid = false } = {}) {
+/** The day's events. `kid` titles it My day; `screen` keeps places as text. Neither gets + Add. */
+export function eventsPanel(d, { phone = false, kid = false, screen = false } = {}) {
   const todays = d.onDay(d.today);
   const tomorrow = addDays(d.today, 1);
   const isPast = (o) => !o.allDay && Date.parse(o.end) <= d.now;
@@ -251,7 +254,7 @@ function eventsPanel(d, { phone = false, kid = false } = {}) {
     shown = [...past.slice(-PAST_AT_NIGHT), ...todays.filter((o) => !isPast(o))];
   }
   const title = d.night ? 'Tonight' : kid ? 'My day' : 'Today';
-  const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone }));
+  const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone || screen, plain: screen }));
   const pastRows = shown.map((o, i) => isPast(o) && rows[i]).filter(Boolean);
   const fold = h('button', {
     class: 'fold', type: 'button', 'aria-expanded': 'false', hidden: true,
@@ -262,13 +265,13 @@ function eventsPanel(d, { phone = false, kid = false } = {}) {
     rows,
     !shown.length && h('p', { class: 'muted small' }, d.night ? 'Nothing else tonight.' : 'Nothing on the calendar today.'),
     d.night && h('div', { class: 'eyebrow dash-sub' }, `Tomorrow · ${shortDay(tomorrow)}`),
-    d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone })),
+    d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone || screen, plain: screen })),
     d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.'));
   foldOnOverflow(scroll, pastRows, fold);
   return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
     h('div', { class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
-      !kid && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
+      !kid && !screen && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
     scroll);
 }
 
@@ -398,7 +401,7 @@ function dayCard(d, date, i) {
     !events.length && h('span', { class: 'muted small' }, 'Nothing planned'));
 }
 
-function daysRow(d, cls, count = DAYS_AHEAD) {
+export function daysRow(d, cls, count = DAYS_AHEAD) {
   return h('div', { class: cls }, Array.from({ length: count }, (_, i) => dayCard(d, addDays(d.today, i + 1), i)));
 }
 

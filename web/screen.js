@@ -1,12 +1,12 @@
 import { api, avatar, h } from './dom.js';
-import { comingUp, typeLabel, weekStrip } from './ahead.js';
-import { jobCard, loadBoard } from './jobs.js';
+import { loadBoard } from './jobs.js';
 import { loadTasks, stateLine, stateOf, summarize } from './tasks.js';
+import { countdowns, daysRow, doneFold, eventsPanel, greeting, load, tasksTitle, wellTop } from './today.js';
 
+const SCREEN_DAYS = 5;
 
-function clockIn(tz, opts) {
-  return new Date().toLocaleString(undefined, { timeZone: tz, ...opts });
-}
+/** "7:42" in the family's zone, the way the well's clock writes it. */
+const clockIn = (tz) => new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/^0(\d)/, '$1');
 
 /** True between the family's night start and night end, in its own time zone. */
 export function isNight(screen) {
@@ -163,17 +163,6 @@ function parentMenu(ctx, task, kid) {
   sheet.focus();
 }
 
-/** Opens a kid's job board, or says nothing when they have no jobs today. */
-function jobsButton(ctx, kid, board) {
-  if (!board) return null;
-  const open = board.jobs.filter((j) => j.status === 'open').length;
-  const locked = board.jobs.some((j) => j.status === 'locked');
-  return h('button', { class: 'kitchen-jobs', type: 'button', onclick: () => jobsSheet(ctx, kid) },
-    h('span', { 'aria-hidden': 'true' }, '🧰'),
-    h('span', { class: 'grow' }, 'Job board'),
-    h('span', { class: 'muted small' }, !board.jobs.length ? 'no jobs today' : locked ? 'tasks first' : open ? `${open} open` : 'none open'));
-}
-
 /** A tap ticks; holding it opens the parent options instead. */
 function pressable(onTap, onHold, props, ...children) {
   let timer = null;
@@ -189,139 +178,159 @@ function pressable(onTap, onHold, props, ...children) {
   }, ...children);
 }
 
-/** A kid's job board over the family view. Taking a job asks their PIN, like ticking. */
-async function jobsSheet(ctx, kid) {
-  const tz = ctx.state.household.timezone;
-  const board = await loadBoard(kid.id);
-  const close = () => sheet.remove();
-  const open = board.jobs.filter((j) => ['open', 'later', 'locked', 'busy'].includes(j.status));
-  const take = (job) => () => {
-    close();
-    withPin(ctx, kid, `${kid.name}, your PIN to take “${job.title}”`,
-      (pin) => api(`/screen/jobs/${job.id}`, { method: 'POST', body: { memberId: kid.id, ...(pin ? { pin } : {}) } }));
-  };
-  const locked = board.requiredLeft > 0 && board.jobs.some((j) => j.status === 'locked');
-  const sheet = h('div', {
-    class: 'sheet-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${kid.name}’s job board`, tabIndex: -1,
-    onclick: (e) => { if (e.target === sheet) close(); },
-    onkeydown: (e) => { if (e.key === 'Escape') close(); },
-  }, h('section', { class: 'panel jobs-sheet' },
-    h('div', { class: 'row' }, avatar(kid), h('h2', { class: 'grow' }, `🧰 ${kid.name}’s job board`)),
-    h('p', { class: `job-banner ${locked ? 'closed' : 'open'}` }, locked ? `🔒 Tasks first: ${board.requiredLeft} left.` : '✅ Open. 1 job at a time.'),
-    open.length ? h('div', { class: 'stack' }, open.map((j) => jobCard(j, tz, take(j)))) : h('p', { class: 'muted' }, 'Nothing to take right now.'),
-    h('button', { class: 'btn btn-ghost', type: 'button', onclick: close }, 'Close')));
-  document.body.append(sheet);
-  sheet.focus();
-}
-
-const CLAIM = { one: 'One kid', each: 'Each kid' };
-
-/** Today's jobs for every kid, read-only, so kids see the extra stars they can earn. */
-function jobsPanel(members, boards, time) {
+/**
+ * Every kid's jobs merged into one board: each job once, who holds it, and which kids
+ * can take it right now.
+ */
+export function mergeBoards(boards) {
   const jobs = new Map();
   for (const [memberId, board] of boards) {
     for (const job of board?.jobs ?? []) {
-      const seen = jobs.get(job.id) ?? { ...job, holder: null };
+      const seen = jobs.get(job.id) ?? { ...job, holder: null, takers: [] };
       if (['mine', 'waiting', 'done'].includes(job.status) && job.claim === 'one') seen.holder = memberId;
       if (job.takenBy) seen.holder = job.takenBy;
+      if (job.status === 'open') seen.takers.push(memberId);
       jobs.set(job.id, seen);
     }
   }
-  const list = [...jobs.values()];
-  const open = list.filter((j) => !j.holder).length;
+  return [...jobs.values()].map((j) => (j.holder ? { ...j, takers: [] } : j));
+}
+
+/** Who takes a job: straight to the PIN when only one kid can, else a pick first. */
+function takeJob(ctx, job, kids) {
+  const take = (kid) => withPin(ctx, kid, `${kid.name}, your PIN to take “${job.title}”`,
+    (pin) => api(`/screen/jobs/${job.id}`, { method: 'POST', body: { memberId: kid.id, ...(pin ? { pin } : {}) } }));
+  if (kids.length === 1) return take(kids[0]);
+  const close = () => sheet.remove();
+  const sheet = h('div', {
+    class: 'sheet-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Who’s taking “${job.title}”?`, tabIndex: -1,
+    onclick: (e) => { if (e.target === sheet) close(); },
+    onkeydown: (e) => { if (e.key === 'Escape') close(); },
+  }, h('section', { class: 'panel parent-sheet' },
+    h('h2', {}, `${job.icon || '🧰'} ${job.title}`),
+    h('p', { class: 'muted small' }, 'Who’s taking it?'),
+    h('div', { class: 'row wrap' }, kids.map((k) => h('button', { class: 'btn who', type: 'button', onclick: () => { close(); take(k); } }, avatar(k), k.name))),
+    h('button', { class: 'btn btn-ghost', type: 'button', onclick: close }, 'Cancel')));
+  document.body.append(sheet);
+  sheet.focus();
+  return null;
+}
+
+/** The job board in the well: open jobs to tap, then a PIN; taken ones say who has them. */
+function jobsCard(ctx, boards, time) {
+  const members = ctx.state.members;
+  const list = mergeBoards(boards);
+  const open = list.filter((j) => !j.holder);
   const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
-  return h('section', { class: 'screen-card kitchen-board' },
-    h('h2', { class: 'kitchen-board-title' }, list.length ? `🧰 Job board · ${open} open` : '🧰 Job board'),
-    h('p', { class: 'muted small' }, list.length ? 'Extra stars. Tap Job board under your name to take one.' : 'No jobs today.'),
-    list.map((j) => h('div', { class: `kitchen-job${j.holder ? ' taken' : ''}` },
-      h('span', { class: 'job-icon', 'aria-hidden': 'true' }, j.icon || '🧰'),
-      h('span', { class: 'grow' }, h('b', { class: 'block' }, j.title),
-        h('span', { class: 'muted small' }, [j.holder ? `${name(j.holder)} has it` : CLAIM[j.claim], `until ${time(j.expiresAt)}`].join(' · '))),
-      h('span', { class: 'reward' }, `★ ${j.reward.amount}`))));
+  const who = (j) => (j.holder ? `${name(j.holder)} has it` : j.takers.length === 1 ? `For ${name(j.takers[0])}` : j.claim === 'each' ? 'Each kid' : 'Any kid');
+  const line = (j) => [who(j), `until ${time(j.expiresAt)}`].join(' · ');
+  const job = (j) => {
+    const body = [h('span', { class: 'job-ic', 'aria-hidden': 'true' }, j.icon || '🧰'),
+      h('span', { class: 'job-text' }, h('b', {}, j.title), h('small', {}, j.holder || j.takers.length ? line(j) : `${line(j)} · tasks first`)),
+      h('span', { class: 'reward' }, `★ ${j.reward.amount}`)];
+    const takers = j.takers.map((id) => members.find((m) => m.id === id)).filter(Boolean);
+    return takers.length
+      ? h('button', { class: 'fjob', type: 'button', 'aria-label': `Take ${j.title}, ★ ${j.reward.amount}`, onclick: () => takeJob(ctx, j, takers) }, ...body)
+      : h('div', { class: 'fjob', 'data-taken': j.holder ? 'true' : null }, ...body);
+  };
+  return h('section', { class: 'dash-card fjobs', 'aria-label': 'Job board' },
+    h('span', { class: 'eyebrow' }, list.length ? `🧰 Job board · ${open.length} open` : '🧰 Job board'),
+    h('span', { class: 'muted small' }, list.length ? 'Extra stars. Tap a job, then your PIN.' : 'No jobs today.'),
+    list.map(job));
 }
 
 // Which people's finished tasks are unfolded.
 const openDone = new Set();
 
 /**
- * The family view on a shared screen, glanceable from across the room.
- * Anyone ticks their own task with their PIN, a parent holds a task for
- * more, and a tap on a face opens that person's own view.
+ * The family view on a shared screen, in the parent Today's grid: the well with the job
+ * board, the day's events beside everyone's tasks, and the days ahead. Anyone ticks their
+ * own task with their PIN, a parent holds a task for more, and a tap on a face opens that
+ * person's own view.
  */
 export async function familyView(ctx, openPin) {
   const tz = ctx.state.household.timezone;
   const tasks = await loadTasks();
-  const today = tasks.today;
-  const night = isNight(ctx.state.screen);
-  // The ahead.js pieces read these; nobody is signed in here.
-  const view = { ...ctx, tasks, state: { ...ctx.state, member: { id: null } } };
-  const [{ days }, coming, week] = await Promise.all([
-    api(`/days?from=${today}&to=${today}`).catch(() => ({ days: [] })),
-    comingUp(view, { limit: 4 }),
-    weekStrip(view, { plain: true }),
+  const screen = ctx.state.screen;
+  // The today.js pieces read these; nobody is signed in here.
+  const view = { ...ctx, tasks, state: { ...ctx.state, member: { id: null, name: '' } } };
+  const kids = ctx.state.members.filter((m) => m.role === 'kid');
+  const [d, stars, boards] = await Promise.all([
+    load(view, { night: { start: screen.nightStart, end: screen.nightEnd } }),
+    api('/screen/stars').then((r) => r.members).catch(() => []),
+    Promise.all(kids.map(async (m) => [m.id, await loadBoard(m.id).catch(() => null)])).then((pairs) => new Map(pairs)),
   ]);
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
-  const type = days[0] && typeLabel(days[0]);
 
   const flash = h('p', { class: 'error kitchen-flash', role: 'alert', hidden: true });
   view.flash = (message) => { flash.textContent = message; flash.hidden = false; };
 
-  const head = h('header', { class: 'kitchen-head' },
-    h('div', { class: 'kitchen-clock' },
-      h('span', { class: 'screen-time', 'data-tz': tz }, clockIn(tz, { hour: 'numeric', minute: '2-digit' })),
-      h('span', { class: 'screen-date' }, clockIn(tz, { weekday: 'long', month: 'long', day: 'numeric' }),
-        type && h('span', { class: `ahead-type${type.off ? ' off' : ''}` }, type.text))),
-    h('div', { class: 'grow kitchen-soon' }, coming),
-    h('span', { class: 'live-dot', role: 'status' }, 'Live'));
-
   const taskRow = (t, m) => {
-    const label = h('span', { class: 'grow' }, `${t.icon ?? ''} ${t.title}`.trim());
-    const meta = t.state === 'done' ? (t.review === 'pending' ? 'waiting for OK' : 'done')
-      : t.state === 'upcoming' ? `from ${time(t.showAt)}` : t.state === 'missed' ? 'missed' : `until ${time(t.expiresAt)}`;
+    const s = t.state === 'done' ? (t.review === 'pending' ? 'wait' : 'done') : t.state === 'upcoming' ? 'later' : t.state;
+    const meta = s === 'wait' ? 'waiting for a parent' : s === 'done' ? 'done'
+      : s === 'later' ? `from ${time(t.showAt)}` : s === 'missed' ? 'missed' : `until ${time(t.expiresAt)}`;
     return pressable(
       () => {
         if (t.state === 'open') actAs(view, t, m, 'complete', `${m.name}, your PIN to tick it`);
         else if (t.state === 'done') view.flash(`“${t.title}” is done. Hold it for parent options.`);
       },
       () => parentMenu(view, t, m),
-      { class: `kitchen-task ${t.state}${t.review === 'pending' ? ' pending' : ''}`, 'aria-label': `${t.title}, ${meta}. Hold for parent options.` },
-      label, stateLine(stateOf(t), meta, 'small kitchen-when'), t.state === 'open' && h('span', { class: 'tick', 'aria-hidden': 'true' }));
+      { class: 'ftk', 'data-s': s, 'aria-label': `${t.title}, ${meta}. Hold for parent options.` },
+      h('span', { class: 'ftk-title' }, `${t.icon ?? ''} ${t.title}`.trim()),
+      stateLine(stateOf(t), meta, 'small ftk-when'),
+      h('i', { class: 'ring', 'aria-hidden': 'true' }, '✓'));
   };
 
-  // Each kid's open jobs, for the button that opens their board.
-  const boards = new Map(await Promise.all(ctx.state.members.filter((m) => m.role === 'kid')
-    .map(async (m) => [m.id, await loadBoard(m.id).catch(() => null)])));
-
-  // Kids first: they're the ones ticking.
+  // Open first, then waiting, then later, then missed: what can be ticked comes first.
+  const order = ['open', 'wait', 'upcoming', 'missed'];
+  const rank = (t) => order.indexOf(t.review === 'pending' ? 'wait' : t.state);
+  // Kids first: they're the ones ticking. Grown-ups show only on a day they have tasks.
   const people = [...ctx.state.members].sort((a, b) => Number(a.role !== 'kid') - Number(b.role !== 'kid'))
     .map((m) => ({ m, theirs: tasks.tasks.filter((t) => t.memberId === m.id) }))
     .filter(({ m, theirs }) => theirs.length || m.role === 'kid')
     .map(({ m, theirs }) => {
       const s = summarize(theirs);
       const done = theirs.filter((t) => t.state === 'done' && t.review !== 'pending');
-      const rest = theirs.filter((t) => !done.includes(t));
+      const rest = theirs.filter((t) => !done.includes(t)).sort((a, b) => rank(a) - rank(b));
       const open = openDone.has(m.id);
-      return h('section', { class: 'kitchen-person', style: `--who:${m.color}` },
-        h('button', { class: 'kitchen-who', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open your own page with your PIN` },
-          avatar(m, 'avatar-lg'),
-          h('span', { class: 'grow' }, h('b', { class: 'block' }, m.name), h('span', { class: 'muted small' }, s.total ? `${s.done} of ${s.total} done` : 'No tasks today')),
-          h('span', { 'aria-hidden': 'true' }, '›')),
-        s.total > 0 && h('span', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((s.done / s.total) * 100)}%;background:${m.color}` })),
+      const points = stars.find((x) => x.memberId === m.id)?.points;
+      return h('section', { class: 'kidc fkid', 'aria-label': m.name },
+        h('header', { class: 'kidc-head' },
+          h('button', { class: 'fwho', type: 'button', onclick: () => openPin(m), 'aria-label': `${m.name}: open your own page with your PIN` }, avatar(m)),
+          h('span', { class: 'grow' },
+            h('b', { class: 'block' }, s.total ? `${m.name} · ${s.done} of ${s.total}` : m.name),
+            s.total > 0 && h('span', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((s.done / s.total) * 100)}%;background:${m.color}` }))),
+          points != null && h('span', { class: 'reward' }, `★ ${points}`)),
         done.length > 0 && h('button', {
           class: 'fold good', type: 'button', 'aria-expanded': String(open),
           onclick: () => { if (open) openDone.delete(m.id); else openDone.add(m.id); ctx.rerender(); },
-        }, `✓ ${done.length} done · ${open ? 'hide' : 'show'}`),
+        }, doneFold(done.length, open)),
         [...(open ? done : []), ...rest].map((t) => taskRow(t, m)),
-        !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'),
-        jobsButton(view, m, boards.get(m.id)));
+        !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'));
     });
 
-  return h('div', { class: 'kitchen' },
-    head,
-    night && h('p', { class: 'screen-night-note' }, 'Good night. Here’s what’s coming.'),
-    flash,
-    h('div', { class: 'kitchen-top' }, h('div', { class: 'kitchen-people' }, people), jobsPanel(ctx.state.members, boards, time)),
-    week);
+  const title = tasksTitle(d.now, d.night, d.tz);
+  const tasksPanel = h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
+    h('div', { class: 'dash-panel-head' },
+      h('h2', { class: 'dash-h2' }, title),
+      h('span', { class: 'muted small' }, 'Tap ○, then your PIN · a parent holds a task for options')),
+    h('div', { class: 'kid-cols', style: `--kids:${Math.min(Math.max(people.length, 1), 3)}` }, people));
+
+  const well = h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), jobsCard(view, boards, time));
+  // The clock keeps time on its own, even while the screen is offline and can't redraw.
+  const clockEl = well.querySelector('.dash-clock');
+  clockEl?.classList.add('screen-time');
+  clockEl?.setAttribute('data-tz', tz);
+  return h('div', { class: `dash fscreen${d.night ? ' is-night' : ''}` },
+    well,
+    h('div', { class: 'dash-main' },
+      h('header', { class: 'dash-head' },
+        h('div', { class: 'dash-hello' }, h('span', { class: 'muted small block' }, 'Family Screen · no sign-in'), h('h1', {}, d.night ? 'Good night' : greeting(d.now, d.tz))),
+        countdowns(d, 'dash-counts'),
+        h('span', { class: 'live-dot', role: 'status' }, 'Live')),
+      flash,
+      h('div', { class: 'dash-mid' }, eventsPanel(d, { screen: true }), tasksPanel),
+      daysRow(d, 'dash-days', SCREEN_DAYS)));
 }
 
 /**
@@ -384,6 +393,6 @@ export function offlineBanner(lastOk) {
 // The clock keeps time on its own, even while the screen is offline and can't redraw.
 setInterval(() => {
   for (const el of document.querySelectorAll('.screen-time[data-tz]')) {
-    el.textContent = clockIn(el.dataset.tz, { hour: 'numeric', minute: '2-digit' });
+    el.textContent = clockIn(el.dataset.tz);
   }
 }, 10_000);

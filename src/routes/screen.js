@@ -2,6 +2,7 @@ import { checkPin, isSharedScreen } from '../auth.js';
 import { recordAudit } from '../audit.js';
 import { PIN_PATTERN } from '../pin.js';
 import { takeJob } from '../jobs.js';
+import { balance } from '../rewards.js';
 import { completeTask, reviewTask } from './tasks.js';
 
 /** After a right PIN, the same person ticks on without it for this long. */
@@ -70,6 +71,13 @@ export default async function screenRoutes(app) {
     const { action } = request.body;
     const { code, body } = action === 'complete' ? completeTask(app, task, member) : reviewTask(app, task, member, action === 'approve');
     return reply.code(code).send(body);
+  });
+
+  // Each kid's stars, the same balances the wall display shows. Parents' stay private.
+  app.get('/api/v1/screen/stars', { config: { access: 'device' } }, async (request, reply) => {
+    if (!isSharedScreen(request.device)) return reply.code(403).send({ error: 'Only the family screen can do that.' });
+    const kids = db.prepare("SELECT id FROM members WHERE household_id = ? AND role = 'kid' ORDER BY created_at").all(request.device.household_id);
+    return { members: kids.map((m) => ({ memberId: m.id, points: balance(db, m.id) })) };
   });
 
   // Taking a job from the screen works like ticking: the kid's PIN names who takes it.

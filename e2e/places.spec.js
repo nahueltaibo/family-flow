@@ -55,6 +55,6 @@ test('on a phone the link is on Today and the kid’s own day', async ({ page, d
 
 test('the family screen shows the location as plain text', async ({ devices }) => {
   const screen = await devices.screen('Hall screen');
-  await expect(screen.locator('.ahead-where', { hasText: PLACE }).first()).toBeVisible();
-  await expect(screen.locator('.ahead a.where-link')).toHaveCount(0);
+  await expect(screen.locator('.ev-where', { hasText: PLACE }).first()).toBeVisible();
+  await expect(screen.locator('.fscreen a.where-link')).toHaveCount(0);
 });

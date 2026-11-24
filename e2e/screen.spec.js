@@ -21,16 +21,16 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await pairForm.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('region', { name: 'Devices' }).locator('.dev-row', { hasText: 'Kitchen screen' }).first()).toContainText('Family screen');
 
-  // The Job board sits where the shopping list was, so kids see the extra stars.
-  const board = screen.locator('.kitchen-board');
-  await expect(board.getByRole('heading', { name: /^🧰 Job board · \d+ open$/ })).toBeVisible();
-  await expect(board.locator('.kitchen-job', { hasText: 'Dust the shelves' })).toContainText('★ 8');
+  // The Job board sits in the well, so kids see the extra stars.
+  const board = screen.getByRole('complementary', { name: 'Now' }).getByRole('region', { name: 'Job board' });
+  await expect(board).toContainText(/🧰 Job board · \d+ open/);
+  await expect(board.getByRole('button', { name: 'Take Dust the shelves, ★ 8' })).toBeVisible();
   await expect(screen.getByPlaceholder('Add to the list')).toHaveCount(0);
 
-  const rosaOnScreen = screen.locator('.kitchen-person', { hasText: 'Rosa' });
+  const rosaOnScreen = screen.locator('.fkid', { hasText: 'Rosa' });
   const row = rosaOnScreen.getByRole('button', { name: /^Water the plants, until 11:59 PM/ });
-  await expect(row).toHaveCSS('border-radius', '14px');
-  expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(56);
+  await expect(row).toHaveCSS('border-radius', '12px');
+  expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(52);
   await row.click();
   const pad = screen.getByRole('dialog', { name: 'Rosa, your PIN to tick it' });
   expect(await pad.getByRole('button', { name: '5', exact: true }).boundingBox()).toMatchObject({ width: 56, height: 56 });
@@ -38,8 +38,8 @@ test('the family screen ticks a kid’s task with their PIN', async ({ page, adm
   await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
   await enterPin(pad, '8642');
   await expect(pad).toBeHidden();
-  await expect(rosaOnScreen).toContainText('1 of 1 done');
-  await rosaOnScreen.getByRole('button', { name: '✓ 1 done · show' }).click();
+  await expect(rosaOnScreen).toContainText('Rosa · 1 of 1');
+  await rosaOnScreen.getByRole('button', { name: '✓ 1 completed · show' }).click();
   await expect(rosaOnScreen.getByRole('button', { name: /^Water the plants, done\./ }).locator('.state-icon.state-done')).toBeVisible();
 });
 
@@ -50,7 +50,7 @@ test('on the family screen a parent marks a missed task done with their PIN', as
     memberId: bramble.id, date, title: 'Hang the coat', icon: '🧥', showAt: '00:00', expiresAt: '02:00', reward: { amount: 2 }, needsApproval: false,
   });
   const screen = await devices.screen('Hall screen');
-  const person = screen.locator('.kitchen-person', { hasText: 'Bramble' });
+  const person = screen.locator('.fkid', { hasText: 'Bramble' });
   const row = person.getByRole('button', { name: /^Hang the coat, missed\./ });
   await row.click({ button: 'right' });
   const sheet = screen.getByRole('dialog', { name: 'Parent options' });
@@ -61,5 +61,40 @@ test('on the family screen a parent marks a missed task done with their PIN', as
   const pad = screen.getByRole('dialog', { name: 'Dana, your PIN to mark done for Bramble' });
   await enterPin(pad, ADMIN.pin);
   await expect(pad).toBeHidden();
-  await expect(person).toContainText('1 of 1 done');
+  await expect(person).toContainText('Bramble · 1 of 1');
+});
+
+test('the family screen at 1280×800: the parent grid, each kid’s stars, and a shared job asks who', async ({ admin, devices }) => {
+  const fern = await ensureMember(admin, { name: 'Fern', pin: '3197' });
+  const moss = await ensureMember(admin, { name: 'Moss', pin: '7319' });
+  await call(admin, 'POST', '/rewards/ledger', { memberId: fern.id, amount: 7, note: 'Head start' });
+  await addTask(admin, fern, 'Brush the dog');
+  await addJob(admin, [fern, moss], 'Rake the yard', { stars: 6, requiredFirst: false });
+  await addJob(admin, [fern], 'Brush the cat', { stars: 3, requiredFirst: false });
+  const screen = await devices.screen('Den screen', { viewport: { width: 1280, height: 800 } });
+  // Nothing the screen reads is refused: it has its own route for the kids' stars.
+  const refused = [];
+  screen.on('response', (r) => { if (r.status() === 403) refused.push(r.url()); });
+  await screen.reload();
+
+  await expect(screen.getByRole('complementary', { name: 'Now' }).locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
+  await expect(screen.getByText('Family Screen · no sign-in')).toBeVisible();
+  const events = screen.getByRole('region', { name: /^(Today|Tonight)$/ });
+  const tasks = screen.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
+  const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];
+  expect(t.width / e.width).toBeGreaterThan(1.9);
+  await expect(events.getByRole('button', { name: /\+ Add/ })).toHaveCount(0);
+  await expect(screen.locator('.dash-days .dash-day')).toHaveCount(5);
+  await expect(screen.locator('.fkid', { hasText: 'Fern' }).locator('.kidc-head')).toContainText(/★ \d+/);
+  expect(await screen.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(800);
+  expect(refused).toEqual([]);
+  await expect(screen.getByRole('region', { name: 'Job board' }).locator('.fjob', { hasText: 'Brush the cat' })).toContainText('For Fern');
+
+  await screen.getByRole('region', { name: 'Job board' }).getByRole('button', { name: 'Take Rake the yard, ★ 6' }).click();
+  const who = screen.getByRole('dialog', { name: 'Who’s taking “Rake the yard”?' });
+  await who.getByRole('button', { name: 'Moss' }).click();
+  const pad = screen.getByRole('dialog', { name: 'Moss, your PIN to take “Rake the yard”' });
+  await enterPin(pad, '7319');
+  await expect(pad).toBeHidden();
+  await expect(screen.getByRole('region', { name: 'Job board' }).locator('.fjob', { hasText: 'Rake the yard' })).toContainText('Moss has it');
 });
