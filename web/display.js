@@ -1,6 +1,6 @@
 // The wall display: shows the family's day, takes no input, and keeps itself current.
 // It runs for days on a Pi Zero W, so it redraws once a minute or when the family changes something.
-import { h } from './dom.js';
+import { avatarText, h, useMembers } from './dom.js';
 
 const STAGE = { width: 1422, height: 800 };
 const DEVICE_NAME = 'Wall display';
@@ -68,7 +68,7 @@ function applyTheme(night) {
 // --- Small pieces ----------------------------------------------------------------------
 
 const membersById = () => new Map(view.data.members.map((m) => [m.id, m]));
-const avatar = (m, label = true) => h('span', { class: 'avatar', style: `background:${m.color}`, ...(label ? { role: 'img', 'aria-label': m.name } : { 'aria-hidden': 'true' }) }, m.avatar || m.name.slice(0, 1).toUpperCase());
+const avatar = (m, label = true) => h('span', { class: 'avatar', style: `background:${m.color}`, ...(label ? { role: 'img', 'aria-label': m.name } : { 'aria-hidden': 'true' }) }, avatarText(m));
 
 function dots(memberIds, color) {
   const byId = membersById();
@@ -372,6 +372,7 @@ async function load() {
   clearTimeout(view.settleTimer);
   try {
     view.data = await getJson('/display');
+    useMembers(view.data.members);
     view.lastOk = Date.now();
     view.down = false;
   } catch (err) {
