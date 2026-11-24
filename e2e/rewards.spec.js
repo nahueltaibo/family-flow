@@ -97,7 +97,12 @@ test('a parent who isn’t the admin sets a reward’s price on a phone, and the
   const form = panel.locator('form.subform');
   await form.getByLabel('What the kid gets').fill('Ice cream trip');
   await form.getByRole('radio', { name: '🍦' }).click();
+  await form.getByLabel('Cost in stars').fill('-3');
+  await form.getByRole('button', { name: 'Add reward' }).click();
+  await expect(form).toBeVisible();
+  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toHaveCount(0);
   await form.getByLabel('Cost in stars').fill('25');
+  await expect(form.locator('.take-preview')).toHaveText('🍦 Ice cream trip = 25 stars');
   await form.getByRole('button', { name: 'Add reward' }).click();
   await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toContainText('= 25 stars');
 
