@@ -288,6 +288,7 @@ Family Flow can be added to a home screen, where it opens full screen with its o
 
 - **iPhone and iPad:** Safari, Share, Add to Home Screen. This works over plain HTTP too.
 - **Android:** Chrome offers Install only over HTTPS. Over plain HTTP it adds a shortcut that opens in the browser.
+- **Kids' Android devices:** the [Android app](android/README.md) runs Family Flow as an app of its own, so Family Link can set it to Always allowed apart from Chrome.
 - **Offline:** over HTTPS or localhost, a service worker keeps the app's files, so it opens without a network and says it can't reach the server. It never caches `/api`, so a tick without a network fails visibly instead of looking saved.
 
 ## Deploy
