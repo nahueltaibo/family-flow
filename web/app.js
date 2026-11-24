@@ -3,6 +3,7 @@ import { calendarPanel } from './calendar.js';
 import { KID_SECTIONS, columnCount, dealColumns, icon, kidRail, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
 import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
+import { helpPage } from './help.js';
 import { emailPanel } from './me.js';
 import { COLORS, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
@@ -580,6 +581,7 @@ async function homeView() {
   const waiting = ctx.tasks.tasks.filter((t) => t.review === 'pending').length;
   const content = section === 'today' ? await parentToday(ctx)
     : section === 'settings' ? await settingsPage(ctx)
+      : section === 'help' ? helpPage(ctx)
       : section === 'rewards' ? await rewardsPage(ctx)
       : columns(section === 'notifications' ? await notificationsPage(ctx, notices.data) : await sectionPanels(section, ctx, layout),
       layout, { full: section === 'calendar' || section === 'activity' });
@@ -666,6 +668,8 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
   let body;
   if (onKidToday) {
     body = await kidToday(ctx, { wide, jobs: await jobsEntry(ctx, board) });
+    // Under 600 px a kid's tabs have no room for Help, so it closes Today instead.
+    if (!rail) body = [...[body].flat(), h('a', { class: 'help-foot', href: '#help', onclick: (e) => { e.preventDefault(); goSection('help'); } }, h('span', { 'aria-hidden': 'true' }, '❓ '), 'Help')];
   } else if (current === 'today') {
     body = await parentTodayPhone(ctx);
   } else if (current === 'notifications') {
@@ -674,6 +678,8 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
     body = [moreMenu(me.role, signOut, { settings: waitingCount(ctx.devices) })];
   } else if (current === 'settings') {
     body = [await settingsPage(ctx)];
+  } else if (current === 'help') {
+    body = [helpPage(ctx)];
   } else if (kid && current === 'jobs') {
     body = await jobBoardPage(ctx, board);
   } else if (kid && current === 'rewards') {
@@ -707,7 +713,7 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
     });
     return [h('div', { class: 'frame with-nav menu-folded' }, menu, flow(head, ...body))];
   }
-  const inMore = ['settings', 'claude', 'activity', 'notifications'].includes(current);
+  const inMore = ['settings', 'claude', 'activity', 'notifications', 'help'].includes(current);
   return [h('div', { class: 'frame' }, flow(head, ...body), tabBar(inMore ? 'more' : current, { today: waiting, more: waitingCount(ctx.devices) }))];
 }
 

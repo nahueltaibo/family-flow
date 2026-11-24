@@ -35,7 +35,7 @@ test('a parent gets tabs under 600 px, an 88 px rail to 1279 px and the labelled
   await expect(page.locator('.frame.menu-folded')).toHaveCount(0);
   // Sections first; Notifications, Settings and Sign out pinned to the bottom under the rule.
   await expect(page.locator('.side-nav > a .side-label')).toHaveText(['Today', 'Calendar', 'Routines', 'Rewards', 'Activity']);
-  await expect(page.locator('.side-end').getByRole('link').or(page.locator('.side-end').getByRole('button'))).toHaveText(['Notifications', 'Settings', 'Sign out']);
+  await expect(page.locator('.side-end').getByRole('link').or(page.locator('.side-end').getByRole('button'))).toHaveText(['Notifications', 'Help', 'Settings', 'Sign out']);
   await expect.poll(() => width(page.locator('.side'))).toBe(240);
   // The side menu still folds to the rail on request.
   await page.getByRole('button', { name: 'Hide the menu' }).click();

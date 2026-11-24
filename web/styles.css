@@ -586,6 +586,18 @@ body.framed .brand { display: none; }
 .prow b, .prow small { display: block; }
 .prow small { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
 .prow .go { color: var(--ink-muted); font-size: 20px; }
+/* Help: a list of pages like Settings on a phone, and each page a numbered list of steps. */
+.help { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 720px; }
+.help-group { display: flex; flex-direction: column; gap: 8px; }
+.help-group h2 { margin: 0; }
+.help-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 10px; }
+.help-steps li { counter-increment: step; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); font-size: 16px; line-height: 24px; }
+.help-steps li::before { content: counter(step); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 15px/1 Inter, sans-serif; }
+.help-tips { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 14px; line-height: 20px; }
+.help-tips p { margin: 0; }
+.help-tips p::before { content: "💡 "; }
+.help-foot { align-self: center; display: inline-flex; align-items: center; min-height: var(--tap); color: var(--accent); font: 600 15px/1 Inter, sans-serif; text-decoration: none; }
+.help-next { align-self: flex-end; display: inline-flex; align-items: center; min-height: var(--tap); color: var(--accent); font: 600 15px/1 Inter, sans-serif; text-decoration: none; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: var(--card-gap); align-items: start; }
 
 .member-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--card-gap); }

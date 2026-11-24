@@ -7,7 +7,7 @@ test('a kid can’t reach parent actions', async ({ admin, devices }) => {
   await expect(kid.getByRole('button', { name: 'Add a task' })).toHaveCount(0);
   // The kid's menu holds only what a kid can open.
   await expect(kid.getByRole('navigation', { name: 'Sections' }).locator('.kid-label'))
-    .toHaveText(['Today', 'Job board', 'Rewards', 'Calendar', 'Notifications', 'Done']);
+    .toHaveText(['Today', 'Job board', 'Rewards', 'Calendar', 'Notifications', 'Help', 'Done']);
 
   // A parent section remembered in the browser falls back to the kid's Today.
   await kid.evaluate(() => localStorage.setItem('ff.section', 'routines'));
