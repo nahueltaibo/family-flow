@@ -1,7 +1,33 @@
 import { call, ensureMember, expect, openSection, test } from './fixtures.js';
 
-const catalogPanel = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'What stars buy' }) });
-const rewardsPanel = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'Rewards', exact: true }) });
+const shop = (page) => page.getByRole('region', { name: 'Shop' });
+const kidCard = (page, name) => page.getByRole('group', { name: 'Stars per kid' }).getByRole('button', { name: new RegExp(`^${name}:`) });
+// A form opens in a sheet on a phone and in the side panel on a laptop; both hold one .subform.
+const sheet = (page) => page.locator('.rw-sheet .subform');
+
+test('Rewards has a title bar, kids as cards, the shop with ★ prices, and This week as a table', async ({ page, admin }) => {
+  const juniper = await ensureMember(admin, { name: 'Juniper', pin: '3197' });
+  await call(admin, 'POST', '/rewards/ledger', { memberId: juniper.id, amount: 30, note: 'Head start' });
+  await page.goto('/');
+  await openSection(page, 'Rewards');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Rewards' })).toBeVisible();
+  await expect(page.getByText(/^Hi, /)).toHaveCount(0);
+  await expect(kidCard(page, 'Juniper')).toContainText('★ 30');
+  await expect(kidCard(page, 'Juniper')).toContainText('+30 this week');
+  const screenTime = shop(page).getByRole('button', { name: /^Edit Screen time, 15 min/ });
+  await expect(screenTime).toContainText('★ 15');
+  await expect(shop(page)).not.toContainText('stars');
+  await expect(page.getByRole('button', { name: /^Edit$/ })).toHaveCount(0);
+
+  const week = page.getByRole('region', { name: 'This week' });
+  await expect(week.getByRole('columnheader')).toHaveText(['Kid', 'Done', 'Missed', 'Earned', 'Spent', 'Taken']);
+  await expect(week.getByRole('row', { name: /Juniper/ })).toBeVisible();
+  await week.getByRole('button', { name: 'Previous week' }).click();
+  await expect(week.getByRole('button', { name: 'This week' })).toBeVisible();
+  await week.getByRole('button', { name: 'This week' }).click();
+  await expect(week.getByRole('button', { name: 'This week' })).toHaveCount(0);
+});
 
 test('a kid asks for a starter reward and a parent approves it', async ({ page, admin, devices }) => {
   const ivy = await ensureMember(admin, { name: 'Ivy', pin: '9753' });
@@ -9,122 +35,139 @@ test('a kid asks for a starter reward and a parent approves it', async ({ page, 
 
   const kid = await devices.as(ivy);
   await kid.getByRole('button', { name: '20 stars, open rewards' }).click();
-  const screenTime = kid.locator('.item', { hasText: 'Screen time, 15 min' });
-  const dollar = kid.locator('.item', { hasText: '$1 to spend' });
-  await expect(screenTime).toContainText('★ 15');
+  const mine = kid.getByRole('region', { name: 'Your rewards' });
+  await expect(kid.getByRole('heading', { level: 1, name: 'Rewards' })).toBeVisible();
+  // Stars once, with the next goal: the cheapest reward still out of reach.
+  await expect(mine.locator('.rw-balance')).toHaveText('★ 20');
+  await expect(mine.locator('.rw-goal')).toContainText('Next: 💵 $1 to spend · 80 to go');
+  await expect(mine.getByRole('progressbar', { name: 'Saving for $1 to spend' })).toHaveAttribute('aria-valuenow', '20');
+  const dollar = mine.locator('.tile', { hasText: '$1 to spend' });
   await expect(dollar).toContainText('★ 100 · 80 more to go');
-  await expect(dollar.getByRole('button', { name: 'Ask for it' })).toBeDisabled();
+  await expect(dollar).toContainText('Soon');
+  await expect(dollar.getByRole('button')).toHaveCount(0);
 
-  await screenTime.getByRole('button', { name: 'Ask for it' }).click();
-  await expect(kid.getByText('Waiting for a parent')).toBeVisible();
-  await expect(kid.getByText('Screen time, 15 min · ★ 15')).toBeVisible();
+  await mine.getByRole('button', { name: 'Ask for Screen time, 15 min' }).click();
+  await expect(mine.getByText('Waiting for a parent')).toBeVisible();
+  await expect(mine.locator('.tile', { hasText: 'Screen time, 15 min' }).first()).toContainText('★ 15 · asked');
 
   await page.goto('/');
   await openSection(page, 'Rewards');
-  const asking = rewardsPanel(page).locator('.item', { hasText: 'Ivy: Screen time, 15 min' });
+  const asks = page.getByRole('region', { name: 'Asking to spend stars' });
+  const asking = asks.locator('.rw-ask-row', { hasText: 'Ivy: Screen time, 15 min' });
+  await expect(shop(page).getByRole('button', { name: /^Edit Screen time, 15 min/ })).toContainText('Ivy is asking');
   await asking.getByRole('button', { name: 'Approve' }).click();
   await expect(asking).toHaveCount(0);
-  await expect(rewardsPanel(page).locator('.item', { hasText: 'Ivy' })).toContainText('★ 5');
+  await expect(kidCard(page, 'Ivy')).toContainText('★ 5');
 
   await kid.reload();
   await expect(kid.getByText('✓ Screen time, 15 min approved')).toBeVisible();
-  await expect(kid.locator('.balance')).toHaveText('★ 5');
+  await expect(kid.locator('.rw-balance')).toHaveText('★ 5');
 });
 
-test('a parent adjusts stars, and an adjustment below 0 is refused', async ({ page, admin }) => {
+test('tapping a kid opens Adjust, and an adjustment below 0 is refused', async ({ page, admin }) => {
   await ensureMember(admin, { name: 'Wren', pin: '4826' });
   await page.goto('/');
   await openSection(page, 'Rewards');
-  const panel = rewardsPanel(page);
-  const row = panel.locator('.item', { hasText: 'Wren' });
+  const card = kidCard(page, 'Wren');
 
-  await row.getByRole('button', { name: 'Adjust' }).click();
-  let form = panel.locator('form.subform');
+  await card.click();
+  let form = sheet(page);
+  await expect(form.getByRole('heading', { name: 'Adjust Wren’s stars' })).toBeVisible();
   await form.getByLabel('Stars to add (+) or take away (−)').fill('12');
   await form.getByLabel('Note').fill('Raked the leaves');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toBeHidden();
-  await expect(row).toContainText('★ 12');
+  await expect(card).toContainText('★ 12');
 
-  await row.getByRole('button', { name: 'Adjust' }).click();
-  form = panel.locator('form.subform');
+  await card.click();
+  form = sheet(page);
   await form.getByLabel('Stars to add (+) or take away (−)').fill('-20');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form.getByRole('alert')).toHaveText('Wren only has 12 stars.');
   await form.getByRole('button', { name: 'Cancel' }).click();
-  await expect(row).toContainText('★ 12');
+  await expect(form).toBeHidden();
+  await expect(card).toContainText('★ 12');
 });
 
-test('a parent adds, edits and removes a reward and its star cost', async ({ page }) => {
+test('a parent adds, edits and removes a reward by tapping its tile', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Rewards');
-  const panel = catalogPanel(page);
-  await expect(panel.locator('.item', { hasText: 'Screen time, 15 min' })).toContainText('= 15 stars');
-  await expect(panel.locator('.item', { hasText: '$1 to spend' })).toContainText('= 100 stars');
+  await expect(shop(page).getByRole('button', { name: /^Edit \$1 to spend/ })).toContainText('★ 100');
 
-  await panel.getByRole('button', { name: 'Add a reward' }).click();
-  let form = panel.locator('form.subform');
+  await shop(page).getByRole('button', { name: '＋ Add a reward' }).click();
+  let form = sheet(page);
   await form.getByLabel('What the kid gets').fill('Pick the movie');
   await form.getByRole('radio', { name: '🎬' }).click();
   await form.getByLabel('Cost in stars').fill('30');
-  await expect(form.locator('.take-preview')).toHaveText('🎬 Pick the movie = 30 stars');
+  await expect(form.locator('.take-preview')).toHaveText('🎬 Pick the movie · ★ 30');
   await form.getByRole('button', { name: 'Add reward' }).click();
-  const movie = panel.locator('.item', { hasText: 'Pick the movie' });
-  await expect(movie).toContainText('= 30 stars');
+  const movie = shop(page).getByRole('button', { name: /^Edit Pick the movie/ });
+  await expect(movie).toContainText('★ 30');
 
-  await panel.getByRole('button', { name: 'Edit Pick the movie' }).click();
-  form = panel.locator('form.subform');
+  await movie.click();
+  form = sheet(page);
   await form.getByLabel('Cost in stars').fill('0');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toBeVisible();
   await form.getByLabel('Cost in stars').fill('40');
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(movie).toContainText('= 40 stars');
+  await expect(movie).toContainText('★ 40');
 
-  await panel.getByRole('button', { name: 'Edit Pick the movie' }).click();
-  await panel.locator('form.subform').getByRole('button', { name: 'Remove' }).click();
+  // Escape closes the side panel without saving.
+  await movie.click();
+  await sheet(page).getByLabel('Cost in stars').fill('99');
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(movie).toContainText('★ 40');
+
+  await movie.click();
+  await sheet(page).getByRole('button', { name: 'Remove' }).click();
   await expect(movie).toHaveCount(0);
-  await expect(panel.locator('.item', { hasText: 'Screen time, 15 min' })).toContainText('= 15 stars');
 });
 
-test('a parent who isn’t the admin sets a reward’s price on a phone, and the kid sees it', async ({ admin, devices }) => {
+test('on a phone a parent who isn’t the admin sets a price in a sheet, and the kid sees it', async ({ admin, devices }) => {
   const sage = await ensureMember(admin, { name: 'Sage', role: 'parent', pin: '5173' });
   const ember = await ensureMember(admin, { name: 'Ember', pin: '6284' });
   const phone = await devices.as(sage, { viewport: { width: 390, height: 844 } });
   await phone.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Rewards' }).click();
-  const panel = catalogPanel(phone);
-  await panel.getByRole('button', { name: 'Add a reward' }).click();
-  const form = panel.locator('form.subform');
+  await expect(phone.getByRole('heading', { level: 1, name: 'Rewards' })).toBeVisible();
+  await shop(phone).getByRole('button', { name: '＋ Add a reward' }).click();
+  const form = sheet(phone);
+  // The sheet rises from the bottom over the page.
+  const box = await form.boundingBox();
+  expect(Math.round(box.y + box.height)).toBe(844);
   await form.getByLabel('What the kid gets').fill('Ice cream trip');
   await form.getByRole('radio', { name: '🍦' }).click();
   await form.getByLabel('Cost in stars').fill('-3');
   await form.getByRole('button', { name: 'Add reward' }).click();
   await expect(form).toBeVisible();
-  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toHaveCount(0);
   await form.getByLabel('Cost in stars').fill('25');
-  await expect(form.locator('.take-preview')).toHaveText('🍦 Ice cream trip = 25 stars');
   await form.getByRole('button', { name: 'Add reward' }).click();
-  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toContainText('= 25 stars');
+  await expect(shop(phone).getByRole('button', { name: /^Edit Ice cream trip/ })).toContainText('★ 25');
+
+  // Tapping outside the sheet cancels it.
+  await shop(phone).getByRole('button', { name: /^Edit Ice cream trip/ }).click();
+  await phone.locator('.rw-sheet').click({ position: { x: 20, y: 20 } });
+  await expect(sheet(phone)).toHaveCount(0);
 
   const kid = await devices.as(ember);
   await kid.getByRole('button', { name: '0 stars, open rewards' }).click();
-  await expect(kid.locator('.item', { hasText: 'Ice cream trip' })).toContainText('★ 25 · 25 more to go');
-  await expect(kid.getByRole('button', { name: 'Add a reward' })).toHaveCount(0);
+  await expect(kid.locator('.tile', { hasText: 'Ice cream trip' })).toContainText('★ 25 · 25 more to go');
+  await expect(kid.getByRole('button', { name: /Add a reward/ })).toHaveCount(0);
 
-  await panel.getByRole('button', { name: 'Edit Ice cream trip' }).click();
-  await panel.locator('form.subform').getByRole('button', { name: 'Remove' }).click();
-  await expect(panel.locator('.item', { hasText: 'Ice cream trip' })).toHaveCount(0);
+  await shop(phone).getByRole('button', { name: /^Edit Ice cream trip/ }).click();
+  await sheet(phone).getByRole('button', { name: 'Remove' }).click();
+  await expect(shop(phone).getByRole('button', { name: /^Edit Ice cream trip/ })).toHaveCount(0);
 });
 
-test('a parent takes stars by house rule, and the kid sees why', async ({ page, admin, devices }) => {
+test('a parent takes stars by house rule, edits the rule and the bonus from their rows', async ({ page, admin, devices }) => {
   const remy = await ensureMember(admin, { name: 'Remy', pin: '3852' });
   await call(admin, 'POST', '/rewards/ledger', { memberId: remy.id, amount: 25, note: 'Head start' });
   await page.goto('/');
   await openSection(page, 'Rewards');
-  const panel = rewardsPanel(page);
   const take = async () => {
-    await panel.getByRole('button', { name: 'Take stars' }).click();
-    const form = panel.locator('form.take-form');
+    await page.locator('header.page-bar').getByRole('button', { name: 'Take stars' }).click();
+    const form = page.locator('form.take-form');
     await form.getByRole('group', { name: 'From' }).getByRole('button', { name: /^Remy/ }).click();
     return form;
   };
@@ -139,22 +182,38 @@ test('a parent takes stars by house rule, and the kid sees why', async ({ page, 
   await expect(form.locator('.take-preview')).toHaveText('Remy sees: “Dana took 10 stars: not sharing the tablet.” Stars never go below 0.');
   await form.getByRole('button', { name: 'Take 10 stars' }).click();
   await expect(form).toBeHidden();
-  await expect(panel.locator('.item', { hasText: 'Remy' })).toContainText('★ 15');
-  const rules = page.locator('section', { has: page.getByRole('heading', { name: 'House rules' }) });
-  await expect(rules.locator('.item', { hasText: 'Not sharing the tablet' })).toContainText('1 time');
+  await expect(kidCard(page, 'Remy')).toContainText('★ 15');
+
+  // House rules is a row that opens the list; each rule opens its form.
+  await page.getByRole('button', { name: /^House rules/ }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Edit Not sharing the tablet' })).toContainText('1 time · −★ 10');
+  await sheet(page).getByRole('button', { name: 'Edit Not sharing the tablet' }).click();
+  await sheet(page).getByLabel('Stars it takes').fill('8');
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(sheet(page)).toHaveCount(0);
 
   // Next time it's one tap, and it never takes more than Remy has.
   form = await take();
   await form.getByRole('radio', { name: /Not sharing the tablet/ }).check();
-  await form.getByRole('button', { name: 'Take 10 stars' }).click();
-  await expect(panel.locator('.item', { hasText: 'Remy' })).toContainText('★ 5');
+  await form.getByRole('button', { name: 'Take 8 stars' }).click();
+  await expect(kidCard(page, 'Remy')).toContainText('★ 7');
   form = await take();
   await form.getByRole('radio', { name: /Not sharing the tablet/ }).check();
-  await expect(form.getByRole('button', { name: 'Take 5 stars' })).toBeVisible();
   await form.getByRole('button', { name: 'Cancel' }).click();
 
+  // The all-done bonus row opens its form.
+  const bonus = page.getByRole('button', { name: /^All-done bonus/ });
+  await bonus.click();
+  await sheet(page).getByLabel(/Stars when every task of a day is done/).fill('0');
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(bonus).toContainText('Off');
+  await bonus.click();
+  await sheet(page).getByLabel(/Stars when every task of a day is done/).fill('10');
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(bonus).toContainText('★ 10 when every task of a day is done');
+
   const kid = await devices.as(remy);
-  await kid.getByRole('button', { name: '5 stars, open rewards' }).click();
+  await kid.getByRole('button', { name: '7 stars, open rewards' }).click();
   await kid.getByText('History').click();
   await expect(kid.locator('.history .item', { hasText: 'Taken: Not sharing the tablet: Twice today' })).toContainText('−★ 10');
 });

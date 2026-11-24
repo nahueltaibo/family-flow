@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
-import { availablePoints, balance, memberRewards, settleDay, weekStart, weekSummary } from '../rewards.js';
+import { availablePoints, balance, memberRewards, settleDay, weekChange, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 
@@ -48,7 +48,7 @@ const weekQuery = { type: 'object', additionalProperties: false, properties: { s
 
 const publicItem = (r) => ({ id: r.id, title: r.title, icon: r.icon, cost: r.cost });
 const publicRequest = (r) => ({
-  id: r.id, memberId: r.member_id, title: r.title, icon: r.icon, cost: r.cost, status: r.status, requestedAt: r.requested_at, decidedAt: r.decided_at,
+  id: r.id, memberId: r.member_id, catalogId: r.catalog_id, title: r.title, icon: r.icon, cost: r.cost, status: r.status, requestedAt: r.requested_at, decidedAt: r.decided_at,
 });
 const publicRule = (r) => ({ id: r.id, title: r.title, cost: r.cost, uses: r.uses, lastUsedAt: r.last_used_at });
 /** "Not sharing the tablet" reads as "…: not sharing the tablet" mid-sentence, but "TV" stays "TV". */
@@ -79,7 +79,8 @@ export default async function rewardRoutes(app) {
     const today = todayFor(app, householdId);
     return {
       bonusPoints: db.prepare('SELECT bonus_points FROM households WHERE id = ?').get(householdId).bonus_points,
-      members: db.prepare('SELECT * FROM members WHERE household_id = ? ORDER BY created_at').all(householdId).map((m) => memberRewards(app, m, today)),
+      members: db.prepare('SELECT * FROM members WHERE household_id = ? ORDER BY created_at').all(householdId)
+        .map((m) => ({ ...memberRewards(app, m, today), weekChange: weekChange(app, m.id, householdId, today) })),
       requests: db.prepare("SELECT * FROM redemptions WHERE household_id = ? AND status = 'pending' ORDER BY requested_at").all(householdId).map(publicRequest),
     };
   });

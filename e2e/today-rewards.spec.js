@@ -71,7 +71,7 @@ test('a kid’s Today on a tablet: the grid, their stars in the well, and no Sav
   expect(await kid.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(800);
 
   await stars.getByRole('button', { name: '⭐ Rewards' }).click();
-  await expect(kid.getByRole('heading', { name: 'Your rewards' })).toBeVisible();
+  await expect(kid.getByRole('region', { name: 'Your rewards' })).toBeVisible();
 });
 
 test('a kid’s Today on a phone: one column in order, and a taken job tinted as theirs', async ({ admin, devices }) => {

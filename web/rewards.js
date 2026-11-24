@@ -1,5 +1,6 @@
 import { api, avatar, h, timeAgo } from './dom.js';
 import { ICONS, starsText } from './tasks.js';
+import { autogrid, cluster, stack } from './ui.js';
 
 const streakText = (n) => (n > 0 ? `🔥 ${n}-day streak` : 'No streak yet');
 
@@ -43,7 +44,23 @@ function field(label, input) {
   return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input);
 }
 
-// --- A member's own rewards ---------------------------------------------------
+const cancel = (ctx) => () => { ctx.closeForm(); ctx.refresh(); };
+
+/** A form over the page: a bottom sheet under 1024 px, the side panel from there. Tapping outside cancels. */
+function sheet(ctx, node) {
+  const backdrop = h('div', {
+    class: 'rw-sheet',
+    onclick: (event) => { if (event.target === backdrop) cancel(ctx)(); },
+    onkeydown: (event) => { if (event.key === 'Escape') cancel(ctx)(); },
+  }, node);
+  requestAnimationFrame(() => node.querySelector('input:not([type=radio]):not([type=checkbox]), .row-link, button')?.focus());
+  return backdrop;
+}
+
+// --- A kid's own rewards --------------------------------------------------------
+
+/** The cheapest reward the kid can't get yet: what they're saving for. */
+const nextGoal = (items, available) => items.filter((i) => i.cost > available).sort((a, b) => a.cost - b.cost)[0];
 
 export async function myRewardsPanel(ctx) {
   const me = ctx.state.member;
@@ -51,73 +68,129 @@ export async function myRewardsPanel(ctx) {
   const error = errorLine();
   const pending = mine.requests.filter((r) => r.status === 'pending');
   const decided = mine.requests.filter((r) => r.status === 'approved' || r.status === 'rejected');
+  const goal = nextGoal(items, mine.availablePoints);
+  const tile = (icon, title, meta, side, state) => h('div', { class: 'tile', 'data-s': state },
+    h('span', { class: 'ic', 'aria-hidden': 'true' }, icon || '🎁'),
+    h('span', { class: 'tile-body' }, h('b', { class: 'task-title' }, title), h('small', { class: 'muted' }, meta)),
+    side);
 
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'Your rewards'),
-    h('div', { class: 'balances' }, h('span', { class: 'balance' }, starsText(mine.points))),
-    h('p', { class: 'small' }, streakText(mine.streak)),
-    pending.length > 0 && h('div', {},
-      h('b', {}, 'Waiting for a parent'),
-      pending.map((r) => h('div', { class: 'item' },
-        h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '🎁'),
-        h('span', { class: 'grow' }, `${r.title} · ★ ${r.cost}`),
-        h('button', { class: 'btn', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}`, { method: 'DELETE' })) }, 'Cancel')))),
+  return stack({ tag: 'section', class: 'rw-mine', 'aria-label': 'Your rewards', gap: 'var(--s3)' },
+    stack({ class: 'panel rw-goal' },
+      cluster({},
+        h('span', { class: 'rw-balance grow' }, starsText(mine.points)),
+        h('span', { class: 'small muted' }, streakText(mine.streak))),
+      goal ? [
+        h('span', { class: 'small t' }, `Next: ${goal.icon || '🎁'} ${goal.title} · `, h('b', {}, `${goal.cost - mine.availablePoints} to go`)),
+        h('span', {
+          class: 'bar', role: 'progressbar', 'aria-label': `Saving for ${goal.title}`,
+          'aria-valuemin': 0, 'aria-valuemax': goal.cost, 'aria-valuenow': Math.max(0, mine.availablePoints),
+        }, h('span', { style: `width:${Math.max(0, Math.round((mine.availablePoints / goal.cost) * 100))}%` })),
+      ] : items.length > 0 && h('span', { class: 'small' }, 'You have enough for anything in the shop 🎉')),
+    pending.length > 0 && h('span', { class: 'eyebrow' }, 'Waiting for a parent'),
+    pending.map((r) => tile(r.icon, r.title, `★ ${r.cost} · asked ${timeAgo(r.requestedAt)}`,
+      h('button', { class: 'btn rw-ask', type: 'button', 'aria-label': `Cancel ${r.title}`, onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}`, { method: 'DELETE' })) }, 'Cancel'),
+      'job')),
     decided.map((r) => h('p', { class: 'small' }, r.status === 'approved' ? `✓ ${r.title} approved` : `${r.title} wasn’t approved this time`)),
-    items.length > 0 && h('b', {}, 'Spend your stars'),
-    items.map((item) => {
+    error,
+    items.length > 0 && h('span', { class: 'eyebrow' }, 'Spend your stars'),
+    items.length > 0 && autogrid({ class: 'rw-items', min: '300px' }, items.map((item) => {
       const short = item.cost - mine.availablePoints;
-      return h('div', { class: 'item' },
-        h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
-        h('div', { class: 'grow' }, h('b', {}, item.title), h('span', { class: 'muted small block' }, short > 0 ? `★ ${item.cost} · ${short} more to go` : `★ ${item.cost}`)),
-        h('button', {
-          class: 'btn btn-primary',
-          type: 'button',
-          disabled: short > 0,
+      return short > 0
+        ? tile(item.icon, item.title, `★ ${item.cost} · ${short} more to go`, h('span', { class: 'small muted rw-soon' }, 'Soon'), 'later')
+        : tile(item.icon, item.title, `★ ${item.cost}`, h('button', {
+          class: 'btn btn-primary rw-ask', type: 'button', 'aria-label': `Ask for ${item.title}`,
           onclick: act(ctx, error, () => api('/rewards/requests', { method: 'POST', body: { catalogId: item.id } })),
-        }, 'Ask for it'));
-    }),
-    mine.ledger.length > 0 && h('details', { class: 'history' },
+        }, 'Ask'));
+    })),
+    mine.ledger.length > 0 && h('details', { class: 'history panel' },
       h('summary', {}, 'History'),
       mine.ledger.slice(0, 15).map((e) => {
         const [what, amount] = entryText(e);
         return h('div', { class: 'item' }, h('span', { class: 'grow small' }, what), h('span', { class: 'small nowrap' }, amount), h('span', { class: 'muted small nowrap' }, timeAgo(e.at)));
-      })),
-    error);
+      })));
 }
 
-// --- Parents: balances and requests -------------------------------------------
+// --- Parents: the Rewards page ---------------------------------------------------
 
-export async function rewardsPanel(ctx) {
-  const overview = await api('/rewards/overview');
+/** The title bar's action. */
+export const rewardsActions = (ctx) => [
+  h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('take') }, 'Take stars'),
+];
+
+const changeText = (n) => (n > 0 ? `+${n} this week` : n < 0 ? `−${-n} this week` : 'No change this week');
+
+const rowLink = (emoji, title, meta, onclick, label) => h('button', { class: 'row-link', type: 'button', 'aria-label': label, onclick },
+  h('span', { class: 'em', 'aria-hidden': 'true' }, emoji),
+  h('span', { class: 't' }, h('b', {}, title), meta && h('span', { class: 'meta' }, meta)),
+  h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+
+/** Kids on top, the shop beside This week, and rows that open house rules and the bonus. */
+export async function rewardsPage(ctx) {
+  const [overview, { items }, { rules }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog'), api('/rewards/rules')]);
   const error = errorLine();
-  const name = (id) => ctx.state.members.find((m) => m.id === id);
-  const kidsFirst = overview.members
-    .map((r) => ({ ...r, member: name(r.memberId) }))
+  const member = (id) => ctx.state.members.find((m) => m.id === id);
+  const people = overview.members
+    .map((r) => ({ ...r, member: member(r.memberId) }))
     .filter((r) => r.member && (r.member.role === 'kid' || r.points));
+  const kids = people.filter((r) => r.member.role === 'kid');
+  const asking = (item) => overview.requests.filter((r) => r.catalogId === item.id).map((r) => member(r.memberId)?.name).filter(Boolean);
 
-  const kids = kidsFirst.filter((r) => r.member.role === 'kid');
-  return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Rewards'),
-      kids.length > 0 && ctx.form !== 'take' && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('take') }, 'Take stars')),
-    ctx.form === 'take' && takeStarsForm(ctx, kids, (await api('/rewards/rules')).rules),
-    overview.requests.length > 0 && h('div', { class: 'panel accent inner' },
-      h('b', {}, 'Asking to spend stars'),
-      overview.requests.map((r) => h('div', { class: 'item' },
-        h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, r.icon || '🎁'),
-        h('div', { class: 'grow' }, h('b', {}, `${name(r.memberId)?.name}: ${r.title}`), h('span', { class: 'muted small block' }, `★ ${r.cost} · asked ${timeAgo(r.requestedAt)}`)),
-        h('button', { class: 'btn btn-primary', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}/decision`, { method: 'POST', body: { decision: 'approve' } })) }, 'Approve'),
-        h('button', { class: 'btn', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}/decision`, { method: 'POST', body: { decision: 'reject' } })) }, 'Not now')))),
-    kidsFirst.map((r) => (ctx.form === `ledger:${r.memberId}` ? ledgerForm(ctx, r) : h('div', { class: 'item' },
-      avatar(r.member),
-      h('div', { class: 'grow' },
-        h('b', {}, r.member.name),
-        h('span', { class: 'small block' }, starsText(r.points)),
-        h('span', { class: 'muted small block' }, streakText(r.streak))),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`) }, 'Adjust')))),
+  const kidCard = (r) => h('button', {
+    class: 'panel rw-kid', type: 'button', onclick: () => ctx.openForm(`ledger:${r.memberId}`),
+    'aria-label': `${r.member.name}: ${starsText(r.points)}, ${changeText(r.weekChange).toLowerCase()}. Adjust`,
+  },
+  avatar(r.member),
+  h('span', { class: 'rw-kid-name t' }, h('b', {}, r.member.name),
+    h('span', { class: 'small muted rw-kid-meta' }, [changeText(r.weekChange), r.streak > 0 && streakText(r.streak)].filter(Boolean).join(' · '))),
+  h('span', { class: 'stars' }, `★ ${r.points}`),
+  h('span', { class: 'small muted rw-kid-change' }, changeText(r.weekChange)));
+
+  const shopItem = (item) => {
+    const who = asking(item);
+    return h('button', { class: 'shop-item', type: 'button', 'aria-label': `Edit ${item.title}, ★ ${item.cost}`, onclick: () => ctx.openForm(`catalog:${item.id}`) },
+      h('span', { class: 'ic', 'aria-hidden': 'true' }, item.icon || '🎁'),
+      h('span', { class: 't' }, h('b', {}, item.title), who.length > 0 && h('span', { class: 'small muted block' }, `${who.join(', ')} ${who.length === 1 ? 'is' : 'are'} asking`)),
+      h('span', { class: 'chip chip-points' }, `★ ${item.cost}`),
+      h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+  };
+
+  const form = ctx.form ?? '';
+  const pick = (prefix, list, key) => form.startsWith(prefix) && list.find((x) => `${prefix}${x[key]}` === form);
+  const ledgerFor = pick('ledger:', people, 'memberId');
+  const itemFor = pick('catalog:', items, 'id');
+  const ruleFor = pick('rule:', rules, 'id');
+  const open = form === 'take' ? takeStarsForm(ctx, kids, rules)
+    : form === 'catalog:new' ? catalogForm(ctx, null)
+      : itemFor ? catalogForm(ctx, itemFor)
+        : ledgerFor ? ledgerForm(ctx, ledgerFor)
+          : form === 'bonus' ? bonusForm(ctx, overview.bonusPoints)
+            : form === 'rules' ? rulesSheet(ctx, rules)
+              : ruleFor ? ruleForm(ctx, ruleFor) : null;
+
+  return h('div', { class: 'rw-page' },
+    overview.requests.length > 0 && h('section', { class: 'panel accent rw-asks', 'aria-label': 'Asking to spend stars' },
+      h('span', { class: 'eyebrow' }, 'Asking to spend stars'),
+      overview.requests.map((r) => h('div', { class: 'rw-ask-row' },
+        h('span', { class: 'em', 'aria-hidden': 'true' }, r.icon || '🎁'),
+        h('span', { class: 't' }, h('b', {}, `${member(r.memberId)?.name}: ${r.title}`), h('span', { class: 'muted small block' }, `★ ${r.cost} · asked ${timeAgo(r.requestedAt)}`)),
+        cluster({ class: 'rw-ask-buttons' },
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}/decision`, { method: 'POST', body: { decision: 'approve' } })) }, 'Approve'),
+          h('button', { class: 'btn', type: 'button', onclick: act(ctx, error, () => api(`/rewards/requests/${r.id}/decision`, { method: 'POST', body: { decision: 'reject' } })) }, 'Not now'))))),
     error,
-    ctx.form === 'bonus' ? bonusForm(ctx, overview.bonusPoints) : h('div', { class: 'item' },
-      h('span', { class: 'grow small' }, `All-done bonus: ★ ${overview.bonusPoints} when every task of a day is done`),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('bonus') }, 'Change')));
+    people.length > 0 && h('div', { class: 'rw-kids', role: 'group', 'aria-label': 'Stars per kid' }, people.map(kidCard)),
+    h('div', { class: 'rw-main' },
+      h('section', { class: 'panel rw-shop', 'aria-label': 'Shop' },
+        cluster({ class: 'rw-shop-head' },
+          h('span', { class: 'eyebrow grow' }, `Shop · ${items.length}`),
+          h('button', { class: 'link-btn', type: 'button', onclick: () => ctx.openForm('catalog:new') }, '＋ Add a reward')),
+        items.length === 0 ? h('p', { class: 'muted rw-empty' }, 'No rewards yet. Add one so the kids have something to save for.')
+          : h('div', { class: 'shop-items' }, items.map(shopItem))),
+      stack({ class: 'rw-side', gap: 'var(--s3)' },
+        await weekPanel(ctx, ctx.tasks.today),
+        h('div', { class: 'list rw-rows' },
+          rowLink('📏', 'House rules', rules.length ? `${rules.length} ${rules.length === 1 ? 'rule' : 'rules'} · most used: ${rules[0].title}` : 'Fixed costs for Take stars · none yet', () => ctx.openForm('rules')),
+          rowLink('🎉', 'All-done bonus', overview.bonusPoints > 0 ? `★ ${overview.bonusPoints} when every task of a day is done` : 'Off', () => ctx.openForm('bonus'))))),
+    open && sheet(ctx, open));
 }
 
 function formShell(ctx, children, onSubmit, submitLabel, extra) {
@@ -140,7 +213,7 @@ function formShell(ctx, children, onSubmit, submitLabel, extra) {
   children, error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, submitLabel),
-    h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel'),
+    h('button', { class: 'btn', type: 'button', onclick: cancel(ctx) }, 'Cancel'),
     extra));
 }
 
@@ -148,7 +221,8 @@ function ledgerForm(ctx, r) {
   const amount = h('input', { type: 'number', step: 1, required: true });
   const note = h('input', { maxLength: 80, placeholder: 'Optional' });
   return formShell(ctx, [
-    h('b', {}, `${r.member.name}: ${starsText(r.points)}`),
+    h('h3', { class: 'form-title' }, `Adjust ${r.member.name}’s stars`),
+    h('p', { class: 'muted small' }, `${r.member.name} has ${starsText(r.points)}.`),
     field('Stars to add (+) or take away (−)', amount), field('Note', note),
   ], () => api('/rewards/ledger', {
     method: 'POST',
@@ -158,24 +232,6 @@ function ledgerForm(ctx, r) {
 
 // --- Parents: what stars buy ---------------------------------------------------
 
-const starsWord = (n) => `${n} ${n === 1 ? 'star' : 'stars'}`;
-
-/** The catalog, open on the page so a parent sees each reward's price without hunting for it. */
-export async function catalogPanel(ctx) {
-  const { items } = await api('/rewards/catalog');
-  const adding = ctx.form === 'catalog:new';
-  return h('section', { class: 'panel' },
-    h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'What stars buy'),
-      !adding && h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.openForm('catalog:new') }, 'Add a reward')),
-    h('p', { class: 'muted small' }, 'Set what each reward costs in stars, like “$1 to spend = 40 stars”. Kids ask for one and you approve it.'),
-    adding && catalogForm(ctx, null),
-    items.length === 0 && !adding && h('p', { class: 'muted' }, 'No rewards yet.'),
-    items.map((item) => (ctx.form === `catalog:${item.id}` ? catalogForm(ctx, item) : h('div', { class: 'item' },
-      h('span', { class: 'task-icon small-icon', 'aria-hidden': 'true' }, item.icon || '🎁'),
-      h('div', { class: 'grow' }, h('b', {}, item.title), h('span', { class: 'reward-cost block' }, `= ${starsWord(item.cost)}`)),
-      h('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${item.title}`, onclick: () => ctx.openForm(`catalog:${item.id}`) }, 'Edit')))));
-}
-
 function catalogForm(ctx, item) {
   const title = h('input', { required: true, maxLength: 60, value: item?.title ?? '', placeholder: '15 min of screen time' });
   const cost = h('input', { type: 'number', min: 1, max: 100000, step: 1, required: true, value: item?.cost ?? 40 });
@@ -183,7 +239,7 @@ function catalogForm(ctx, item) {
   const preview = h('p', { class: 'take-preview', 'aria-live': 'polite' });
   const paintPreview = () => {
     const n = Math.round(Number(cost.value));
-    preview.textContent = `${icon} ${title.value.trim() || 'This reward'} = ${n >= 1 ? starsWord(n) : '… stars'}`;
+    preview.textContent = `${icon} ${title.value.trim() || 'This reward'} · ★ ${n >= 1 ? n : '…'}`;
   };
   const icons = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
   const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', ...ICONS.slice(0, 4)];
@@ -198,6 +254,7 @@ function catalogForm(ctx, item) {
   paint();
   return formShell(ctx, [
     h('h3', { class: 'form-title' }, item ? `Edit ${item.title}` : 'Add a reward'),
+    h('p', { class: 'muted small' }, 'Kids ask for it and you approve it.'),
     field('What the kid gets', title), h('div', { class: 'field' }, h('span', {}, 'Icon'), icons), field('Cost in stars', cost), preview,
   ], () => api(item ? `/rewards/catalog/${item.id}` : '/rewards/catalog', {
     method: item ? 'PATCH' : 'POST',
@@ -216,7 +273,7 @@ function catalogForm(ctx, item) {
 
 function bonusForm(ctx, current) {
   const points = h('input', { type: 'number', min: 0, max: 1000, step: 1, required: true, value: current });
-  return formShell(ctx, [field('All-done bonus (stars, 0 turns it off)', points)],
+  return formShell(ctx, [h('h3', { class: 'form-title' }, 'All-done bonus'), field('Stars when every task of a day is done (0 turns it off)', points)],
     () => api('/rewards/settings', { method: 'PATCH', body: { bonusPoints: Math.round(Number(points.value)) } }), 'Save');
 }
 
@@ -228,6 +285,11 @@ const usedText = (n) => (n === 0 ? 'New' : n === 1 ? '1 time' : `${n} times`);
 
 function takeStarsForm(ctx, kids, rules) {
   const me = ctx.state.member;
+  const error = errorLine();
+  if (kids.length === 0) {
+    return h('div', { class: 'subform' }, h('h3', { class: 'form-title' }, 'Take stars'), h('p', { class: 'muted' }, 'Add a kid first.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: cancel(ctx) }, 'Close')));
+  }
   let kid = kids[0];
   // A rule's id, or 'other' for "Something else".
   let choice = rules[0]?.id ?? 'other';
@@ -254,7 +316,7 @@ function takeStarsForm(ctx, kids, rules) {
   const radio = (value, ...children) => h('label', { class: 'rule-choice' },
     h('input', { type: 'radio', name, value, checked: choice === value, onchange: () => { choice = value; paint(); } }), ...children);
   const list = h('div', { class: 'stack', role: 'radiogroup', 'aria-label': 'Which rule' },
-    rules.map((r) => radio(r.id, h('span', { class: 'grow' }, r.title), h('span', { class: 'muted small' }, usedText(r.uses)), h('span', { class: 'take-cost' }, `−${r.cost} ★`))),
+    rules.map((r) => radio(r.id, h('span', { class: 'grow' }, r.title), h('span', { class: 'muted small' }, usedText(r.uses)), h('span', { class: 'take-cost' }, `−★ ${r.cost}`))),
     h('div', { class: 'rule-choice other' }, radio('other', h('b', {}, 'Something else')), otherBox));
 
   const picked = () => (choice === 'other'
@@ -271,7 +333,6 @@ function takeStarsForm(ctx, kids, rules) {
     submit.textContent = amount > 0 ? `Take ${amount} ${amount === 1 ? 'star' : 'stars'}` : 'Nothing to take';
     submit.disabled = kid.points <= 0;
   }
-  const error = errorLine();
   otherTitle.addEventListener('input', paint);
   otherCost.addEventListener('input', paint);
   paintFrom();
@@ -302,7 +363,7 @@ function takeStarsForm(ctx, kids, rules) {
   h('div', { class: 'field' }, h('span', {}, h('b', {}, 'Which rule'), h('span', { class: 'muted' }, ' · most used first')), list),
   h('div', { class: 'field' }, noteLabel, note),
   preview, error,
-  h('div', { class: 'row' }, submit, h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
+  h('div', { class: 'row' }, submit, h('button', { class: 'btn', type: 'button', onclick: cancel(ctx) }, 'Cancel')));
 }
 
 function fail(line, message) {
@@ -310,24 +371,20 @@ function fail(line, message) {
   line.hidden = false;
 }
 
-/** Fixed costs for Take stars, most used first. New ones come from "Something else". */
-export async function houseRulesPanel(ctx) {
-  const { rules } = await api('/rewards/rules');
-  const rule = (r) => (ctx.form === `rule:${r.id}` ? ruleForm(ctx, r) : h('div', { class: 'item' },
-    h('span', { class: 'grow' }, r.title),
-    h('span', { class: 'muted small' }, usedText(r.uses)),
-    h('span', { class: 'take-cost' }, `−${r.cost} ★`),
-    h('button', { class: 'btn', type: 'button', 'aria-label': `Edit ${r.title}`, onclick: () => ctx.openForm(`rule:${r.id}`) }, 'Edit')));
-  return h('section', { class: 'panel' },
-    h('h2', {}, 'House rules'),
-    h('p', { class: 'muted small' }, 'Fixed costs for Take stars, most used first. New ones come from “Something else”.'),
-    rules.length ? rules.map(rule) : h('p', { class: 'muted' }, 'No house rules yet.'));
+/** Fixed costs for Take stars, most used first. Each row opens its form; new ones come from "Something else". */
+function rulesSheet(ctx, rules) {
+  return h('div', { class: 'subform rules-sheet' },
+    h('h3', { class: 'form-title' }, 'House rules'),
+    h('p', { class: 'muted small' }, 'Fixed costs for Take stars, most used first. New ones come from “Something else” in Take stars.'),
+    rules.length ? h('div', { class: 'list' }, rules.map((r) => rowLink('📏', r.title, `${usedText(r.uses)} · −★ ${r.cost}`, () => ctx.openForm(`rule:${r.id}`), `Edit ${r.title}`)))
+      : h('p', { class: 'muted' }, 'No house rules yet.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: cancel(ctx) }, 'Close')));
 }
 
 function ruleForm(ctx, r) {
   const title = h('input', { required: true, maxLength: 60, value: r.title });
   const cost = h('input', { type: 'number', min: 1, step: 1, required: true, value: r.cost });
-  return formShell(ctx, [field('Rule', title), field('Stars it takes', cost)],
+  return formShell(ctx, [h('h3', { class: 'form-title' }, `Edit ${r.title}`), field('Rule', title), field('Stars it takes', cost)],
     () => api(`/rewards/rules/${r.id}`, { method: 'PATCH', body: { title: title.value, cost: Math.round(Number(cost.value)) } }), 'Save',
     h('button', {
       class: 'btn btn-danger',
@@ -345,32 +402,29 @@ function ruleForm(ctx, r) {
 
 let weekOffset = 0;
 
-export async function weekPanel(ctx, today) {
+async function weekPanel(ctx, today) {
   const monday = new Date(Date.parse(`${today}T12:00:00Z`) + weekOffset * 7 * 86_400_000).toISOString().slice(0, 10);
   const week = await api(`/rewards/week?start=${monday}`);
   const label = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const move = (n) => () => { weekOffset = n === 0 ? 0 : weekOffset + n; ctx.rerender(); };
+  const stars = (n) => `★ ${n}`;
 
-  return h('section', { class: 'panel' },
-    h('h2', {}, weekOffset === 0 ? 'This week' : `Week of ${label(week.start)}`),
-    h('div', { class: 'row' },
-      h('span', { class: 'muted small grow' }, `${label(week.start)} to ${label(week.end)}`),
-      h('button', { class: 'btn', type: 'button', 'aria-label': 'Previous week', onclick: move(-1) }, '‹'),
-      weekOffset !== 0 && h('button', { class: 'btn', type: 'button', onclick: move(0) }, 'This week'),
-      weekOffset < 0 && h('button', { class: 'btn', type: 'button', 'aria-label': 'Next week', onclick: move(1) }, '›')),
-    week.members.length === 0 && h('p', { class: 'muted' }, 'Nothing this week yet.'),
-    week.members.map((s) => {
-      const m = ctx.state.members.find((x) => x.id === s.memberId);
-      return h('div', { class: 'item' },
-        avatar(m),
-        h('div', { class: 'grow' },
-          h('b', {}, m.name),
-          h('span', { class: 'small block' }, [
-            `${s.done} done`, s.waiting && `${s.waiting} waiting for you`, `${s.missed} missed of ${s.tasks}`,
-            `${s.allDoneDays} all-done ${s.allDoneDays === 1 ? 'day' : 'days'}`,
-          ].filter(Boolean).join(' · ')),
-          h('span', { class: 'muted small block' }, [`Earned ${starsText(s.earned)}`, s.jobs && `${s.jobs} ${s.jobs === 1 ? 'job' : 'jobs'}`, `spent ${starsText(s.spent)}`,
-            s.taken && `taken ${starsText(s.taken)}`, weekOffset === 0 && streakText(s.streak)].filter(Boolean).join(' · '))));
-    }));
+  return h('section', { class: 'panel rw-week', 'aria-label': 'This week' },
+    cluster({ class: 'rw-week-head' },
+      h('span', { class: 'eyebrow grow' }, `${weekOffset === 0 ? 'This week' : 'Week'} · ${label(week.start)}–${label(week.end)}`),
+      h('button', { class: 'btn icon-btn btn-sm', type: 'button', 'aria-label': 'Previous week', onclick: move(-1) }, '‹'),
+      weekOffset !== 0 && h('button', { class: 'btn btn-sm', type: 'button', onclick: move(0) }, 'This week'),
+      weekOffset < 0 && h('button', { class: 'btn icon-btn btn-sm', type: 'button', 'aria-label': 'Next week', onclick: move(1) }, '›')),
+    week.members.length === 0 ? h('p', { class: 'muted' }, 'Nothing this week yet.') : h('div', { class: 'table-scroll' }, h('table', { class: 'table' },
+      h('thead', {}, h('tr', {}, ['Kid', 'Done', 'Missed', 'Earned', 'Spent', 'Taken'].map((c) => h('th', { scope: 'col' }, c)))),
+      h('tbody', {}, week.members.map((s) => {
+        const m = ctx.state.members.find((x) => x.id === s.memberId);
+        return h('tr', {},
+          h('th', { scope: 'row' }, m?.name ?? '?'),
+          h('td', {}, String(s.done), s.waiting > 0 && h('span', { class: 'muted small block' }, `${s.waiting} waiting`)),
+          h('td', {}, String(s.missed)),
+          h('td', {}, stars(s.earned)),
+          h('td', {}, stars(s.spent)),
+          h('td', {}, stars(s.taken)));
+      })))));
 }
-
