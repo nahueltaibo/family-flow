@@ -35,6 +35,13 @@ npm run e2e
 
 `npm run e2e` drives the app in Chromium against its own throwaway server; [AGENTS.md](AGENTS.md#end-to-end-tests) covers it.
 
+## Walkthrough video
+
+`npm run walkthrough` records a 3-minute tour of the app with a made-up family, on its own throwaway server on port 18075. Re-run it after UI changes; the steps live in `scripts/walkthrough/steps.js`.
+
+- **It joins the clips into `walkthrough.mp4`** with ffmpeg, in the temp dir (`WALKTHROUGH_OUT` to change it). Without ffmpeg you get the raw clips in step order.
+- **The video never goes in the repo.**
+
 ## How it fits together
 
 ```mermaid
