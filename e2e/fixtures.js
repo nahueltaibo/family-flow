@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test as base, expect } from '@playwright/test';
 
 export { expect };
@@ -15,6 +18,25 @@ export function noonZone(now = new Date()) {
   if (offset === 0) return 'Etc/GMT';
   // Etc/GMT signs are inverted: Etc/GMT-5 is UTC+5.
   return offset > 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+}
+
+// serve.js writes each mail here instead of sending it.
+const MAIL_FILE = path.join(tmpdir(), `ff-e2e-${process.env.E2E_PORT ?? 18090}`, 'mail.jsonl');
+
+/** The latest mail to an address whose text matches `pattern`, waiting for it to arrive. Returns the match. */
+export async function mailTo(to, pattern) {
+  let found = null;
+  await expect.poll(() => {
+    let lines = [];
+    try {
+      lines = readFileSync(MAIL_FILE, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    } catch {
+      return false;
+    }
+    found = lines.reverse().find((m) => m.to === to && pattern.test(m.text))?.text.match(pattern) ?? null;
+    return Boolean(found);
+  }, { message: `a mail to ${to} matching ${pattern}` }).toBe(true);
+  return found;
 }
 
 /** Calls the API with a context's cookies, and throws on a refusal. */

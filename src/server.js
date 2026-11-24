@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { buildApp } from './app.js';
 import { startOutsideRefresher } from './calendar.js';
 import { backupDaily } from './backup.js';
@@ -17,7 +18,11 @@ const config = loadConfig();
 const db = openDatabase(config.dbFile);
 const transport = config.mail ? gmailTransport({ user: config.mail.user, password: config.mail.password, host: config.mail.smtpHost }) : null;
 // Mail goes out from the Gmail account itself: it can't send as the forwarding address without extra setup.
-const devMailer = async ({ to, subject, text }) => app.log.warn({ to, subject, text }, 'dev mail, not sent');
+const devMailer = async ({ to, subject, text }) => {
+  app.log.warn({ to, subject, text }, 'dev mail, not sent');
+  if (config.devMailFile) appendFileSync(config.devMailFile, `${JSON.stringify({ to, subject, text })}
+`);
+};
 const vapid = loadVapidKeys(process.env, config.dataDir);
 const app = buildApp({
   db,

@@ -1,40 +1,27 @@
-import { call, ensureMember, expect, openSettings, test } from './fixtures.js';
+import { call, ensureMember, expect, mailTo, openSettings, test } from './fixtures.js';
 
-test('the server owner invites a family from Settings › Families, copies the link once and revokes it', async ({ page }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+test('the server owner emails an invite from Settings › Families, and revokes it', async ({ page }) => {
   await page.goto('/');
   await openSettings(page, 'Families');
 
   const form = page.getByRole('form', { name: 'Invite a family' });
-  // An empty name never submits.
-  await form.getByRole('button', { name: 'Make a link' }).click();
-  expect(await form.getByLabel('Who it’s for').evaluate((el) => el.validity.valueMissing)).toBe(true);
+  // An empty or broken address never submits.
+  await form.getByRole('button', { name: 'Send invite' }).click();
+  expect(await form.getByLabel('Their email').evaluate((el) => el.validity.valueMissing)).toBe(true);
+  await form.getByLabel('Their email').fill('not an address');
+  await form.getByRole('button', { name: 'Send invite' }).click();
+  expect(await form.getByLabel('Their email').evaluate((el) => el.validity.typeMismatch)).toBe(true);
 
-  // Spaces only reach the server, which says what's wrong.
-  await form.getByLabel('Who it’s for').fill('   ');
-  await form.getByRole('button', { name: 'Make a link' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Name the family the link is for.');
+  await form.getByLabel('Their email').fill('okafor@example.net');
+  await form.getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Invite sent to okafor@example.net.' })).toBeVisible();
 
-  await form.getByLabel('Who it’s for').fill('The Okafors');
-  await form.getByRole('button', { name: 'Make a link' }).click();
-
-  const fresh = page.getByRole('region', { name: 'New invite link' });
-  await expect(fresh).toContainText('Link for The Okafors');
-  const link = await fresh.getByLabel('Invite link').inputValue();
-  expect(link).toMatch(/\/#\/invite\/[\w-]{40,}$/);
-  await fresh.getByRole('button', { name: 'Copy link' }).click();
-  await expect(fresh.getByRole('status')).toHaveText('Copied.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
-
-  const list = page.getByRole('region', { name: 'Invites' });
-  const row = list.locator('.item', { hasText: 'The Okafors' });
-  await expect(row).toContainText('Waiting');
-
-  // After Done, the link is gone for good: the list never shows it.
-  await fresh.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('region', { name: 'New invite link' })).toHaveCount(0);
+  // The link goes to that inbox, and the page never shows it.
+  const [link] = await mailTo('okafor@example.net', /https?:\/\/[^\s]+\/#\/invite\/[\w-]{40,}/);
   await expect(page.locator('body')).not.toContainText(link.split('/#/invite/')[1]);
 
+  const row = page.getByRole('region', { name: 'Invites' }).locator('.item', { hasText: 'okafor@example.net' });
+  await expect(row).toContainText('Waiting');
   await row.getByRole('button', { name: 'Revoke' }).click();
   await expect(row).toContainText('Revoked');
   await expect(row.getByRole('button', { name: 'Revoke' })).toHaveCount(0);

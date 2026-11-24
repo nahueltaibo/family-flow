@@ -7,6 +7,9 @@ const dir = path.join(tmpdir(), `ff-e2e-${process.env.PORT ?? 18090}`);
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 process.env.FF_DATA_DIR = dir;
+// Mail isn't sent: it goes to a file the specs read for invite links and codes (see fixtures.js).
+process.env.FF_DEV_MAIL = '1';
+process.env.FF_DEV_MAIL_FILE = path.join(dir, 'mail.jsonl');
 // Every spec's devices come from 127.0.0.1, so the per-address limits are raised, not off.
 process.env.FF_RATE_LIMIT_FACTOR ??= '20';
 await import('../src/server.js');

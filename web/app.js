@@ -134,8 +134,8 @@ function colorPicker() {
 }
 
 /** The form that creates a family and its admin, for first-run setup and for an invite. */
-function familyForm({ heading, intro, familyName = '', submit }) {
-  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off', value: familyName });
+function familyForm({ heading, intro, submit }) {
+  const family = h('input', { required: true, maxLength: 80, placeholder: 'The Taibos', autocomplete: 'off' });
   const timezone = h('input', { required: true, maxLength: 64, value: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const name = h('input', { required: true, maxLength: 40, autocomplete: 'given-name' });
   const color = colorPicker();
@@ -184,37 +184,104 @@ function setupView() {
 
 const inviteToken = () => location.hash.match(/^#\/invite\/([\w-]{1,128})$/)?.[1] ?? null;
 
+// Where this device is in the invite: emailing a code, typing it, then naming the family.
+let inviteStep = null;
+
 function leaveInvite() {
+  inviteStep = null;
   history.replaceState(null, '', '#today');
   ({ section, sub } = parseSection('today'));
   render().catch(() => {});
 }
 
+const invitePanel = (heading, ...body) => h('section', { class: 'panel', 'aria-label': 'Invite' }, h('h2', {}, heading), ...body);
+
 async function inviteView(token) {
   if (state.device) {
-    return h('section', { class: 'panel', 'aria-label': 'Invite' },
-      h('h2', {}, 'This device already has a family'),
+    return invitePanel('This device already has a family',
       h('p', { class: 'muted' }, 'An invite sets up a new family. Open the link on a phone or computer that isn’t set up in Family Flow yet.'),
       h('button', { class: 'btn', type: 'button', onclick: leaveInvite }, 'Go to Family Flow'));
   }
-  let invite;
-  try {
-    invite = await api(`/invites/${encodeURIComponent(token)}`);
-  } catch (err) {
-    return h('section', { class: 'panel', 'aria-label': 'Invite' }, h('h2', {}, 'Can’t open this invite'), h('p', { class: 'muted' }, err.message));
+  if (inviteStep?.token !== token) {
+    let invite;
+    try {
+      invite = await api(`/invites/${encodeURIComponent(token)}`);
+    } catch (err) {
+      return invitePanel('Can’t open this invite', h('p', { class: 'muted' }, err.message));
+    }
+    if (!invite.live) {
+      return invitePanel('This invite link doesn’t work any more',
+        h('p', { class: 'muted' }, 'It was already used, it expired, or it was taken back. Ask whoever sent it for a new link.'));
+    }
+    inviteStep = { token, step: 'send', email: invite.email };
   }
-  if (!invite.live) {
-    return h('section', { class: 'panel', 'aria-label': 'Invite' },
-      h('h2', {}, 'This invite link doesn’t work any more'),
-      h('p', { class: 'muted' }, 'It was already used, it expired, or it was taken back. Ask whoever sent it for a new link.'));
+  const path = `/invites/${encodeURIComponent(token)}`;
+  const go = (next) => { Object.assign(inviteStep, next); render().catch(() => {}); };
+  const error = errorLine();
+
+  if (inviteStep.step === 'send') {
+    const button = h('button', {
+      class: 'btn btn-primary', type: 'button',
+      onclick: async () => {
+        error.hidden = true;
+        button.disabled = true;
+        try {
+          await api(`${path}/code`, { method: 'POST' });
+          go({ step: 'code' });
+        } catch (err) {
+          fail(error, err);
+          button.disabled = false;
+        }
+      },
+    }, 'Email me a code');
+    return invitePanel('You’re invited to Family Flow',
+      h('p', { class: 'muted' }, `This invite was sent to ${inviteStep.email}. To check it’s you, we’ll email a 6-digit code there.`),
+      error, button);
   }
+
+  if (inviteStep.step === 'code') {
+    const code = h('input', { required: true, inputMode: 'numeric', pattern: '\\d{6}', maxLength: 6, autocomplete: 'one-time-code' });
+    const note = h('p', { class: 'muted small', role: 'status' });
+    const resend = h('button', {
+      class: 'btn', type: 'button',
+      onclick: async () => {
+        error.hidden = true;
+        note.textContent = '';
+        try {
+          await api(`${path}/code`, { method: 'POST' });
+          note.textContent = 'A new code is on its way.';
+        } catch (err) {
+          fail(error, err);
+        }
+      },
+    }, 'Send a new code');
+    return h('form', {
+      class: 'panel',
+      'aria-label': 'Invite code',
+      onsubmit: async (event) => {
+        event.preventDefault();
+        error.hidden = true;
+        try {
+          const { invitedBy } = await api(`${path}/verify`, { method: 'POST', body: { code: code.value.trim() } });
+          go({ step: 'form', code: code.value.trim(), invitedBy });
+        } catch (err) {
+          fail(error, err);
+        }
+      },
+    },
+    h('h2', {}, 'Check your email'),
+    h('p', { class: 'muted' }, `We sent a 6-digit code to ${inviteStep.email}. It works for 30 minutes.`),
+    field('Code from the email', code), error, note,
+    h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Continue'), resend));
+  }
+
   return familyForm({
-    heading: 'You’re invited to Family Flow',
-    intro: [`This link sets up ${invite.label} on a Family Flow someone else runs. Your family’s things stay yours: nobody else here sees them.`,
+    heading: inviteStep.invitedBy ? `You’re invited by ${inviteStep.invitedBy}` : 'You’re invited to Family Flow',
+    intro: ['Name your family and set yourself up. Your family’s things stay yours: nobody else on this server sees them.',
       'You’ll be the admin. You can add everyone else next.'],
-    familyName: invite.label,
     submit: async (body) => {
-      await api(`/invites/${encodeURIComponent(token)}/accept`, { method: 'POST', body });
+      await api(`${path}/accept`, { method: 'POST', body: { ...body, code: inviteStep.code } });
+      inviteStep = null;
       history.replaceState(null, '', '#today');
       ({ section, sub } = parseSection('today'));
       await refresh();

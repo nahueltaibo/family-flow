@@ -50,10 +50,10 @@ function setupNeeded(db) {
 
 /**
  * Creates a family from a setup form: the household, its admin and reward catalog, then approves
- * this device for the admin and signs them in. `guard(householdId)` runs inside the write
- * transaction; when it returns false nothing is written and this returns { refused: true }.
+ * this device for the admin and signs them in. An `adminEmail` proven by a code counts as confirmed.
+ * `guard(householdId)` runs inside the write transaction; when it returns false nothing is written and this returns { refused: true }.
  */
-export async function createFamily(app, request, reply, body, { guard, superAdmin = false }) {
+export async function createFamily(app, request, reply, body, { guard, superAdmin = false, adminEmail = null }) {
   const { household, admin } = body;
   const name = household.name.trim();
   const adminName = admin.name.trim();
@@ -69,8 +69,8 @@ export async function createFamily(app, request, reply, body, { guard, superAdmi
     if (!guard(householdId)) return false;
     app.db.prepare('INSERT INTO households (id, name, timezone, created_at) VALUES (?, ?, ?, ?)')
       .run(householdId, name, household.timezone, now);
-    app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at, super_admin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now, superAdmin ? 1 : 0);
+    app.db.prepare('INSERT INTO members (id, household_id, name, role, color, pin_hash, created_at, super_admin, email, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(adminId, householdId, adminName, 'admin', admin.color ?? DEFAULT_ADMIN_COLOR, pinHash, now, superAdmin ? 1 : 0, adminEmail, adminEmail ? now : null);
     seedCatalog(app, householdId);
     return true;
   });

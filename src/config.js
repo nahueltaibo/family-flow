@@ -29,5 +29,7 @@ export function loadConfig(env = process.env) {
     claude: { bin: env.CLAUDE_BIN || 'claude', model: env.CLAUDE_MODEL || 'sonnet' },
     // Local testing only: mail the app sends is printed to the log instead, and no inbox is read.
     devMail: env.FF_DEV_MAIL === '1',
+    // With FF_DEV_MAIL, also append each mail as a JSON line here, so e2e tests can read codes and links.
+    devMailFile: env.FF_DEV_MAIL_FILE || null,
   };
 }

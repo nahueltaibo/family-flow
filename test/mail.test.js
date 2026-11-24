@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runOnce, MAX_ATTEMPTS } from '../src/mail/agent.js';
 import { authenticated, isUndo, readMessage } from '../src/mail/message.js';
-import { createInvite } from '../src/invites.js';
-import { addMemberWithDevice, client, fakeClock, setUpFamily, testApp } from './helpers.js';
+import { addMemberWithDevice, client, fakeClock, invite, inviteCode, setUpFamily, testApp } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
 
@@ -326,20 +325,20 @@ test('a school calendar PDF by email sets a whole break in one step, and undo ta
 });
 
 /** A second family on the same server, joined by invite, whose admin confirms an address. */
-async function hostedFamily(app, db, adminId, outbox, address) {
-  const { token } = createInvite(db, { label: 'Friends', createdBy: adminId, nowIso: app.nowIso() });
+async function hostedFamily(app, admin, outbox, address) {
+  const token = await invite(admin, outbox, address);
   const guest = client(app);
+  const code = await inviteCode(guest, outbox, token, address);
   const res = await guest.post(`/api/v1/invites/${token}/accept`, {
-    household: { name: 'The Okafors', timezone: 'Europe/Lisbon' }, admin: { name: 'Kim', pin: '9753' },
+    household: { name: 'The Okafors', timezone: 'Europe/Lisbon' }, admin: { name: 'Kim', pin: '9753' }, code,
   });
   assert.equal(res.statusCode, 201);
-  await confirmEmail(guest, outbox, address);
   return guest;
 }
 
 test('an email goes to the sender’s own family, never the first one on the server', async () => {
-  const { app, db, adminId, admin, outbox } = await family();
-  const guest = await hostedFamily(app, db, adminId, outbox, 'kim@example.net');
+  const { app, admin, outbox } = await family();
+  const guest = await hostedFamily(app, admin, outbox, 'kim@example.net');
   const f = fakes([{ actions: [{ action: 'add_event', args: eventArgs }] }]);
   f.put(email({ id: '<k1@example.net>', from: 'kim@example.net' }));
   await runOnce(app, f.deps);
@@ -355,8 +354,8 @@ test('an email goes to the sender’s own family, never the first one on the ser
 });
 
 test('an address confirmed in two families does nothing, and says why', async () => {
-  const { app, db, adminId, outbox } = await family();
-  await hostedFamily(app, db, adminId, outbox, 'nahuel@example.org');
+  const { app, db, admin, outbox } = await family();
+  await hostedFamily(app, admin, outbox, 'nahuel@example.org');
   const f = fakes([]);
   f.put(email({ id: '<d1@example.org>' }));
   await runOnce(app, f.deps);
