@@ -1,4 +1,5 @@
 import { api, avatar, h } from './dom.js';
+import { autogrid } from './ui.js';
 
 export const ICONS = ['👕', '🦷', '🎒', '🥣', '🛏️', '📚', '🚿', '🧹', '🍽️', '🐶', '🎹', '⭐'];
 const DAY_TYPE_LABEL = { school: 'School', work: 'Work', weekend: 'Weekend', holiday: 'Holiday' };
@@ -155,7 +156,7 @@ export function myTasksPanel(ctx, { title = 'My tasks', entry = null } = {}) {
       class: 'fold good', type: 'button', 'aria-expanded': String(unfolded),
       onclick: () => { if (unfolded) openDone.delete('me'); else openDone.add('me'); ctx.rerender(); },
     }, `✓ ${finished.length} completed · ${unfolded ? 'hide' : 'show'}`),
-    toDo.length || unfolded ? h('div', { class: 'tile-grid' }, [...(unfolded ? finished : []), ...toDo].map(tile))
+    toDo.length || unfolded ? autogrid({ class: 'tile-grid' }, [...(unfolded ? finished : []), ...toDo].map(tile))
       : h('p', { class: 'muted' }, finished.length ? 'All done for today!' : 'Nothing today.'),
     missed.length > 0 && stateLine('missed', `Missed: ${missed.map((t) => t.title).join(', ')}`),
     error,

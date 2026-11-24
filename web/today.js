@@ -1,6 +1,7 @@
 // A parent's Today, in the wall display's grid: a well with the clock, weather and what needs
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
+import { cluster } from './ui.js';
 import { typeLabel } from './ahead.js';
 import { action, clock, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
 
@@ -269,7 +270,7 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
     d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.'));
   foldOnOverflow(scroll, pastRows, fold);
   return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
-    h('div', { class: 'dash-panel-head' },
+    cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
       !kid && !screen && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
     scroll);
@@ -370,7 +371,7 @@ function tasksPanel(d, { phone = false } = {}) {
       avatar(m, 'avatar-sm'), `${m.name} · ${s.done}/${s.total}`);
   }));
   return h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
-    h('div', { class: 'dash-panel-head' },
+    cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
       ctx.form !== 'task' && h('button', { class: 'btn btn-primary btn-mini', type: 'button', onclick: () => ctx.openForm('task') }, '+ Add a task')),
     ctx.form === 'task' && taskForm(ctx, null, { once: true }),
@@ -426,11 +427,11 @@ export async function parentTodayPhone(ctx) {
   return [
     nowCard(d),
     needsPanel(d, { heading: 'h2' }),
-    countdowns(d, 'dash-strip'),
+    countdowns(d, 'scroller'),
     tasksPanel(d, { phone: true }),
     eventsPanel(d, { phone: true }),
     h('span', { class: 'eyebrow' }, d.night ? 'Tomorrow and after' : 'This week'),
-    daysRow(d, 'dash-days scroll'),
+    daysRow(d, 'days-strip scroller'),
   ].filter(Boolean);
 }
 
@@ -478,9 +479,9 @@ export async function kidToday(ctx, { wide, jobs }) {
       nowCard(d),
       tasks,
       eventsPanel(d, { phone: true, kid: true }),
-      countdowns(d, 'dash-strip'),
+      countdowns(d, 'scroller'),
       h('span', { class: 'eyebrow' }, d.night ? 'Tomorrow and after' : 'This week'),
-      daysRow(d, 'dash-days scroll'),
+      daysRow(d, 'days-strip scroller'),
     ].filter(Boolean);
   }
   return [h('div', { class: `dash kid-dash${d.night ? ' is-night' : ''}` },

@@ -82,11 +82,11 @@ test('a kid’s Today on a phone: one column in order, and a taken job tinted as
   await kid.locator('section.job-board').getByRole('button', { name: 'I’ll do it: Sweep the steps' }).click();
   await kid.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Today', exact: true }).click();
   await expect(kid.getByRole('region', { name: /^(My day|Tonight)$/ })).toBeVisible();
-  await expect(kid.locator('#view > .dash-days')).toBeVisible();
+  await expect(kid.locator('#view > .days-strip')).toBeVisible();
 
   const order = await kid.evaluate(() => [...document.querySelectorAll('#view > *')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
-  const sequence = [/narrow-head/, /^Now$/, /^(My tasks|Before bed)$/, /^(My day|Tonight)$/, /dash-days/, /^Sections$/];
+  const sequence = [/narrow-head/, /^Now$/, /^(My tasks|Before bed)$/, /^(My day|Tonight)$/, /days-strip/, /^Sections$/];
   expect(sequence.map(at), order.join(' | ')).not.toContain(-1);
   expect(sequence.map(at)).toEqual([...sequence.map(at)].sort((a, b) => a - b));
   await expect(kid.getByRole('heading', { name: /^(Morning|Afternoon|Evening), Piper$/ })).toBeVisible();

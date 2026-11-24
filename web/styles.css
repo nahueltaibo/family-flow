@@ -10,6 +10,20 @@ html { overflow-x: clip; }
 /* Text in a grid or flex cell wraps anywhere; nowrap only with an ellipsis. */
 .t { min-width: 0; overflow-wrap: anywhere; }
 .clip { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Layout primitives (web/ui.js builds them). A view composes these instead of writing its own grid.
+   Components that sit on one don't set display, so the primitive decides the layout. */
+.stack { display: flex; flex-direction: column; gap: var(--gap, var(--s2)); min-width: 0; }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap, var(--s2)); min-width: 0; }
+.autogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min, 260px)), 1fr)); gap: var(--gap, var(--s2)); }
+.scroller { display: flex; gap: var(--gap, var(--s2)); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.scroller::-webkit-scrollbar { display: none; }
+.scroller > * { flex: none; scroll-snap-align: start; }
+/* Fill mode: the box takes the room it's given and the part marked fill-scroll scrolls inside. */
+.fill { min-height: 0; overflow: hidden; }
+.fill > .fill-scroll { min-height: 0; overflow-y: auto; }
+.lanes { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: var(--card-gap); min-height: 0; }
+.lane { container: lane / inline-size; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--row-gap); padding: var(--lane-pad); border-radius: var(--radius-md); background: var(--surface-sunken); }
 /* Inter and Outfit load up to 600, so bold would be synthesized. */
 b, strong { font-weight: 600; }
 
@@ -308,7 +322,6 @@ body.on-screen .brand { display: none; }
 .kitchen-flash { position: fixed; z-index: 4; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 10px 16px; border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
 .pin-sheet, .parent-sheet { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
-.parent-sheet .stack { display: flex; flex-direction: column; gap: 8px; }
 .parent-sheet .btn { min-height: 52px; }
 .who { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -497,7 +510,6 @@ body.kid-rail-on .brand { display: none; }
 }
 
 /* One task form, the job board and Take stars. */
-.stack { display: flex; flex-direction: column; gap: 8px; }
 .form-title, .group-title { margin: 8px 0 0; font: 600 16px/22px Outfit, Inter, sans-serif; }
 .group-title { color: var(--ink-muted); }
 .what-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
@@ -673,7 +685,6 @@ body.kid-rail-on .brand { display: none; }
 .count span { font-size: var(--step--1); line-height: 16px; white-space: nowrap; }
 
 .dash-panel { padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); min-width: 0; }
-.dash-panel-head { display: flex; align-items: center; gap: var(--s3); }
 .dash-scroll { display: flex; flex-direction: column; gap: var(--row-gap); min-height: 0; }
 .dash-sub { margin-top: 6px; }
 .ev { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 10px; border-radius: var(--radius-md); background: var(--surface-sunken); }
@@ -742,10 +753,8 @@ body.kid-rail-on .brand { display: none; }
 .ev-time { white-space: nowrap; }
 /* With the pill pair, the pill already names the kid. */
 .kid-pills ~ .kid-cols .kidc-head .avatar, .kid-pills ~ .kid-cols .kidc-head b { display: none; }
-.dash-days.scroll .dash-day header { flex-direction: column; gap: 0; }
-.dash-strip, .dash-days.scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-.dash-strip::-webkit-scrollbar, .dash-days.scroll::-webkit-scrollbar { display: none; }
-.dash-days.scroll .dash-day { flex: none; width: 140px; }
+.days-strip .dash-day header { flex-direction: column; gap: 0; }
+.days-strip > .dash-day { width: 140px; }
 .kid-pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .kid-pills::-webkit-scrollbar { display: none; }
 .kid-pills button { flex: 1 0 auto; min-height: var(--tap); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: 600 14px/1 Inter, sans-serif; white-space: nowrap; overflow: hidden; cursor: pointer; }
@@ -795,7 +804,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .my-tasks-head .progress { flex: 1 1 80px; max-width: 160px; margin: 0 0 0 auto; }
 .my-tasks .progress > span { background: var(--accent); }
 .my-tasks .job-entry { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); grid-auto-rows: max-content; gap: var(--card-gap); }
+.tile-grid { grid-auto-rows: max-content; }
 .tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .tile { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; padding: 10px 12px; border: 2px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .tile .ic { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 26px; line-height: 1; }
@@ -838,8 +847,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 /* --- The Family Screen in the parent grid: the job board in the well, everyone's tasks to tick --- */
 .live-dot { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); font-size: 14px; }
 .live-dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
-.fscreen .dash-panel-head { flex-wrap: wrap; row-gap: 2px; }
-.fscreen .dash-panel-head .dash-h2 { flex: 1 1 auto; }
+.fscreen .dash-tasks .dash-h2 { flex: 1 1 auto; }
 .fjobs { margin-top: auto; padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); }
 .fjob { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 12px; background: var(--surface-sunken); color: var(--ink); font: inherit; text-align: left; }
 button.fjob { cursor: pointer; }
