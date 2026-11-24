@@ -557,6 +557,9 @@ h2 + .list-link { border-top: 0; }
 .ahead-text { min-width: 0; display: flex; flex-direction: column; }
 .ahead-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ahead-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85em; color: var(--ink-muted); }
+/* A 44px tap target that only takes 24px of the row: the padding overlaps plain text around it. */
+a.where-link { display: block; max-width: 100%; margin: -10px 0; padding: 12px 0; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+a.where-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 
 @media (min-width: 1024px) {
   /* The app stops growing at 1920 px; wider screens center it. */

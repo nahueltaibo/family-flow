@@ -233,7 +233,7 @@ export async function familyView(ctx, openPin) {
     api('/lists'),
     api(`/days?from=${today}&to=${today}`).catch(() => ({ days: [] })),
     comingUp(view, { limit: 4 }),
-    weekStrip(view),
+    weekStrip(view, { plain: true }),
   ]);
   const shopping = lists.find((l) => l.kind === 'shopping') ?? lists[0];
   const list = shopping ? await api(`/lists/${shopping.id}`) : null;

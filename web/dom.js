@@ -59,3 +59,30 @@ export function timeAgo(iso) {
   if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+/**
+ * Where tapping an event's location goes: the link itself for an http(s) URL,
+ * else Google Maps directions to the place. Null for blank or other-scheme text.
+ */
+export function placeLink(location) {
+  const text = String(location ?? '').trim();
+  if (!text) return null;
+  if (!/\s/.test(text) && /^[a-z][a-z0-9+.-]*:/i.test(text)) {
+    let url;
+    try { url = new URL(text); } catch { url = null; }
+    if (url) return url.protocol === 'http:' || url.protocol === 'https:' ? { kind: 'url', href: url.href } : null;
+  }
+  return { kind: 'place', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(text)}` };
+}
+
+/** An event's location, tappable unless `plain` (the shared screen, where nobody taps). */
+export function whereLink(location, { plain = false, cls = '' } = {}) {
+  const text = String(location ?? '').trim();
+  if (!text) return null;
+  const link = !plain && placeLink(text);
+  if (!link) return h('span', { class: cls }, `📍 ${text}`);
+  return h('a', {
+    class: `where-link ${cls}`.trim(), href: link.href, target: '_blank', rel: 'noopener',
+    'aria-label': link.kind === 'url' ? `Open ${text}` : `Directions to ${text}`,
+  }, link.kind === 'url' ? '🔗 ' : '📍 ', text);
+}
