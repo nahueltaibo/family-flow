@@ -59,6 +59,7 @@ flowchart TD
     A[New device asks to join<br/>and shows a 6-digit code] --> B{Admin types the code in<br/>on their own device}
     B -->|for people| C[The device sees the family<br/>and signs in with a PIN]
     B -->|as the family screen| S[The family view,<br/>no PIN]
+    B -->|as a wall display| W[The day at a glance,<br/>read-only, no PIN]
     A -->|15 minutes pass| X[Code runs out,<br/>ask again]
     C --> E[Session for 30 days,<br/>or until sign-out]
 ```
@@ -68,6 +69,7 @@ flowchart TD
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
 - **Tries are limited per address:** setup and joining 10 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
+- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no lists, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
 - **Every `/api` route names its access level** in `config.access`: `public`, `device`, or an action from [src/permissions.js](src/permissions.js). A route without one fails at startup.
 - **The activity log** records who changed what. It never holds a PIN.
@@ -82,8 +84,9 @@ flowchart TD
 | `POST /api/v1/session` | known device | Sign in with a PIN |
 | `DELETE /api/v1/session` | signed in | Sign out |
 | `POST /api/v1/devices/join` | open | A new device asks to join and gets a code |
-| `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people or as the family screen |
+| `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people, as the family screen or as a wall display |
 | `POST /api/v1/devices/request` | known device, or open for the claim | Ask for one more person, or claim the first admin device from home |
+| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days, kids' progress and stars, shopping, countdowns, weather |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
