@@ -99,3 +99,30 @@ function mailSection(ctx, mail, messages) {
       m.canUndo && h('button', { class: 'btn', type: 'button', onclick: undo(m) }, 'Undo'))),
     error);
 }
+
+function connectForm(ctx, admin) {
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const name = h('input', { required: true, maxLength: 40, placeholder: `${ctx.state.member.name}’s laptop` });
+  const onItsOwn = admin && h('input', { type: 'checkbox' });
+  return h('form', {
+    class: 'subform',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      error.hidden = true;
+      try {
+        fresh = await api('/agent/tokens', { method: 'POST', body: { name: name.value, onItsOwn: Boolean(onItsOwn?.checked) } });
+        ctx.closeForm();
+        await ctx.refresh();
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+      }
+    },
+  },
+  field('Name this connection', name),
+  onItsOwn && h('label', { class: 'check' }, onItsOwn, 'Claude on its own (for automations): only events, one-off tasks with no reward, and list items'),
+  error,
+  h('div', { class: 'row' },
+    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Make a token'),
+    h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel')));
+}
