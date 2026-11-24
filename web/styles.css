@@ -717,7 +717,9 @@ body.framed .brand { display: none; }
   .lane .tk-buttons { grid-column: 1; }
   .lane .kidc-head b { font-size: 16px; }
 }
-.kidc-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.kidc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+/* The name keeps whole words; in a narrow lane the stars wrap under it. */
+.kidc-head > b { flex: 1 1 5em; min-width: auto; overflow-wrap: break-word; }
 .kidc-head b { font-size: var(--step-1); line-height: 1.25; overflow-wrap: anywhere; }
 /* An avatar inside a ring that fills as the kid's tasks get done. */
 .kid-ring { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--good) calc(var(--p, 0) * 1%), var(--line) 0); }

@@ -45,6 +45,8 @@ test('in a tight panel lanes drop a column instead of going under 180 px', async
     // A short title stays on one line beside or above its buttons, never a word per line.
     const title = lanes.filter({ hasText: 'Alder' }).locator('.tk-body b').first();
     expect((await title.boundingBox()).height, `${width} px`).toBeLessThan(30);
+    // The kid's name in the lane head is never split mid-word.
+    expect(await lanes.locator('.kidc-head > b').evaluateAll((all) => all.every((b) => { const w = b.textContent.split(' ')[0]; const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;white-space:nowrap'; probe.textContent = w; b.append(probe); const ok = b.clientWidth >= probe.getBoundingClientRect().width - 1; probe.remove(); return ok; })), `${width} px`).toBe(true);
   }
 });
 
