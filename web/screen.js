@@ -142,7 +142,7 @@ function parentMenu(ctx, task, kid) {
   const choose = (action, label) => {
     const go = (parent) => {
       close();
-      actAs(ctx, task, parent, action, `${parent.name}, your PIN to ${label.toLowerCase()}`);
+      actAs(ctx, task, parent, action, `${parent.name}, your PIN to ${label[0].toLowerCase()}${label.slice(1)}`);
     };
     if (parents.length === 1) return go(parents[0]);
     body.replaceChildren(h('p', {}, 'Who’s this?'), h('div', { class: 'row wrap' }, parents.map((p) => h('button', { class: 'btn who', type: 'button', onclick: () => go(p) }, avatar(p), p.name))));

@@ -133,6 +133,8 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   });
   await add('Sort the socks', date, 4);
   await add('Water the fern', yesterday, 3);
+  // Two days back is too long ago, so it never shows.
+  await add('Fold the towels', new Date(Date.parse(`${date}T12:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 10), 2);
 
   // The kid has no way to tick a missed task.
   const kid = await devices.as(tansy);
@@ -148,6 +150,7 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   // Yesterday's missed task waits under today's, and can be marked done and undone there.
   const past = page.locator('.yesterday');
   await expect(past.getByRole('heading', { name: 'Yesterday · 1 missed' })).toBeVisible();
+  await expect(page.getByText('Fold the towels')).toHaveCount(0);
   await past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' }).click();
   const row = past.locator('.item', { hasText: 'Water the fern' });
   await expect(row.locator('.state-line')).toContainText('Done · approved · after Gone at');
@@ -157,6 +160,8 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
 
   await kid.reload();
   await expect(await doneCard(kid, 'Sort the socks')).toContainText('Done · approved · after Gone at');
+  await openSection(page, 'Activity');
+  await expect(page.getByText('Dana marked “Sort the socks” done for Tansy, after Gone at')).toBeVisible();
   // Today's stars stay paid; yesterday's were paid, then taken back by the undo.
   const { ledger } = await call(admin, 'GET', `/rewards/members/${tansy.id}`);
   expect(ledger.filter((e) => e.reason === 'task').reduce((n, e) => n + e.amount, 0)).toBe(4);
