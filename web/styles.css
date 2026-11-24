@@ -22,7 +22,8 @@ html { overflow-x: clip; }
 /* Fill mode: the box takes the room it's given and the part marked fill-scroll scrolls inside. */
 .fill { min-height: 0; overflow: hidden; }
 .fill > .fill-scroll { min-height: 0; overflow-y: auto; }
-.lanes { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: var(--card-gap); min-height: 0; }
+/* Up to --cols lanes across, never narrower than 180 px: a tight panel drops a column instead. */
+.lanes { --lane-min: 180px; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(min(100%, var(--lane-min)), (100% - (var(--cols, 1) - 1) * var(--card-gap)) / var(--cols, 1)), 1fr)); gap: var(--card-gap); min-height: 0; }
 .lane { container: lane / inline-size; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--row-gap); padding: var(--lane-pad); border-radius: var(--radius-md); background: var(--surface-sunken); }
 /* Inter and Outfit load up to 600, so bold would be synthesized. */
 b, strong { font-weight: 600; }
@@ -703,16 +704,33 @@ body.framed .brand { display: none; }
 .dash-dots { display: inline-flex; flex: none; }
 .dash-dots i { width: 10px; height: 10px; border-radius: 50%; margin-right: -2px; box-shadow: 0 0 0 2px var(--surface-sunken); }
 
-.kid-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--card-gap); min-height: 0; }
-.kidc { display: flex; flex-direction: column; gap: var(--row-gap); padding: var(--lane-pad); border-radius: var(--radius-md); background: var(--surface-sunken); min-width: 0; container-type: inline-size; }
-/* A narrow kid card puts the buttons under the task, so they never cover its name. */
-@container (max-width: 340px) {
-  .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
-  .tk-buttons { grid-column: 2; }
+/* Kid lanes: one per kid, up to three across, then two rows. Each reads its own width. */
+/* A narrow lane puts the buttons under the task, so they never cover its name. */
+@container lane (max-width: 340px) {
+  .lane .tk { grid-template-columns: 28px minmax(0, 1fr); padding: 8px 6px 8px 12px; }
+  .lane .tk-buttons { grid-column: 2; }
 }
-.kidc-head { display: flex; align-items: center; gap: var(--s2); }
+/* Under 230 px the task icon goes; title, time and buttons stay. */
+@container lane (max-width: 230px) {
+  .lane .tk { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+  .lane .tk-icon { display: none; }
+  .lane .tk-buttons { grid-column: 1; }
+  .lane .kidc-head b { font-size: 16px; }
+}
+.kidc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+/* The name keeps whole words; in a narrow lane the stars wrap under it. */
+.kidc-head > b { flex: 1 1 5em; min-width: auto; overflow-wrap: break-word; }
 .kidc-head b { font-size: var(--step-1); line-height: 1.25; overflow-wrap: anywhere; }
-.kidc-head .progress { display: block; margin: 6px 0 0; }
+/* An avatar inside a ring that fills as the kid's tasks get done. */
+.kid-ring { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--good) calc(var(--p, 0) * 1%), var(--line) 0); }
+.kid-ring .avatar { width: 36px; height: 36px; font-size: 15px; box-shadow: 0 0 0 3px var(--surface-raised); }
+/* On a phone, one ring per kid picks whose lane shows; six fit 360 px. */
+/* Past six kids the rings scroll sideways instead of shrinking under their avatars. */
+.switch { display: grid; grid-template-columns: repeat(var(--n), minmax(48px, 1fr)); gap: var(--s1); overflow-x: auto; scrollbar-width: none; }
+.switch button { min-width: 0; min-height: var(--tap); padding: 4px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: 600 12px/14px var(--font-sans); cursor: pointer; }
+.switch button > .clip { max-width: 100%; }
+.switch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .kidc .fold { text-align: left; }
 .tk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: var(--row-tick); padding: 4px 6px 4px 12px; border-radius: 12px; background: var(--surface-raised); }
 .tk[data-s="later"] { background: transparent; border: 2px dashed var(--line); }
@@ -748,14 +766,10 @@ body.framed .brand { display: none; }
 :where(body:not(.shell)) .ev { grid-template-columns: max-content minmax(0, 1fr) auto; }
 .ev-time { white-space: nowrap; }
 /* With the pill pair, the pill already names the kid. */
-.kid-pills ~ .kid-cols .kidc-head .avatar, .kid-pills ~ .kid-cols .kidc-head b { display: none; }
+/* With the switcher above, the ring there already shows the kid's progress. */
+body:not(.on-screen) .switch ~ .kid-lanes .kidc-head .kid-ring { display: none; }
 .days-strip .dash-day header { flex-direction: column; gap: 0; }
 .days-strip > .dash-day { width: 140px; }
-.kid-pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.kid-pills::-webkit-scrollbar { display: none; }
-.kid-pills button { flex: 1 0 auto; min-height: var(--tap); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink); font: 600 14px/1 Inter, sans-serif; white-space: nowrap; overflow: hidden; cursor: pointer; }
-.kid-pills button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.kid-pills .avatar { width: 22px; height: 22px; font-size: 10px; }
 body:not(.shell) .kidc { padding: 0; background: none; }
 body:not(.shell) .tk { background: var(--surface-sunken); }
 
@@ -781,7 +795,6 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash-well { min-height: 0; overflow-y: auto; }
   .dash-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1.8fr) minmax(0, 1fr); }
   .dash-mid { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-  .kid-cols { grid-template-columns: repeat(var(--kids, 1), minmax(0, 1fr)); }
   .dash-head { flex-wrap: nowrap; }
   .dash-counts { flex: 1 1 auto; justify-content: safe flex-end; }
   .dash-panel { min-height: 0; overflow: hidden; }
@@ -878,6 +891,14 @@ button.fjob:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .ftk[data-s="done"] { opacity: 0.7; }
 .ftk[data-s="done"] .ring { border-color: var(--good); background: var(--good); color: var(--on-accent); }
 body.on-screen .fscreen .kidc { padding: var(--lane-pad); background: var(--surface-sunken); }
+/* The family screen on a phone shows the picked kid's lane; from 640 px every lane, and no switcher. */
+@media (max-width: 639px) {
+  .fscreen .switch ~ .kid-lanes { grid-template-columns: minmax(0, 1fr); }
+  .fscreen .switch ~ .kid-lanes > .lane:not([data-picked]) { display: none; }
+}
+@media (min-width: 640px) {
+  .fscreen .switch { display: none; }
+}
 @media (min-width: 1024px) {
   .fscreen { grid-template-columns: 250px minmax(0, 1fr); }
 }
@@ -894,7 +915,8 @@ body.on-screen .fscreen .kidc { padding: var(--lane-pad); background: var(--surf
   .fscreen .dash-panel { min-height: 0; overflow: hidden; }
   .fscreen .dash-scroll { flex: 1; overflow-y: auto; }
   .fscreen .dash-panel.dash-tasks { overflow-y: auto; }
-  .fscreen .kid-cols { grid-template-columns: repeat(var(--kids, 1), minmax(0, 1fr)); }
+  /* The lanes keep their height and the panel scrolls, so a tall lane never runs under the next row. */
+  .fscreen .dash-tasks > * { flex-shrink: 0; }
   .fscreen .dash-days { min-height: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 1440px) {
