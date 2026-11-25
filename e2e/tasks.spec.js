@@ -181,6 +181,7 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   await expect(past.locator('.tk')).toHaveCount(0);
 
   await kid.reload();
+  await expect(kid.locator('.yesterday')).toHaveCount(0);
   await expect(await doneCard(kid, 'Sort the socks')).toContainText('Done · approved · after Gone at');
   await openSection(page, 'Activity');
   await expect(page.getByText('Dana marked “Sort the socks” done for Tansy, after Gone at')).toBeVisible();
