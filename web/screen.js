@@ -2,7 +2,7 @@ import { api, avatar, h } from './dom.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { loadBoard } from './jobs.js';
 import { closesIn, doneFold, foldLine, laterFold, loadTasks, stateLine, stateOf, summarize } from './tasks.js';
-import { countdowns, daysRow, eventsPanel, greeting, kidSwitch, load, tasksTitle, wellTop } from './today.js';
+import { countdowns, daysRow, eventsPanel, greeting, kidSwitch, load, wellTop } from './today.js';
 
 const SCREEN_DAYS = 5;
 
@@ -315,7 +315,7 @@ export async function familyView(ctx, openPin) {
         !theirs.length && h('p', { class: 'muted small' }, 'Nothing today.'));
     });
 
-  const title = tasksTitle(d.now, d.night, d.tz);
+  const title = 'Tasks';
   const tasksPanel = h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
     cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),

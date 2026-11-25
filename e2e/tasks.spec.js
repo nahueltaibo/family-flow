@@ -85,8 +85,8 @@ test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
 test('a parent adds a repeating task and it shows up in today’s tasks', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
-  // Today has its own Add a task, so wait for Routines before clicking.
-  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  // Today has its own Tasks heading and + Add a task, so wait for the Routines button.
+  await expect(page.getByRole('button', { name: 'Add a task', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('What', { exact: true }).fill('Brush teeth');

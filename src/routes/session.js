@@ -71,7 +71,7 @@ export default async function sessionRoutes(app) {
       device: { id: device.id, name: device.name, shared: isSharedScreen(device), sharedStatus: device.shared_status, display: Boolean(device.display), theme: device.theme },
       member: member && !member.screen && !member.display ? { ...publicMember(member), superAdmin: member.super_admin === 1 } : null,
       screen: isSharedScreen(device) ? { idleSeconds: SCREEN_IDLE_S, ...nightOf(db, household.id) } : null,
-      // Parents' Today turns to Tonight and Before bed at the household's night start.
+      // Parents' Today turns to Tonight at the household's night start.
       ...(member && member.role !== 'kid' ? (({ nightStart, nightEnd }) => ({ nightStart, nightEnd }))(nightOf(db, household.id)) : {}),
       members,
       // Only an admin runs the setup wizard; everyone else sees the app.
