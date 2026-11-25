@@ -33,24 +33,75 @@ export function routineMemberIds(db, routine) {
   return db.prepare('SELECT member_id FROM routine_members WHERE routine_id = ?').all(routine.id).map((r) => r.member_id);
 }
 
-/** Whether a routine runs on `date` for one member: its one date, or its day types and weekdays. */
-export function runsOn(db, routine, date, memberId) {
-  if (routine.once_date) return routine.once_date === date;
-  const weekdays = routine.weekdays ? JSON.parse(routine.weekdays) : null;
-  if (weekdays && !weekdays.includes(weekdayOf(date))) return false;
-  const types = dayTypesFor(db, routine.household_id, date, memberId);
-  return JSON.parse(routine.day_types).some((t) => types.includes(t));
+/** Stronger day types win when one date carries two, the order the Days calendar colours by. */
+export const DAY_TYPE_RANK = { holiday: 3, weekend: 2, school: 1, work: 0 };
+
+const scheduleView = (row) => ({
+  id: row.id,
+  parentId: row.parent_id,
+  memberId: row.member_id,
+  dayTypes: JSON.parse(row.day_types),
+  weekdays: row.weekdays ? JSON.parse(row.weekdays) : null,
+  showAt: row.show_at,
+  expiresAt: row.expires_at,
+  position: row.position,
+});
+
+/** A routine's schedules, family ones in order with each kid's own under `kids`. */
+export function schedulesOf(db, routineId) {
+  const rows = db.prepare('SELECT * FROM routine_schedules WHERE routine_id = ? ORDER BY position, id').all(routineId).map(scheduleView);
+  return rows.filter((r) => !r.parentId).map((s) => ({ ...s, kids: rows.filter((k) => k.parentId === s.id) }));
 }
 
-/** Each routine and member a day runs. Optional routines only when `kind` asks for them. */
+/**
+ * The schedules that apply to one member: each family schedule, or that kid's
+ * own in its place. With `memberId` null, the family schedules.
+ */
+export function effectiveSchedules(schedules, memberId) {
+  return schedules.map((s) => {
+    const own = memberId ? s.kids.find((k) => k.memberId === memberId) : null;
+    return own ? { ...own, family: s, own: true } : { ...s, family: s, own: false };
+  });
+}
+
+/**
+ * Which schedule gives `routine` its times on `date` for one member, or null when
+ * none does. A kid's own replaces its family schedule; then weekdays beat none;
+ * then the stronger matched day type. A Once task has its date and times instead.
+ */
+export function scheduleFor(db, routine, date, memberId, schedules = null) {
+  if (routine.once_date) return routine.once_date === date ? { showAt: routine.show_at, expiresAt: routine.expires_at, once: true } : null;
+  const types = dayTypesFor(db, routine.household_id, date, memberId);
+  const weekday = weekdayOf(date);
+  let best = null;
+  for (const s of effectiveSchedules(schedules ?? schedulesOf(db, routine.id), memberId)) {
+    if (s.weekdays && !s.weekdays.includes(weekday)) continue;
+    const matched = s.dayTypes.filter((t) => types.includes(t)).sort((a, b) => DAY_TYPE_RANK[b] - DAY_TYPE_RANK[a])[0];
+    if (!matched) continue;
+    const score = (s.weekdays ? 10 : 0) + DAY_TYPE_RANK[matched];
+    if (!best || score > best.score) best = { ...s, matched, score };
+  }
+  if (!best) return null;
+  const { score, ...out } = best;
+  return out;
+}
+
+/** Whether a routine runs on `date` for one member. */
+export function runsOn(db, routine, date, memberId) {
+  return scheduleFor(db, routine, date, memberId) !== null;
+}
+
+/** Each routine, member and schedule a day runs. Optional routines only when `kind` asks for them. */
 export function plannedRoutines(db, householdId, date, kind = 'required') {
   const out = [];
   for (const r of db.prepare('SELECT * FROM routines WHERE household_id = ? AND kind = ? ORDER BY show_at').all(householdId, kind)) {
+    const schedules = r.once_date ? [] : schedulesOf(db, r.id);
     for (const memberId of routineMemberIds(db, r)) {
-      if (runsOn(db, r, date, memberId)) out.push({ routine: r, memberId });
+      const schedule = scheduleFor(db, r, date, memberId, schedules);
+      if (schedule) out.push({ routine: r, memberId, schedule });
     }
   }
-  return out;
+  return out.sort((a, b) => a.schedule.showAt.localeCompare(b.schedule.showAt));
 }
 
 /** Creates the day's required tasks from routines. Optional ones wait for a kid to take them. */
@@ -61,10 +112,10 @@ export function materialize(app, householdId, date) {
     (id, household_id, member_id, routine_id, date, title, icon, show_at, due_at, expires_at, reward_kind, reward_amount, needs_approval, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   let created = 0;
-  for (const { routine: r, memberId } of plannedRoutines(db, householdId, date)) {
+  for (const { routine: r, memberId, schedule: s } of plannedRoutines(db, householdId, date)) {
     const at = (time) => new Date(zonedToUtc(date, time, timezone)).toISOString();
     created += Number(insert.run(randomUUID(), householdId, memberId, r.id, date, r.title, r.icon,
-      at(r.show_at), at(r.expires_at), at(r.expires_at), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
+      at(s.showAt), at(s.expiresAt), at(s.expiresAt), r.reward_kind, r.reward_amount, r.needs_approval, app.nowIso()).changes);
   }
   return created;
 }

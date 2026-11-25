@@ -538,7 +538,12 @@ window.addEventListener('hashchange', () => {
 });
 
 function openForm(form, toSection) {
-  if (toSection) section = toSection;
+  if (toSection) {
+    section = toSection;
+    sub = '';
+    // Without this the hash still names the old section, and going back to it does nothing.
+    history.replaceState(null, '', `#${toSection}`);
+  }
   screen = { name: 'picker', form };
   drawerOpened = true;
   render().catch(() => {});

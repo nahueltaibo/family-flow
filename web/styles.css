@@ -1090,3 +1090,18 @@ html:has(.emoji-dialog[open]) { overflow: hidden; }
 .wizard-check { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--good-soft); color: var(--good); font-weight: 600; }
 .wizard-done { display: flex; flex-direction: column; align-items: center; gap: var(--s2); text-align: center; }
 .wizard-hero { font-size: 48px; line-height: 1; }
+
+/* Routine schedules: one card per schedule, with a kid's own nested inside. */
+.sched-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-raised); }
+.sched-head { align-items: center; gap: 8px; }
+.sched-head b { font-size: 16px; line-height: 20px; }
+.sched-emoji { font-size: 18px; }
+.sched-kid { gap: 8px; padding: 10px; border-radius: 12px; background: var(--surface-sunken); }
+.chip-btn.taken { border-style: dashed; background: transparent; color: var(--ink-muted); }
+.chip-btn small { font-weight: 500; font-size: 12px; }
+.add-schedule { align-self: flex-start; }
+.qm { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px; padding: 0; border: 1.5px solid var(--ink-muted); border-radius: 50%; background: none; color: var(--ink-muted); font: 600 12px/1 var(--font-sans); vertical-align: 1px; cursor: pointer; }
+.qm[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.why-pop { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-sunken); font-size: 13px; line-height: 18px; }
+.why-pop .link-btn { align-self: flex-start; min-height: 0; padding: 0; }
+.sched-card .times.two { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
