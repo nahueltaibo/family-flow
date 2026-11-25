@@ -100,3 +100,25 @@ test('the family screen at 1280×800: the parent grid, each kid’s stars, and a
   await expect(pad).toBeHidden();
   await expect(screen.getByRole('region', { name: 'Job board' }).locator('.fjob', { hasText: 'Rake the yard' })).toContainText('Moss has it');
 });
+
+test('a change notice while a kid types their PIN keeps the digits pressed so far', async ({ admin, devices }) => {
+  const ines = await ensureMember(admin, { name: 'Ines', pin: '3816' });
+  const screen = await devices.screen('Den screen');
+  await screen.getByRole('button', { name: 'Ines: open your own page with your PIN' }).click();
+  await enterPin(screen, '38');
+  await expect(screen.locator('.dots .dot.on')).toHaveCount(2);
+
+  // A listener of our own tells us when the notice has reached the page.
+  await screen.evaluate(() => new Promise((listening) => {
+    const source = new EventSource('/api/v1/stream');
+    window.testNotice = new Promise((resolve) => source.addEventListener('tasks.changed', () => { source.close(); resolve(); }));
+    source.addEventListener('open', listening);
+  }));
+  await addTask(admin, ines, 'Feed the fish');
+  await screen.evaluate(() => window.testNotice);
+
+  await expect(screen.locator('.dots .dot.on')).toHaveCount(2);
+  await enterPin(screen, '16');
+  await expect(screen.getByRole('heading', { name: 'Hi, Ines' })).toBeVisible();
+  await expect(screen.getByRole('button', { name: 'Done: Feed the fish' })).toBeVisible();
+});

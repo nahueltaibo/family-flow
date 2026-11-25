@@ -62,7 +62,7 @@ function connectStream() {
   window.addEventListener('offline', offline);
   window.addEventListener('online', () => { live.hidden = stream?.readyState !== EventSource.OPEN; });
   // An open form keeps what was typed; the next save or cancel refreshes anyway.
-  const onChange = () => { if (!screen.form && !typing() && !inWizard()) refresh().catch(() => {}); };
+  const onChange = () => { if (!screen.form && !typing() && !inWizard() && !pinOpen()) refresh().catch(() => {}); };
   stream.addEventListener('member.changed', onChange);
   stream.addEventListener('device.changed', onChange);
   stream.addEventListener('tasks.changed', onChange);
@@ -80,6 +80,11 @@ const inWizard = () => Boolean(state?.member && state.setupStep);
 function typing() {
   const el = document.activeElement;
   return Boolean(el?.matches('input:not([type=checkbox]), textarea') && el.value);
+}
+
+/** True while the PIN pad is up. A redraw would wipe the digits pressed so far. */
+function pinOpen() {
+  return screen.name === 'pin' && !state?.member;
 }
 
 let focus = null;
@@ -865,7 +870,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 // every 15 s, unless a form is open.
 let lastOk = Date.now();
 setInterval(() => {
-  if (screen.form || typing() || inWizard() || document.visibilityState !== 'visible') return;
+  if (screen.form || typing() || inWizard() || pinOpen() || document.visibilityState !== 'visible') return;
   if (state?.screen && !state.member) {
     refresh().then(() => { lastOk = Date.now(); }).catch((err) => {
       if (err.offline && !view.querySelector('.offline')) view.prepend(offlineBanner(lastOk));
