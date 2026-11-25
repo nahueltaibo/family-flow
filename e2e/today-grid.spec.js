@@ -187,10 +187,29 @@ test('at 1920 px the Yesterday list sits under the kid cards, never over them', 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
   const list = page.locator('.yesterday');
+  await list.getByRole('button', { name: /from yesterday · show$/ }).click();
   await expect(list).toContainText('Oil the hinges');
   // Each card's own bottom: a squeezed grid box can end above cards that spill out of it.
   const bottoms = await page.locator('.kidc').evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().bottom));
   expect((await list.boundingBox()).y).toBeGreaterThanOrEqual(Math.max(...bottoms));
+});
+
+test('on a phone the Yesterday list stays folded under the lane until Show, and folds again after a reload', async ({ page, admin }) => {
+  await addTask(admin, juniper, 'Brush the dog');
+  const yesterday = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  await call(admin, 'POST', '/tasks', {
+    memberId: juniper.id, date: yesterday, title: 'Wind the clock', icon: '🕰️', showAt: '00:00', expiresAt: '02:00', reward: { amount: 1 },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const list = page.locator('.yesterday');
+  const fold = list.getByRole('button', { name: /from yesterday · show$/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(list.locator('.tk')).toHaveCount(0);
+  await fold.click();
+  await expect(list.locator('.tk', { hasText: 'Wind the clock' })).toBeVisible();
+  await page.reload();
+  await expect(list.locator('.tk')).toHaveCount(0);
 });
 
 test('finished tasks fold behind a count, not their titles', async ({ page, admin }) => {

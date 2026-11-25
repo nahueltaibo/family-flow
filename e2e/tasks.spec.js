@@ -255,18 +255,24 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   expect(await asked).toBe('Mark “Sort the socks” done for Tansy? It’s past Gone at, and Tansy still gets ★ 4.');
   await expect(page.getByRole('button', { name: 'Mark done: Sort the socks for Tansy' })).toBeHidden();
 
-  // Yesterday's missed task waits under today's, and can be marked done and undone there.
+  // Yesterday's missed task waits folded under today's, and can be marked done and undone there.
   const past = page.locator('.yesterday');
-  await expect(past.getByRole('heading', { name: 'Yesterday · 1 missed' })).toBeVisible();
+  await expect(past.getByRole('heading')).toHaveCount(0);
+  await expect(past.locator('.tk')).toHaveCount(0);
+  await past.getByRole('button', { name: '🕘 1 from yesterday · show' }).click();
+  await expect(past.getByRole('button', { name: '🕘 1 from yesterday · hide' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Fold the towels')).toHaveCount(0);
   await past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' }).click();
   const row = past.locator('.tk', { hasText: 'Water the fern' });
   await expect(row.locator('.state-line')).toContainText('Done · approved · after Gone at');
-  await expect(past.getByRole('heading', { name: 'Yesterday', exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Undo: Water the fern for Tansy' }).click();
   await expect(past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' })).toBeVisible();
+  // It stays open through those redraws, and Hide folds it again.
+  await past.getByRole('button', { name: '🕘 1 from yesterday · hide' }).click();
+  await expect(past.locator('.tk')).toHaveCount(0);
 
   await kid.reload();
+  await expect(kid.locator('.yesterday')).toHaveCount(0);
   await expect(await doneCard(kid, 'Sort the socks')).toContainText('Done · approved · after Gone at');
   await openSection(page, 'Activity');
   await expect(page.getByText('Dana marked “Sort the socks” done for Tansy, after Gone at')).toBeVisible();
