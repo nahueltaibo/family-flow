@@ -13,8 +13,8 @@ const board = (kid) => kid.locator('section.job-board');
 test('a parent adds an optional task, and the board opens once the kid’s tasks are done', async ({ page, admin, devices }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
-  // Today has its own Add a task, so wait for Routines before clicking.
-  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  // Today has its own Tasks heading and + Add a task, so wait for the Routines button.
+  await expect(page.getByRole('button', { name: 'Add a task', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('What', { exact: true }).fill('Wash the car');

@@ -30,9 +30,9 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   const events = page.getByRole('region', { name: /^(Today|Tonight)$/ });
   await expect(events).toContainText('Juniper’s kite day');
   await expect(events.getByRole('button', { name: '+ Add an event' })).toBeVisible();
-  const tasks = page.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
+  const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
   await expect(tasks.locator('.kidc', { hasText: 'Juniper' })).toContainText('Water the plants');
-  // Events take a third of the row, This morning the other two.
+  // Events take a third of the row, Tasks the other two.
   const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];
   expect(Math.abs(e.y - t.y)).toBeLessThan(2);
   expect(t.width / e.width).toBeGreaterThan(1.9);
@@ -48,12 +48,12 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Calendar' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('after the night start, Today turns to Tonight and Tomorrow, and the tasks to Before bed', async ({ page, admin }) => {
+test('after the night start, Today turns to Tonight and Tomorrow, and the tasks keep their title', async ({ page, admin }) => {
   await call(admin, 'PUT', '/household/night', { nightStart: '00:00', nightEnd: '23:59' });
   try {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Tonight', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Before bed', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Tonight' })).toContainText('Tomorrow ·');
     await expect(page.locator('.dash-day.first')).toContainText('Tomorrow');
   } finally {
@@ -113,12 +113,12 @@ test('on a phone, Today is one column in order, the pills switch kids, and Sign 
 
   const order = await phone.evaluate(() => [...document.querySelectorAll('.frame-flow > *, .frame > nav')].map((el) => el.getAttribute('aria-label') || el.className));
   const at = (re) => order.findIndex((x) => re.test(x));
-  const sequence = [/narrow-head/, /^Now$/, /^Needs you/, /^Coming up$/, /^(This|Before)/, /^(Today|Tonight)$/, /days-strip/, /tabbar/];
+  const sequence = [/narrow-head/, /^Now$/, /^Needs you/, /^Coming up$/, /^Tasks$/, /^(Today|Tonight)$/, /days-strip/, /tabbar/];
   const found = sequence.map(at).filter((i) => i >= 0);
   expect(found).toEqual([...found].sort((a, b) => a - b));
   expect(at(/^Now$/)).toBeGreaterThan(0);
 
-  const tasks = phone.getByRole('region', { name: /^(This|Before)/ });
+  const tasks = phone.getByRole('region', { name: /^Tasks$/ });
   const pills = tasks.getByRole('group', { name: 'Whose tasks' });
   await pills.getByRole('button', { name: /^Juniper ·/ }).click();
   await expect(tasks.locator('.kidc')).toHaveCount(1);

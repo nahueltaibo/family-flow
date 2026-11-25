@@ -34,13 +34,6 @@ export function greeting(now, tz) {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-/** The tasks panel's title: it follows the clock, so it never says morning at four. */
-export function tasksTitle(now, night, tz) {
-  if (night) return 'Before bed';
-  const hour = Number(hhmm(now, tz).slice(0, 2));
-  return hour < 12 ? 'This morning' : hour < 17 ? 'This afternoon' : 'This evening';
-}
-
 /**
  * Everything waiting on a parent, oldest first within each kind: tasks to approve,
  * rewards asked for, then people and screens asking to join (admins only get devices).
@@ -361,7 +354,7 @@ function tasksPanel(d, { phone = false } = {}) {
   const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
   if (!people.some((m) => m.id === pickedKid)) pickedKid = people[0]?.id ?? null;
   const shown = phone ? people.filter((m) => m.id === pickedKid) : people;
-  const title = tasksTitle(d.now, d.night, d.tz);
+  const title = 'Tasks';
   const pills = phone && people.length > 1 && kidSwitch(people, ctx.tasks.tasks, pickedKid, (id) => { pickedKid = id; ctx.rerender(); });
   return h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
     cluster({ class: 'dash-panel-head' },
