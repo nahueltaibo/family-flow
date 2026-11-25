@@ -1,5 +1,5 @@
 // Records the app walkthrough as one video: a throwaway server, a made-up family, one clip per step.
-// Captions are spoken by Kokoro when WALKTHROUGH_PYTHON has it, over a chiptune loop made by music.js.
+// Captions are spoken by Kokoro when WALKTHROUGH_PYTHON has it, over the instrumental in media/, or a chiptune loop made by music.js.
 // Run with `npm run walkthrough`. Output goes to the temp dir, never the repo.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,10 @@ const CHECKOUT = path.resolve(ROOT, spawnSync('git', ['rev-parse', '--git-common
 const PYTHON = process.env.WALKTHROUGH_PYTHON
   ?? ['Scripts/python.exe', 'bin/python'].map((p) => path.resolve(CHECKOUT, '../pagecast/.venv', p)).find(existsSync) ?? 'none';
 const VOICE = process.env.WALKTHROUGH_VOICE ?? 'af_heart';
-const MUSIC_VOLUME = Number(process.env.WALKTHROUGH_MUSIC ?? 0.2);
+// The song lives untracked in the main checkout's media/, since audio stays out of the repo.
+const MUSIC_FILE = process.env.WALKTHROUGH_MUSIC_FILE
+  ?? [path.join(CHECKOUT, 'media', 'Family Flow (Instrumental Take).mp3')].find(existsSync);
+const MUSIC_VOLUME = Number(process.env.WALKTHROUGH_MUSIC ?? (MUSIC_FILE ? 0.3 : 0.2));
 
 // Another server on the port would get recorded instead of this one's empty family.
 await new Promise((resolve, reject) => {
@@ -147,21 +150,28 @@ function join(steps) {
   console.log(`Video${music ? ' with music' : ''}: ${final}`);
 }
 
-/** Mixes the generated chiptune under the voice, ducking it hard while someone speaks. */
+/** Mixes the music under the voice, ducking it hard while someone speaks. A music file loops to fill the video. */
 function addMusic(joined, final) {
   const seconds = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', joined]).stdout.toString());
-  const track = path.join(OUT, 'music.wav');
-  if (spawnSync(process.execPath, [path.join(HERE, 'music.js'), String(seconds), track], { stdio: 'inherit' }).status !== 0) {
-    run(['-y', '-i', joined, '-c', 'copy', '-movflags', '+faststart', final]);
-    return false;
+  let input;
+  if (MUSIC_FILE) {
+    input = ['-stream_loop', '-1', '-i', path.resolve(MUSIC_FILE)];
+  } else {
+    const track = path.join(OUT, 'music.wav');
+    if (spawnSync(process.execPath, [path.join(HERE, 'music.js'), String(seconds), track], { stdio: 'inherit' }).status !== 0) {
+      run(['-y', '-i', joined, '-c', 'copy', '-movflags', '+faststart', final]);
+      return false;
+    }
+    input = ['-i', track];
   }
+  const fade = Math.max(0, seconds - 3).toFixed(2);
   const mix = [
-    `[1:a]volume=${MUSIC_VOLUME},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[m]`,
+    `[1:a]atrim=0:${seconds},afade=t=out:st=${fade}:d=3,volume=${MUSIC_VOLUME},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[m]`,
     '[0:a]asplit[v1][v2]',
     '[m][v1]sidechaincompress=threshold=0.01:ratio=14:attack=20:release=450[md]',
     '[v2][md]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[a]',
   ].join(';');
-  run(['-y', '-i', joined, '-i', track, '-filter_complex', mix, '-map', '0:v', '-map', '[a]',
+  run(['-y', '-i', joined, ...input, '-filter_complex', mix, '-map', '0:v', '-map', '[a]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', final]);
   return true;
 }

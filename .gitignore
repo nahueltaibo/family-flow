@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 e2e/.auth/
 worktrees/
+
+# Walkthrough music. Audio stays out of the repo.
+media/
