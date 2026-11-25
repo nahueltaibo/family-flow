@@ -67,7 +67,11 @@ test('the summary has today’s events, the next days, kids’ progress and star
   assert.deepEqual([dentist.location, dentist.memberIds, dentist.allDay], ['Oak Street Dental', [robin.id], false]);
   assert.ok(!('notes' in dentist));
 
-  assert.deepEqual(day.kids, [{ memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5 }]);
+  const { tasks, ...counts } = day.kids[0];
+  assert.deepEqual(counts, { memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5 });
+  // Each task for the kid's lane, with only what a wall shows.
+  assert.deepEqual(tasks.map((t) => [t.title, t.state, t.waiting]), [['Brush teeth', 'done', false], ['Get dressed', 'open', false], ['Practise piano', 'upcoming', false]]);
+  assert.deepEqual(Object.keys(tasks[0]).sort(), ['expiresAt', 'kind', 'showAt', 'state', 'title', 'waiting']);
   assert.ok(!('shopping' in day));
   assert.deepEqual(day.countdowns, [{ title: 'Robin’s birthday', kind: 'birthday', daysAway: 5 }]);
   assert.equal(day.weather, null);
@@ -75,6 +79,66 @@ test('the summary has today’s events, the next days, kids’ progress and star
   // The next day turns over in the family's zone, not the server's.
   clock.set('2026-11-24T05:30:00Z');
   assert.equal((await wall.get('/api/v1/display')).json().today, '2026-11-24');
+});
+
+test('a kid’s lane lists a taken job and a task waiting for a parent, and the counts leave the job out', async () => {
+  const { admin, robin, wall } = await family();
+  const task = (title, extra = {}) => ({ memberId: robin.id, date: '2026-11-23', title, showAt: '07:00', expiresAt: '23:00', reward: { amount: 5 }, ...extra });
+  const check = (await admin.post('/api/v1/tasks', task('Tidy the room', { needsApproval: true }))).json().task;
+  await admin.post('/api/v1/tasks', task('Feed the fish'));
+  await robin.device.post(`/api/v1/tasks/${check.id}/complete`);
+  const { routine } = (await admin.post('/api/v1/routines', {
+    title: 'Wash the car', icon: '🚗', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'],
+    showAt: '07:00', expiresAt: '20:00', reward: { amount: 40 }, requiredFirst: false,
+  })).json();
+  assert.equal((await robin.device.post(`/api/v1/jobs/${routine.id}/take`)).statusCode, 201);
+
+  const kid = (await wall.get('/api/v1/display')).json().kids[0];
+  assert.deepEqual(kid.tasks.map((t) => [t.title, t.kind, t.state, t.waiting]).sort(), [
+    ['Feed the fish', 'required', 'open', false],
+    ['Tidy the room', 'required', 'done', true],
+    ['Wash the car', 'optional', 'open', false],
+  ]);
+  assert.deepEqual([kid.done, kid.total], [1, 2]);
+});
+
+test('the job board says who has a job and who could take one, read-only', async () => {
+  const { app, admin, robin, wall } = await family();
+  const sky = await addMemberWithDevice(app, admin, { name: 'Sky', role: 'kid', color: '#f2a65a', pin: '1357' });
+  const job = (title, extra) => admin.post('/api/v1/routines', {
+    title, icon: '🧰', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'],
+    showAt: '07:00', expiresAt: '20:00', reward: { amount: 20 }, requiredFirst: false, ...extra,
+  }).then((r) => r.json().routine);
+  const car = await job('Wash the car');
+  await job('Rake the leaves', { claim: 'each', reward: { amount: 10 } });
+  await job('Sweep the porch', { anyKid: false, memberIds: [sky.id] });
+  assert.equal((await robin.device.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 201);
+
+  const { jobs } = (await wall.get('/api/v1/display')).json();
+  const byTitle = Object.fromEntries(jobs.map((j) => [j.title, j]));
+  assert.deepEqual(Object.keys(byTitle).sort(), ['Rake the leaves', 'Sweep the porch', 'Wash the car']);
+  assert.deepEqual([byTitle['Wash the car'].holderId, byTitle['Wash the car'].takerIds], [robin.id, []]);
+  assert.deepEqual([byTitle['Rake the leaves'].claim, byTitle['Rake the leaves'].takerIds.sort()], ['each', [robin.id, sky.id].sort()]);
+  assert.deepEqual(byTitle['Sweep the porch'].takerIds, [sky.id]);
+  assert.equal(byTitle['Wash the car'].reward, 20);
+  assert.equal(byTitle['Wash the car'].expiresAt, '2026-11-24T01:00:00.000Z');
+  // The display still can't take one.
+  assert.equal((await wall.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 403);
+});
+
+test('the coming days carry their label: the family’s own note, a weekend, no school', async () => {
+  const { admin, wall } = await family();
+  await admin.put('/api/v1/days/2026-11-25', { types: ['work'], note: 'PD day' });
+  await admin.put('/api/v1/days/2026-11-26', { types: ['work'] });
+  const { days } = (await wall.get('/api/v1/display')).json();
+  assert.deepEqual(days.map((d) => [d.date, d.text, d.off]), [
+    ['2026-11-23', 'School', false],
+    ['2026-11-24', 'School', false],
+    ['2026-11-25', 'PD day', true],
+    ['2026-11-26', 'No school', true],
+    ['2026-11-27', 'School', false],
+    ['2026-11-28', 'Weekend', false],
+  ]);
 });
 
 test('another family’s events and people never show', async () => {
@@ -88,6 +152,14 @@ test('another family’s events and people never show', async () => {
   assert.ok(!day.members.some((m) => m.name === 'Stranger'));
   assert.ok(!day.events.some((e) => e.title === 'Their party'));
   assert.ok(!day.kids.some((k) => k.memberId === 'm2'));
+  // A job for any kid is for this family's kids only.
+  await admin.post('/api/v1/routines', {
+    title: 'Wash the car', icon: '🚗', kind: 'optional', claim: 'one', anyKid: true, dayTypes: ['school'],
+    showAt: '07:00', expiresAt: '20:00', reward: { amount: 40 }, requiredFirst: false,
+  });
+  const { jobs } = (await wall.get('/api/v1/display')).json();
+  assert.equal(jobs.length, 1);
+  assert.ok(!jobs[0].takerIds.includes('m2'));
 });
 
 test('a display only reads its summary: no PIN, no tasks, no people', async () => {

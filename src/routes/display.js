@@ -1,13 +1,41 @@
 import { isDisplay, publicMember } from '../auth.js';
 import { addDays, expandEvent, feedOccurrences } from '../calendar.js';
 import { balance } from '../rewards.js';
-import { dayTypesFor, materialize, taskState, todayFor } from '../tasks.js';
+import { boardFor } from '../jobs.js';
+import { dayTypesFor, defaultDayTypes, materialize, taskState, todayFor } from '../tasks.js';
 import { upcoming } from '../upcoming.js';
 import { summarize } from '../weather.js';
 
 /** Today and the next five days: the wall display's week strip. */
 export const DISPLAY_DAYS = 6;
 const COUNTDOWNS = 2;
+
+/** A day's label, as the app's day cards write it: the family's own note first, else what kind of day it is. */
+function dayLabel(db, householdId, date) {
+  const shared = db.prepare('SELECT types, note FROM day_overrides WHERE household_id = ? AND date = ? AND member_id IS NULL').get(householdId, date);
+  const types = shared ? JSON.parse(shared.types) : defaultDayTypes(date);
+  const off = defaultDayTypes(date).includes('school') && !types.includes('school');
+  const text = shared?.note || (types.includes('school') ? 'School' : types.includes('holiday') ? 'Holiday' : types.includes('weekend') ? 'Weekend' : off ? 'No school' : 'Day off');
+  return { date, text, off };
+}
+
+/**
+ * Every kid's job board merged into one list, the way the family screen shows it: each job once,
+ * who holds it, and which kids could take it now. Taken ones name only the holder.
+ */
+function jobBoard(app, kidRows) {
+  const jobs = new Map();
+  for (const kid of kidRows) {
+    for (const job of boardFor(app, kid).jobs) {
+      const seen = jobs.get(job.id) ?? { title: job.title, reward: job.reward.amount, claim: job.claim, expiresAt: job.expiresAt, holderId: null, takerIds: [] };
+      if (['mine', 'waiting', 'done'].includes(job.status) && job.claim === 'one') seen.holderId = kid.id;
+      if (job.takenBy) seen.holderId = job.takenBy;
+      if (job.status === 'open') seen.takerIds.push(kid.id);
+      jobs.set(job.id, seen);
+    }
+  }
+  return [...jobs.values()].map((j) => (j.holderId ? { ...j, takerIds: [] } : j));
+}
 
 /** Everything a wall display shows, in one read, so a slow device makes one request per change. */
 export function displaySummary(app, householdId) {
@@ -33,15 +61,21 @@ export function displaySummary(app, householdId) {
 
   const tasks = db.prepare('SELECT * FROM tasks WHERE household_id = ? AND date = ? ORDER BY show_at, title').all(householdId, today);
   const kids = members.filter((m) => m.role === 'kid').map((m) => {
-    const own = tasks.filter((t) => t.member_id === m.id).map((t) => ({ title: t.title, state: taskState(t, now) }));
+    const own = tasks.filter((t) => t.member_id === m.id).map((t) => ({
+      title: t.title, kind: t.kind, state: taskState(t, now), waiting: t.review === 'pending',
+      showAt: t.show_at, expiresAt: t.expires_at,
+    }));
+    // A taken job is in the lane, but like the app's rings the counts leave jobs out.
+    const counted = own.filter((t) => t.kind !== 'optional');
     return {
       memberId: m.id,
-      done: own.filter((t) => t.state === 'done').length,
-      missed: own.filter((t) => t.state === 'missed').length,
+      done: counted.filter((t) => t.state === 'done').length,
+      missed: counted.filter((t) => t.state === 'missed').length,
       upcoming: own.filter((t) => t.state === 'upcoming').length,
-      total: own.length,
+      total: counted.length,
       next: own.find((t) => t.state === 'open')?.title ?? null,
       points: balance(db, m.id),
+      tasks: own,
     };
   });
 
@@ -57,12 +91,14 @@ export function displaySummary(app, householdId) {
     today,
     household: { name: household.name, timezone: household.timezone, nightStart: household.night_start, nightEnd: household.night_end },
     dayTypes: dayTypesFor(db, householdId, today, null),
+    days: Array.from({ length: DISPLAY_DAYS }, (_, i) => dayLabel(db, householdId, addDays(today, i))),
     members: members.map(publicMember),
     events,
     kids,
     countdowns: upcoming(app, householdId, today).filter((i) => i.daysAway > 0).slice(0, COUNTDOWNS)
       .map((i) => ({ title: i.title, kind: i.kind, daysAway: i.daysAway })),
     weather,
+    jobs: jobBoard(app, members.filter((m) => m.role === 'kid')),
   };
 }
 
