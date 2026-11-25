@@ -5,6 +5,43 @@ import { autogrid } from './ui.js';
 const DAY_TYPE_LABEL = { school: 'School', work: 'Work', weekend: 'Weekend', holiday: 'Holiday' };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const UNDO_MS = 10_000;
+const DAY_TYPE_EMOJI = { school: '🏫', work: '💼', weekend: '🛋️', holiday: '🎉' };
+const DAY_TYPE_PLURAL = { school: 'School days', work: 'Work days', weekend: 'Weekends', holiday: 'Holidays' };
+const DAY_TYPE_ORDER = ['school', 'work', 'weekend', 'holiday'];
+// Matches the server: stronger day types win when one date carries two.
+const RANK = { holiday: 3, weekend: 2, school: 1, work: 0 };
+
+/** A schedule's name, from its days: "Weekends and holidays", "School days · Wed". */
+export function scheduleName({ dayTypes, weekdays }) {
+  const names = DAY_TYPE_ORDER.filter((t) => dayTypes.includes(t)).map((t, i) => (i ? DAY_TYPE_PLURAL[t].toLowerCase() : DAY_TYPE_PLURAL[t]));
+  const base = !names.length ? 'New schedule' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return weekdays?.length ? `${base} · ${weekdays.map((d) => WEEKDAYS[d]).join(' ')}` : base;
+}
+
+const scheduleEmoji = (dayTypes) => DAY_TYPE_EMOJI[[...dayTypes].sort((a, b) => RANK[b] - RANK[a])[0]] ?? '🗓️';
+
+/** Which family schedule runs on a day with `types` and `weekday`, by the server's rules, or null. */
+export function familySchedule(schedules, types, weekday) {
+  let best = null;
+  for (const s of schedules) {
+    if (s.weekdays && !s.weekdays.includes(weekday)) continue;
+    const matched = s.dayTypes.filter((t) => types.includes(t)).sort((a, b) => RANK[b] - RANK[a])[0];
+    if (!matched) continue;
+    const score = (s.weekdays ? 10 : 0) + RANK[matched];
+    if (!best || score > best.score) best = { s, score };
+  }
+  return best?.s ?? null;
+}
+
+/** Why a task got its times, for the parents' "?": "Saturday is a Weekend day, so …". */
+export function whyText(task, memberName, tz) {
+  const s = task.schedule;
+  const noon = new Date(`${task.date}T12:00:00Z`);
+  const day = noon.toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
+  const times = `${clock(task.showAt, tz)}–${clock(task.expiresAt, tz)}`;
+  const own = s.own ? ` ${memberName} has their own times in this schedule.` : '';
+  return `${day} is a ${DAY_TYPE_LABEL[s.matched]} day, so ${task.title} runs ${times}.${own}`;
+}
 
 /** Server minus local clock, so countdowns follow the server, which owns the time. */
 let skew = 0;
@@ -288,6 +325,7 @@ export function taskForm(ctx, routine, { once = false } = {}) {
     onChange: (values) => {
       if (values.includes('any') && values.length > 1) who.set(hadAny ? values.filter((v) => v !== 'any') : ['any']);
       hadAny = who.values().includes('any');
+      if (asCards()) renderCards();
     },
   });
   const claimName = `claim-${++fieldCount}`;
@@ -310,16 +348,146 @@ export function taskForm(ctx, routine, { once = false } = {}) {
   const claimField = field('How many kids', claim);
   const dateField = field('Date', date);
   const repeatFields = h('div', { class: 'stack' }, field('On these day types', dayTypes), field('Only on these weekdays (none ticked means every day)', weekdays));
+  const timesRow = h('div', { class: 'times two' }, field('Shows at', shows), field('Gone at', expires));
   const firstLine = h('label', { class: 'check' }, first,
     h('span', {}, h('b', {}, 'Required tasks first'), h('span', { class: 'muted small block' }, 'Shows on the board once a kid’s required tasks are done.')));
+
+  // Schedules: the simple fields above are one schedule. Past one, or with a kid's own, they become cards.
+  const copy = (s) => ({ dayTypes: [...s.dayTypes], weekdays: s.weekdays ? [...s.weekdays] : null, showAt: s.showAt, expiresAt: s.expiresAt });
+  let scheds = (routine?.schedules ?? []).map((s) => ({ ...copy(s), kids: s.kids.map((k) => ({ memberId: k.memberId, ...copy(k) })) }));
+  const asCards = () => scheds.length > 1 || scheds.some((s) => s.kids.length);
+  const fromSimple = () => {
+    const days = weekdays.values().map(Number);
+    return { dayTypes: dayTypes.values(), weekdays: days.length ? days : null, showAt: shows.value, expiresAt: expires.value, kids: scheds[0]?.kids ?? [] };
+  };
+  const toSimple = (s) => {
+    dayTypes.set(s.dayTypes);
+    for (const box of weekdays.querySelectorAll('input')) box.checked = (s.weekdays ?? []).includes(Number(box.value));
+    shows.value = s.showAt;
+    expires.value = s.expiresAt;
+  };
+  const kidsOnTask = () => {
+    const picked = who.values();
+    return ctx.state.members.filter((m) => m.role === 'kid' && (picked.includes('any') || picked.includes(m.id)));
+  };
+  const nameOf = (id) => ctx.state.members.find((m) => m.id === id)?.name ?? 'Kid';
+  const cardsBox = h('div', { class: 'stack sched-cards' });
+  const addLink = h('button', {
+    class: 'link-btn add-schedule', type: 'button',
+    onclick: () => {
+      if (!asCards()) {
+        // The first card keeps the weekday types; Weekend and Holiday move to the new one.
+        const first = fromSimple();
+        const away = first.dayTypes.filter((t) => t === 'weekend' || t === 'holiday');
+        const moved = away.length && away.length < first.dayTypes.length ? away : first.dayTypes.slice(1);
+        first.dayTypes = first.dayTypes.filter((t) => !moved.includes(t));
+        scheds = [first, { ...copy(first), dayTypes: moved, weekdays: null, kids: [] }];
+      } else {
+        scheds.push({ ...copy(scheds.at(-1)), dayTypes: [], weekdays: null, kids: [] });
+      }
+      paint();
+      cardsBox.lastElementChild?.querySelector('button')?.focus();
+    },
+  }, '＋ Add another schedule');
+
+  const dayChips = (target, others, label) => h('div', { class: 'chips', role: 'group', 'aria-label': label },
+    DAY_TYPE_ORDER.map((t) => {
+      const on = target.dayTypes.includes(t);
+      const holder = !on && others.find((o) => o.dayTypes.includes(t));
+      return h('button', {
+        class: `chip-btn${holder ? ' taken' : ''}`, type: 'button', 'aria-pressed': String(on),
+        title: holder ? `In “${scheduleName(holder)}”. Tap to move it here.` : null,
+        onclick: () => {
+          if (on) target.dayTypes = target.dayTypes.filter((x) => x !== t);
+          else {
+            // Weekdays can split a day type between cards, so it only moves when neither card has them.
+            if (holder && !holder.weekdays && !target.weekdays) holder.dayTypes = holder.dayTypes.filter((x) => x !== t);
+            target.dayTypes = [...target.dayTypes, t];
+          }
+          renderCards();
+        },
+      }, `${DAY_TYPE_EMOJI[t]} ${DAY_TYPE_LABEL[t]}`, holder && h('small', {}, ` · ${scheduleName(holder)}`));
+    }));
+  const weekdayChecks = (target, label) => {
+    const box = checks(label, [1, 2, 3, 4, 5, 6, 0].map((d) => [String(d), WEEKDAYS[d]]), (target.weekdays ?? []).map(String));
+    box.addEventListener('change', () => {
+      const days = box.values().map(Number);
+      target.weekdays = days.length ? days : null;
+      renderCards();
+    });
+    return box;
+  };
+  const timeFields = (target, showLabel, goneLabel) => {
+    const a = timeInput(target.showAt);
+    const b = timeInput(target.expiresAt);
+    a.addEventListener('input', () => { target.showAt = a.value; });
+    b.addEventListener('input', () => { target.expiresAt = b.value; });
+    return h('div', { class: 'times two' }, field(showLabel, a), field(goneLabel, b));
+  };
+  const card = (s, i) => {
+    const name = scheduleName(s);
+    const others = scheds.filter((o) => o !== s);
+    const free = kidsOnTask().filter((m) => !s.kids.some((k) => k.memberId === m.id));
+    const kidPicker = h('div', { class: 'chips', role: 'group', 'aria-label': `Which kid differs in ${name}`, hidden: true },
+      free.map((m) => h('button', {
+        class: 'chip-btn', type: 'button',
+        onclick: () => { s.kids.push({ memberId: m.id, ...copy(s) }); renderCards(); },
+      }, m.name)));
+    return h('section', { class: 'sched-card', 'aria-label': `Schedule: ${name}` },
+      h('div', { class: 'row sched-head' },
+        h('span', { class: 'sched-emoji', 'aria-hidden': 'true' }, scheduleEmoji(s.dayTypes)),
+        h('b', { class: 'grow' }, name),
+        scheds.length > 1 && h('button', {
+          class: 'link-btn', type: 'button', 'aria-label': `Remove ${name}`,
+          onclick: () => { scheds.splice(i, 1); paint(); },
+        }, 'Remove')),
+      dayChips(s, others, `Day types for ${name}`),
+      field('Only on these weekdays · optional', weekdayChecks(s, `Weekdays for ${name}`)),
+      timeFields(s, 'Shows at', 'Gone at'),
+      s.kids.map((k) => {
+        const kid = nameOf(k.memberId);
+        return h('div', { class: 'sched-kid stack', 'aria-label': `${kid}’s own schedule` },
+          h('div', { class: 'row' },
+            avatar(ctx.state.members.find((m) => m.id === k.memberId) ?? { name: kid }, 'avatar-sm'),
+            h('span', { class: 'grow' }, h('b', {}, `${kid}’s own schedule`), h('span', { class: 'muted small block' }, 'Replaces this card for them')),
+            h('button', {
+              class: 'btn btn-ghost btn-mini', type: 'button', 'aria-label': `Remove ${kid}’s own schedule`,
+              onclick: () => { s.kids = s.kids.filter((x) => x !== k); paint(); },
+            }, '✕')),
+          dayChips(k, [], `${kid}’s day types`),
+          field('Only on these weekdays · optional', weekdayChecks(k, `${kid}’s weekdays`)),
+          timeFields(k, `${kid}: shows at`, `${kid}: gone at`));
+      }),
+      free.length > 0 && h('button', {
+        class: 'link-btn', type: 'button', 'aria-expanded': 'false',
+        onclick: (event) => {
+          // With one kid to pick, there's nothing to choose.
+          if (free.length === 1) { s.kids.push({ memberId: free[0].id, ...copy(s) }); renderCards(); return; }
+          kidPicker.hidden = !kidPicker.hidden;
+          event.currentTarget.setAttribute('aria-expanded', String(!kidPicker.hidden));
+        },
+      }, '🧒 Different for one kid'),
+      kidPicker);
+  };
+  const renderCards = () => cardsBox.replaceChildren(...scheds.map(card));
+
   const paint = () => {
     const optional = kind.values()[0] === 'optional';
     claimField.hidden = !optional;
     firstLine.hidden = !optional;
     const isOnce = when.values()[0] === 'once';
+    // Back to one card with no kid of its own: the simple fields again.
+    if (scheds.length && !asCards()) { toSimple(scheds[0]); scheds = []; }
+    const cards = !isOnce && asCards();
     dateField.hidden = !isOnce;
-    repeatFields.hidden = isOnce;
+    repeatFields.hidden = isOnce || cards;
+    timesRow.hidden = cards;
+    cardsBox.hidden = !cards;
+    addLink.hidden = isOnce;
+    if (cards) renderCards();
   };
+  // A routine with one plain schedule opens as the simple form.
+  if (!asCards()) scheds = [];
   paint();
 
   return formShell(ctx, {
@@ -330,8 +498,7 @@ export function taskForm(ctx, routine, { once = false } = {}) {
       field('Icon', icon),
       field('Kind', kind),
       field('Who', who), claimField,
-      field('When', when), dateField, repeatFields,
-      h('div', { class: 'times two' }, field('Shows at', shows), field('Gone at', expires)),
+      field('When', when), dateField, repeatFields, timesRow, cardsBox, addLink,
       h('label', { class: 'check' }, approval,
         h('span', {}, h('b', {}, 'Needs your OK'), h('span', { class: 'muted small block' }, 'Stars land after you check it.'))),
       firstLine,
@@ -340,18 +507,25 @@ export function taskForm(ctx, routine, { once = false } = {}) {
       const optional = kind.values()[0] === 'optional';
       const picked = who.values();
       const isOnce = when.values()[0] === 'once';
-      const days = weekdays.values().map(Number);
       const body = {
         title: title.value, icon: icon.value(), reward: { amount: Math.round(Number(stars.value)) },
         kind: optional ? 'optional' : 'required', claim: optional ? claim.querySelector('input:checked').value : null,
         anyKid: picked.includes('any'), memberIds: picked.filter((v) => v !== 'any'),
-        date: isOnce ? date.value : null, dayTypes: isOnce ? [] : dayTypes.values(), weekdays: !isOnce && days.length ? days : null,
-        showAt: shows.value, expiresAt: expires.value,
+        date: isOnce ? date.value : null,
         needsApproval: approval.checked, requiredFirst: optional ? first.checked : true,
       };
+      if (isOnce) Object.assign(body, { showAt: shows.value, expiresAt: expires.value });
+      else {
+        // A kid taken off the task takes their own schedules along.
+        const onTask = kidsOnTask().map((m) => m.id);
+        body.schedules = (asCards() ? scheds : [fromSimple()])
+          .map((s) => ({ ...copy(s), kids: s.kids.filter((k) => onTask.includes(k.memberId)).map((k) => ({ memberId: k.memberId, ...copy(k) })) }));
+      }
       if (!body.anyKid && !body.memberIds.length) throw new Error('Pick who it’s for.');
       if (isOnce && !body.date) throw new Error('Pick a date.');
-      if (!isOnce && !body.dayTypes.length) throw new Error('Pick at least one day type.');
+      if (!isOnce && body.schedules.some((s) => !s.dayTypes.length || s.kids.some((k) => !k.dayTypes.length))) {
+        throw new Error(asCards() ? 'Pick at least one day type in each schedule.' : 'Pick at least one day type.');
+      }
       return api(routine ? `/routines/${routine.id}` : '/routines', { method: routine ? 'PATCH' : 'POST', body });
     },
     extra: routine && h('button', {
@@ -371,12 +545,26 @@ export function taskForm(ctx, routine, { once = false } = {}) {
 
 export function routinesPanel(ctx, routines) {
   const today = ctx.tasks.today;
+  const days = (s) => `${s.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ')}${s.weekdays ? ` (${s.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : ''}`;
+  const hours = (s) => `${s.showAt}–${s.expiresAt}`;
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  // Today's window for the family, read with the first kid's day types the task is for.
+  const todayWindow = (r) => {
+    const memberId = r.anyKid ? ctx.state.members.find((m) => m.role === 'kid')?.id : r.memberIds[0];
+    const s = familySchedule(r.schedules, ctx.tasks.dayTypes?.[memberId] ?? [], weekday);
+    return s ? `today ${hours(s)}` : 'not today';
+  };
   const describe = (r) => {
-    const when = r.date ? `Once, ${new Date(`${r.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}`
-      : `${r.dayTypes.map((t) => DAY_TYPE_LABEL[t]).join(', ')}${r.weekdays ? ` (${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')})` : ''}`;
+    const schedules = r.schedules ?? [];
+    let when;
+    if (r.date) when = [`Once, ${new Date(`${r.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}`, hours(r)];
+    else if (schedules.length > 2) when = [`${schedules.length} schedules`, todayWindow(r)];
+    else if (schedules.length === 2) when = [schedules.map((s) => `${days(s)} ${hours(s)}`).join(' · ')];
+    else when = [days(r), hours(r)];
+    const differ = [...new Set(schedules.flatMap((s) => s.kids.map((k) => k.memberId)))].map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean);
     const who = r.anyKid ? 'Any kid' : r.memberIds.map((id) => ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
-    return [who, r.kind === 'optional' && CLAIM_LABEL[r.claim], when, `${r.showAt}–${r.expiresAt}`, starsText(r.reward.amount),
-      r.needsApproval && 'needs your OK'].filter(Boolean).join(' · ');
+    return [who, r.kind === 'optional' && CLAIM_LABEL[r.claim], ...when, differ.length && `${differ.join(', ')} ${differ.length === 1 ? 'differs' : 'differ'}`,
+      starsText(r.reward.amount), r.needsApproval && 'needs your OK'].filter(Boolean).join(' · ');
   };
   // A one-off from a past day has done its job.
   const current = routines.filter((r) => !r.date || r.date >= today);

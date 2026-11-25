@@ -112,6 +112,47 @@ test('a parent adds a repeating task and it shows up in today’s tasks', async 
   await expect(page.locator('.kidc', { hasText: 'Milo' })).toContainText('Brush teeth');
 });
 
+test('a parent saves a task with two schedules and sees which one applied today', async ({ page, admin }) => {
+  await ensureMember(admin, { name: 'Ottilie', pin: '8642' });
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Floss');
+  await pickOnly(form, 'Ottilie');
+  const types = form.getByRole('group', { name: 'Day types' });
+  for (const type of ['Work', 'Weekend', 'Holiday']) await types.getByRole('button', { name: type }).click();
+  await form.getByLabel('Shows at').fill('00:00');
+  await form.getByLabel('Gone at').fill('23:59');
+
+  // The days split: the weekday types stay, Weekend and Holiday move to a new card with the same times.
+  await form.getByRole('button', { name: '＋ Add another schedule' }).click();
+  const first = form.getByRole('region', { name: 'Schedule: School days and work days' });
+  const second = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await expect(first.getByLabel('Gone at')).toHaveValue('23:59');
+  await expect(second.getByLabel('Gone at')).toHaveValue('23:59');
+  // A day type the other card has shows dashed.
+  await expect(second.getByRole('button', { name: /^🏫 School/ })).toHaveClass(/taken/);
+  await second.getByLabel('Gone at').fill('23:58');
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+
+  const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
+  await expect(list.locator('.item', { hasText: 'Floss' })).toContainText('Ottilie · School, Work 00:00–23:59 · Weekend, Holiday 00:00–23:58 · ★');
+
+  // Opening it again shows the two cards.
+  await list.getByRole('button', { name: 'Edit Floss' }).click();
+  await expect(form.getByRole('region', { name: /^Schedule: / })).toHaveCount(2);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+
+  await openSection(page, 'Today');
+  const lane = page.locator('.kidc', { hasText: 'Ottilie' });
+  await lane.getByRole('button', { name: 'Which schedule: Floss' }).click();
+  await expect(lane.locator('.why-pop')).toContainText(/School days and work days|Weekends and holidays/);
+  await expect(lane.locator('.why-pop')).toContainText('so Floss runs');
+});
+
 test('an open task has no icon until Gone at; later and missed show theirs in the state colour', async ({ page, admin, devices }) => {
   // The run's family lives where it's about noon, so these times are past, future and past.
   const juno = await ensureMember(admin, { name: 'Juno', pin: '3141' });

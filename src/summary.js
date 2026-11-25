@@ -62,7 +62,7 @@ export function buildSummary(app, household, today = dateIn(household.timezone, 
   }
   for (const k of kids) {
     const planned = plannedRoutines(db, household.id, tomorrow).filter((p) => p.memberId === k.id);
-    if (planned.length) lines.push(`- ${k.name}: ${planned.length} ${planned.length === 1 ? 'task' : 'tasks'}, from ${planned[0].routine.show_at} (${planned.slice(0, 3).map((p) => p.routine.title).join(', ')}${planned.length > 3 ? ', …' : ''})`);
+    if (planned.length) lines.push(`- ${k.name}: ${planned.length} ${planned.length === 1 ? 'task' : 'tasks'}, from ${planned[0].schedule.showAt} (${planned.slice(0, 3).map((p) => p.routine.title).join(', ')}${planned.length > 3 ? ', …' : ''})`);
   }
 
   return { title: `${household.name}: tomorrow and today`, body: lines.join('\n').trim(), date: today };
