@@ -3,7 +3,7 @@ import { recordAudit } from '../audit.js';
 import { addDays } from '../calendar.js';
 import { notify } from '../notify.js';
 import { settleAfterTaskChange, settleDay } from '../rewards.js';
-import { householdOf, LATE_MARK_DAYS, materialize, publicTask, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
+import { householdOf, LATE_MARK_DAYS, materialize, publicTask, scheduleFor, schedulesOf, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
 
 export const rewardSchema = {
@@ -129,12 +129,29 @@ export default async function taskRoutes(app) {
     const now = app.now();
     const members = db.prepare('SELECT id FROM members WHERE household_id = ?').all(householdId);
     const tasks = db.prepare('SELECT * FROM tasks WHERE household_id = ? AND date = ? ORDER BY show_at, expires_at, title').all(householdId, date);
+    // Parents see which schedule gave a task its times, only on routines with more than one.
+    const routines = new Map();
+    const whichSchedule = (t) => {
+      if (!t.routine_id || t.kind !== 'required') return null;
+      if (!routines.has(t.routine_id)) {
+        const routine = db.prepare('SELECT * FROM routines WHERE id = ? AND household_id = ?').get(t.routine_id, householdId);
+        routines.set(t.routine_id, routine && !routine.once_date ? { routine, schedules: schedulesOf(db, routine.id) } : null);
+      }
+      const r = routines.get(t.routine_id);
+      if (!r || r.schedules.length < 2) return null;
+      const s = scheduleFor(db, r.routine, t.date, t.member_id, r.schedules);
+      if (!s) return null;
+      return { schedule: {
+        card: { dayTypes: s.family.dayTypes, weekdays: s.family.weekdays }, own: s.own, matched: s.matched,
+        dayTypes: s.dayTypes, weekdays: s.weekdays, showAt: s.showAt, expiresAt: s.expiresAt,
+      } };
+    };
     return {
       now: new Date(now).toISOString(),
       today,
       date,
       dayTypes: Object.fromEntries(members.map((m) => [m.id, dayTypesFor(db, householdId, date, m.id)])),
-      tasks: tasks.map((t) => publicTask(t, now)),
+      tasks: tasks.map((t) => ({ ...publicTask(t, now), ...(isParent(request.member ?? {}) && whichSchedule(t)) })),
     };
   });
 
