@@ -350,10 +350,8 @@ function kidCard(d, m, error) {
 function yesterdayList(d, error) {
   const tasks = (d.ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
   if (!tasks.length) return null;
-  const missed = tasks.filter((t) => t.state === 'missed').length;
   const open = unfolded.has('yesterday');
   return h('div', { class: 'yesterday' },
-    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
     foldLine(unfolded, 'yesterday', tasks.length, yesterdayFold, d.ctx.rerender),
     open && d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
       h('div', { class: 'row' }, avatar(m, 'avatar-sm'), h('b', {}, m.name)),
