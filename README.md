@@ -77,7 +77,7 @@ flowchart TD
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
 - **Tries are limited per address:** setup and joining 10 per 15 minutes, pairing 30 per 15 minutes, sending invites 20 per 15 minutes, opening one, asking for its code, checking it or accepting 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
 - **Five wrong PINs lock that person for a minute.**
-- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk.
+- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk. It lays the day out like the family screen, the kids in lanes, but nothing on it can be tapped, and a lane too full for the wall shows "+N more" instead of scrolling.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
 - **The super admin runs the server.** That's the first family's first admin, set at setup or on upgrade. Only they see Settings › Families, where they invite another family by email. It never shows them another family's people, tasks or events, and Claude can't act for them there.
 - **An invite link** is `<origin>/#/invite/<token>`, emailed to the invited address and never shown in the app. It works once, for 7 days, until revoked. The server keeps only the token's hash.
@@ -96,7 +96,7 @@ flowchart TD
 | `POST /api/v1/devices/join` | open | A new device asks to join and gets a code |
 | `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people, as the family screen or as a wall display |
 | `POST /api/v1/devices/request` | known device, or open for the claim | Ask for one more person, or claim the first admin device from home |
-| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days, kids' progress and stars, countdowns, weather |
+| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days with their labels, each kid's tasks, progress and stars, the job board, countdowns, weather |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
 | `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |

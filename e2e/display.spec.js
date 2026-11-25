@@ -1,4 +1,4 @@
-import { addLaterTask, addTask, call, ensureMember, expect, openSettings, test, today } from './fixtures.js';
+import { addJob, addLaterTask, addTask, call, ensureMember, expect, openSettings, test, today } from './fixtures.js';
 
 const FULL_HD = { viewport: { width: 1920, height: 1080 } };
 
@@ -10,6 +10,9 @@ test('a wall display shows its code, an admin approves it, and it keeps itself c
 
   // Nobody touches the display: it asks to join by itself and shows a code.
   const wall = await devices.blank(FULL_HD);
+  const errors = [];
+  wall.on('pageerror', (e) => errors.push(String(e)));
+  wall.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await wall.goto('/display');
   await expect(wall.getByRole('heading', { name: 'Set up this display' })).toBeVisible();
   await expect(wall.getByRole('status')).toHaveText('Connected to Family Flow. Waiting for an admin to approve.');
@@ -33,22 +36,28 @@ test('a wall display shows its code, an admin approves it, and it keeps itself c
   await expect(card).toContainText('Nobody signs in there');
   await expect(card.getByRole('button', { name: 'Allow' })).toHaveCount(0);
 
-  // It fills in by itself, at full HD with nothing scrolled or cut off.
+  // It fills in by itself, in the family screen's layout, at full HD with nothing scrolled or cut off.
   const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
   await expect(todayPanel).toContainText('Sable’s recital');
-  const junoRow = wall.getByRole('region', { name: 'Kids today' }).locator('.kid', { hasText: 'Sable' });
-  await expect(junoRow).toContainText('Sable · 0 of 1');
-  await expect(junoRow).toContainText('Next: Pack the violin');
-  // A wall can't be tapped: what opens later is a quiet count, not a link.
+  await expect(wall.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening)$/);
+  const lane = wall.getByRole('region', { name: 'Tasks' }).getByRole('region', { name: 'Sable' });
+  await expect(lane.locator('.lane-who')).toHaveText(/Sable.*0 of 1/);
+  await expect(lane.locator('.tk', { hasText: 'Pack the violin' })).toContainText(/Closes in/);
+  await expect(lane).toContainText('★');
+  // A wall can't be tapped: what opens later is a quiet count, not a fold.
   await addLaterTask(admin, juno, 'Practise scales');
-  await expect(junoRow.locator('.kid-later')).toHaveText(/· 1 upcoming$/);
-  await expect(junoRow.getByRole('button')).toHaveCount(0);
-  // Stars, read-only, where the shopping card was.
-  const stars = wall.locator('.stars');
-  await expect(stars).toContainText('Stars');
-  await expect(stars.locator('.star-row', { hasText: 'Sable' })).toContainText('★');
+  await expect(lane.locator('.tally')).toHaveText('1 upcoming');
+  await expect(lane.getByRole('button')).toHaveCount(0);
+  // The job board sits in the well, read-only.
+  await addJob(admin, [juno], 'Sweep the porch', { requiredFirst: false });
+  const jobs = wall.getByRole('region', { name: 'Job board' });
+  await expect(jobs.locator('.job', { hasText: 'Sweep the porch' })).toContainText('For Sable');
+  await expect(jobs.getByRole('button')).toHaveCount(0);
   await expect(wall.getByText(/^Shopping/)).toHaveCount(0);
+  // Nothing on the wall is a control.
+  await expect(wall.locator('button, a, input')).toHaveCount(0);
   expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
+  expect(errors).toEqual([]);
 
   // A change elsewhere shows up without a reload.
   await call(admin, 'POST', '/events', { title: 'Sable’s bake sale', allDay: true, startDate: date, endDate: date, memberIds: [juno.id] });
@@ -96,6 +105,17 @@ test('a display goes dark for the night, and keeps its last data when the server
   }
   await expect(todayPanel).toBeVisible();
 
+  // An admin sets the display's theme: it shows without a reload.
+  const { device } = await call(wall.request, 'GET', '/session');
+  try {
+    await call(admin, 'PATCH', `/devices/${device.id}`, { theme: 'dark' });
+    await expect(wall.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(todayPanel).toBeVisible();
+  } finally {
+    await call(admin, 'PATCH', `/devices/${device.id}`, { theme: 'system' });
+  }
+  await expect(wall.locator('html')).toHaveAttribute('data-theme', 'light');
+
   // The server goes away: the last data stays, with a warning.
   await wall.route('**/api/v1/display', (route) => route.abort());
   await call(admin, 'POST', '/events', { title: 'Sable’s late event', allDay: true, startDate: date, endDate: date, memberIds: [] });
@@ -104,9 +124,15 @@ test('a display goes dark for the night, and keeps its last data when the server
   await expect(todayPanel).not.toContainText('Sable’s late event');
 });
 
-test('with six kids the wall shows them two across, every row inside its panel', async ({ admin, devices }) => {
-  const names = ['Alder', 'Birch', 'Cedar', 'Hazel', 'Larch', 'Maple'];
-  for (const [i, name] of names.entries()) await ensureMember(admin, { name, pin: `${7100 + i}` });
+test('with six kids the wall shows three lanes across, every lane inside its panel', async ({ admin, devices }) => {
+  const names = ['Alder', 'Birch', 'Cedar', 'Hazel', 'Larch', 'Wilhelmina'];
+  const kids = [];
+  for (const [i, name] of names.entries()) kids.push(await ensureMember(admin, { name, pin: `${7100 + i}` }));
+  // More than a lane holds, one of them missed: the missed one stays in sight, the open ones make way.
+  const date = await today(admin);
+  const wilhelmina = kids.at(-1);
+  await call(admin, 'POST', '/tasks', { memberId: wilhelmina.id, date, title: 'Feed the hens', icon: '🐔', showAt: '00:00', expiresAt: '00:01', reward: { amount: 2 }, needsApproval: false });
+  for (let i = 1; i <= 8; i += 1) await addTask(admin, wilhelmina, `Chore ${i}`);
   const wall = await devices.blank(FULL_HD);
   // The test family has many kids; the wall gets just these six.
   await wall.route('**/api/v1/display', async (route) => {
@@ -122,13 +148,19 @@ test('with six kids the wall shows them two across, every row inside its panel',
   const code = (await wall.locator('.code').textContent()).replace(/\s/g, '');
   await call(admin, 'POST', '/devices/pair', { code, display: true });
 
-  const panel = wall.getByRole('region', { name: 'Kids today' });
-  await expect(panel.locator('.kid')).toHaveCount(6);
-  expect(await panel.locator('.kid-rows').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2);
+  const panel = wall.getByRole('region', { name: 'Tasks' });
+  await expect(panel.locator('.lane')).toHaveCount(6);
+  expect(await panel.locator('.lanes').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3);
   const bottom = await panel.evaluate((el) => el.getBoundingClientRect().bottom);
-  for (const b of await panel.locator('.kid').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().bottom))) expect(b).toBeLessThanOrEqual(bottom);
-  await expect(wall.locator('.stars.compact .star-row')).toHaveCount(6);
-  // Names and counts show whole: nothing cut to an ellipsis.
-  for (const el of await wall.locator('.kid-head .clip, .star-row .clip').all()) expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth), await el.textContent()).toBe(true);
+  for (const b of await panel.locator('.lane').evaluateAll((lanes) => lanes.map((l) => l.getBoundingClientRect().bottom))) expect(b).toBeLessThanOrEqual(bottom);
+  // A lane never scrolls: what doesn't fit becomes "+N more".
+  for (const el of await panel.locator('.lane').all()) expect(await el.evaluate((n) => n.scrollHeight <= n.clientHeight + 1)).toBe(true);
+  const lane = panel.getByRole('region', { name: 'Wilhelmina' });
+  await expect(lane.locator('.tk', { hasText: 'Feed the hens' })).toContainText('Missed');
+  await expect(lane.locator('.more')).toHaveText(/^\+\d+ more$/);
+  // Names show whole, on one line: never cut to an ellipsis or broken mid-word.
+  for (const el of await panel.locator('.lane-name').all()) {
+    expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth && n.getClientRects().length === 1 && n.offsetHeight < 1.5 * parseFloat(getComputedStyle(n).lineHeight)), await el.textContent()).toBe(true);
+  }
   expect(await wall.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
 });
