@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from './audit.js';
-import { householdOf, publicTask, routineMemberIds, runsOn, todayFor } from './tasks.js';
+import { householdOf, publicTask, routineMemberIds, scheduleFor, todayFor } from './tasks.js';
 import { zonedToUtc } from './time.js';
 
 const isParent = (m) => m.role === 'admin' || m.role === 'parent';
 
-/** A job's window on `date`, as UTC instants. */
-function windowOf(db, routine, date) {
+/** A job's window on `date` for one member, as UTC instants, or null when no schedule runs it. */
+function windowOf(db, routine, date, memberId) {
+  const schedule = scheduleFor(db, routine, date, memberId);
+  if (!schedule) return null;
   const { timezone } = householdOf(db, routine.household_id);
   const at = (time) => Date.parse(new Date(zonedToUtc(date, time, timezone)).toISOString());
-  return { show: at(routine.show_at), expires: at(routine.expires_at) };
+  return { show: at(schedule.showAt), expires: at(schedule.expiresAt) };
 }
 
 /** Required tasks of the day that are open now and not done. They keep the board closed. */
@@ -33,8 +35,8 @@ export function heldJob(db, memberId, date, now) {
  * (they hold another job). Null when it's not theirs today or its window closed.
  */
 function jobFor(db, routine, member, date, now, ctx) {
-  if (!ctx.memberIds.includes(member.id) || !runsOn(db, routine, date, member.id)) return null;
   const win = ctx.window;
+  if (!ctx.memberIds.includes(member.id) || !win) return null;
   if (now >= win.expires) return null;
   const rows = ctx.rows.filter((t) => active(t, now));
   const mine = rows.find((t) => t.member_id === member.id);
@@ -72,7 +74,7 @@ export function boardFor(app, member) {
   for (const routine of db.prepare("SELECT * FROM routines WHERE household_id = ? AND kind = 'optional' ORDER BY reward_amount DESC, title").all(member.household_id)) {
     const job = jobFor(db, routine, member, date, now, {
       memberIds: routineMemberIds(db, routine),
-      window: windowOf(db, routine, date),
+      window: windowOf(db, routine, date, member.id),
       rows: db.prepare('SELECT * FROM tasks WHERE routine_id = ? AND date = ?').all(routine.id, date),
       requiredLeft: left,
       held,
@@ -101,7 +103,7 @@ export function takeJob(app, routine, member) {
   const { db } = app;
   const now = app.now();
   const date = todayFor(app, member.household_id);
-  const win = windowOf(db, routine, date);
+  const win = windowOf(db, routine, date, member.id);
   const job = jobFor(db, routine, member, date, now, {
     memberIds: routineMemberIds(db, routine),
     window: win,

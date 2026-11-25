@@ -12,9 +12,19 @@ on:
         type: string
         required: true
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the APK to, e.g. v0.1.40. Leave empty for an artifact only.
+        type: string
+        required: false
 
 permissions:
   contents: read
+
+# Only PR runs share a group, so a new push cancels the stale build. Release builds never cancel.
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build:

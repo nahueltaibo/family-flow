@@ -85,8 +85,8 @@ test('a parent ticks a task for a kid', async ({ page, admin, devices }) => {
 test('a parent adds a repeating task and it shows up in today’s tasks', async ({ page }) => {
   await page.goto('/');
   await openSection(page, 'Routines');
-  // Today has its own Add a task, so wait for Routines before clicking.
-  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  // Today has its own Tasks heading and + Add a task, so wait for the Routines button.
+  await expect(page.getByRole('button', { name: 'Add a task', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add a task' }).click();
   const form = page.locator('form.subform');
   await form.getByLabel('What', { exact: true }).fill('Brush teeth');
@@ -110,6 +110,98 @@ test('a parent adds a repeating task and it shows up in today’s tasks', async 
 
   await openSection(page, 'Today');
   await expect(page.locator('.kidc', { hasText: 'Milo' })).toContainText('Brush teeth');
+});
+
+test('a parent saves a task with two schedules and sees which one applied today', async ({ page, admin }) => {
+  await ensureMember(admin, { name: 'Ottilie', pin: '8642' });
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Floss');
+  await pickOnly(form, 'Ottilie');
+  const types = form.getByRole('group', { name: 'Day types' });
+  for (const type of ['Work', 'Weekend', 'Holiday']) await types.getByRole('button', { name: type }).click();
+  await form.getByLabel('Shows at').fill('00:00');
+  await form.getByLabel('Gone at').fill('23:59');
+
+  // The days split: the weekday types stay, Weekend and Holiday move to a new card with the same times.
+  await form.getByRole('button', { name: '＋ Add another schedule' }).click();
+  const first = form.getByRole('region', { name: 'Schedule: School days and work days' });
+  const second = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await expect(first.getByLabel('Gone at')).toHaveValue('23:59');
+  await expect(second.getByLabel('Gone at')).toHaveValue('23:59');
+  // A day type the other card has shows dashed.
+  await expect(second.getByRole('button', { name: /^🏫 School/ })).toHaveClass(/taken/);
+  await second.getByLabel('Gone at').fill('23:58');
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+
+  const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
+  await expect(list.locator('.item', { hasText: 'Floss' })).toContainText('Ottilie · School, Work 00:00–23:59 · Weekend, Holiday 00:00–23:58 · ★');
+
+  // Opening it again shows the two cards.
+  await list.getByRole('button', { name: 'Edit Floss' }).click();
+  await expect(form.getByRole('region', { name: /^Schedule: / })).toHaveCount(2);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+
+  await openSection(page, 'Today');
+  const lane = page.locator('.kidc', { hasText: 'Ottilie' });
+  await lane.getByRole('button', { name: 'Which schedule: Floss' }).click();
+  await expect(lane.locator('.why-pop')).toContainText(/School days and work days|Weekends and holidays/);
+  await expect(lane.locator('.why-pop')).toContainText('so Floss runs');
+});
+
+test('a kid gets their own schedule, overlaps are refused, and one card turns back into the simple form', async ({ page, admin }) => {
+  await ensureMember(admin, { name: 'Ottilie', pin: '8642' });
+  await ensureMember(admin, { name: 'Fenna', pin: '7531' });
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Water plants');
+  await pickOnly(form, 'Ottilie');
+  await form.getByRole('group', { name: 'Who' }).getByRole('button', { name: 'Fenna' }).click();
+  for (const type of ['Work', 'Weekend', 'Holiday']) await form.getByRole('group', { name: 'Day types' }).getByRole('button', { name: type }).click();
+  await form.getByLabel('Shows at').fill('00:00');
+  await form.getByLabel('Gone at').fill('23:59');
+  await form.getByRole('button', { name: '＋ Add another schedule' }).click();
+
+  // School on both cards, both on Monday: the server refuses the clash.
+  const school = form.getByRole('region', { name: 'Schedule: School days and work days' });
+  await school.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  const weekendCard = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await weekendCard.getByRole('button', { name: /^🏫 School/ }).click();
+  const both = form.getByRole('region', { name: 'Schedule: School days, weekends and holidays' });
+  await both.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form.getByRole('alert')).toHaveText('School is in two schedules. Move it to one, or pick weekdays to split it.');
+  const clashing = form.getByRole('region', { name: 'Schedule: School days, weekends and holidays · Mon' });
+  await clashing.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  await form.getByRole('region', { name: 'Schedule: School days, weekends and holidays' }).getByRole('button', { name: /^🏫 School/ }).click();
+  await form.getByRole('region', { name: 'Schedule: School days and work days · Mon' }).getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+
+  // Fenna gets her own times in the weekend card.
+  const weekend = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await weekend.getByRole('button', { name: '🧒 Different for one kid' }).click();
+  await weekend.getByRole('group', { name: /^Which kid differs/ }).getByRole('button', { name: 'Fenna' }).click();
+  await expect(weekend.getByLabel('Fenna: gone at')).toHaveValue('23:59');
+  await weekend.getByLabel('Fenna: gone at').fill('12:00');
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+  const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
+  await expect(list.locator('.item', { hasText: 'Water plants' })).toContainText('Fenna differs');
+
+  // Removing a card and Fenna's own schedule leaves one plain schedule: the simple form.
+  await list.getByRole('button', { name: 'Edit Water plants' }).click();
+  await form.getByRole('button', { name: 'Remove Weekends and holidays' }).click();
+  await expect(form.getByRole('region', { name: /^Schedule: / })).toHaveCount(0);
+  await expect(form.getByRole('group', { name: 'Day types' })).toBeVisible();
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+  await expect(list.locator('.item', { hasText: 'Water plants' })).not.toContainText('differs');
 });
 
 test('an open task has no icon until Gone at; later and missed show theirs in the state colour', async ({ page, admin, devices }) => {
@@ -163,18 +255,24 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   expect(await asked).toBe('Mark “Sort the socks” done for Tansy? It’s past Gone at, and Tansy still gets ★ 4.');
   await expect(page.getByRole('button', { name: 'Mark done: Sort the socks for Tansy' })).toBeHidden();
 
-  // Yesterday's missed task waits under today's, and can be marked done and undone there.
+  // Yesterday's missed task waits folded under today's, and can be marked done and undone there.
   const past = page.locator('.yesterday');
-  await expect(past.getByRole('heading', { name: 'Yesterday · 1 missed' })).toBeVisible();
+  await expect(past.getByRole('heading')).toHaveCount(0);
+  await expect(past.locator('.tk')).toHaveCount(0);
+  await past.getByRole('button', { name: '🕘 1 from yesterday · show' }).click();
+  await expect(past.getByRole('button', { name: '🕘 1 from yesterday · hide' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Fold the towels')).toHaveCount(0);
   await past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' }).click();
   const row = past.locator('.tk', { hasText: 'Water the fern' });
   await expect(row.locator('.state-line')).toContainText('Done · approved · after Gone at');
-  await expect(past.getByRole('heading', { name: 'Yesterday', exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Undo: Water the fern for Tansy' }).click();
   await expect(past.getByRole('button', { name: 'Mark done: Water the fern for Tansy' })).toBeVisible();
+  // It stays open through those redraws, and Hide folds it again.
+  await past.getByRole('button', { name: '🕘 1 from yesterday · hide' }).click();
+  await expect(past.locator('.tk')).toHaveCount(0);
 
   await kid.reload();
+  await expect(kid.locator('.yesterday')).toHaveCount(0);
   await expect(await doneCard(kid, 'Sort the socks')).toContainText('Done · approved · after Gone at');
   await openSection(page, 'Activity');
   await expect(page.getByText('Dana marked “Sort the socks” done for Tansy, after Gone at')).toBeVisible();

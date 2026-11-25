@@ -80,7 +80,7 @@ test('the family screen at 1280×800: the parent grid, each kid’s stars, and a
   await expect(screen.getByRole('complementary', { name: 'Now' }).locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
   await expect(screen.getByText('Family Screen · no sign-in')).toBeVisible();
   const events = screen.getByRole('region', { name: /^(Today|Tonight)$/ });
-  const tasks = screen.getByRole('region', { name: /^(This morning|This afternoon|This evening|Before bed)$/ });
+  const tasks = screen.getByRole('region', { name: 'Tasks', exact: true });
   await expect(events).toBeVisible();
   await expect(tasks).toBeVisible();
   const [e, t] = [await events.boundingBox(), await tasks.boundingBox()];

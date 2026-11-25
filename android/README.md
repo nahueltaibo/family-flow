@@ -38,7 +38,7 @@ The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-
 
 The [Android workflow](../.github/workflows/android.yml) builds it on every PR that touches `android/` or `web/icons/`, and uploads the APK as the `family-flow-android` artifact. Set the repository variable `FAMILY_FLOW_URL` to change the address it bakes in.
 
-Every release that [CI](../.github/workflows/ci.yml) makes on main also carries the APK as `family-flow.apk`, with the release's version in it. The newest one is always at `https://github.com/nahueltaibo/family-flow/releases/latest/download/family-flow.apk`. The repo is private, so a phone needs to be signed in to GitHub to download it.
+Every release that [CI](../.github/workflows/ci.yml) makes on main also carries the APK as `family-flow.apk`. A release that doesn't touch `android/` or `web/icons/` copies the previous release's APK instead of building one, so it keeps that version. After changing `FAMILY_FLOW_URL` or the signing secrets, run the Android workflow by hand with the newest tag. The newest one is always at `https://github.com/nahueltaibo/family-flow/releases/latest/download/family-flow.apk`. The repo is private, so a phone needs to be signed in to GitHub to download it.
 
 ## Sign it
 

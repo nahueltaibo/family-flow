@@ -3,7 +3,7 @@
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
-import { action, clock, doneFold, foldLine, laterFold, myTasksPanel, starsText, stateLine, status, summarize, taskForm } from './tasks.js';
+import { action, clock, doneFold, foldLine, laterFold, myTasksPanel, scheduleName, starsText, stateLine, status, summarize, taskForm, whyText } from './tasks.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const DAYS_AHEAD = 6;
@@ -34,13 +34,6 @@ export function greeting(now, tz) {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-/** The tasks panel's title: it follows the clock, so it never says morning at four. */
-export function tasksTitle(now, night, tz) {
-  if (night) return 'Before bed';
-  const hour = Number(hhmm(now, tz).slice(0, 2));
-  return hour < 12 ? 'This morning' : hour < 17 ? 'This afternoon' : 'This evening';
-}
-
 /**
  * Everything waiting on a parent, oldest first within each kind: tasks to approve,
  * rewards asked for, then people and screens asking to join (admins only get devices).
@@ -54,6 +47,9 @@ export function needsList({ tasks, requests, devices, members }) {
     ...devices.filter((d) => d.shared === 'pending').map((d) => ({ kind: 'screen', id: d.id, device: d })),
   ];
 }
+
+/** The line yesterday's tasks fold behind on a parent's Today. */
+export const yesterdayFold = (n, open) => `🕘 ${n} from yesterday · ${open ? 'hide' : 'show'}`;
 
 /** The line the day's finished events fold behind, when the day doesn't fit. */
 export const earlierFold = (n) => `↑ ${n} earlier ${n === 1 ? 'event' : 'events'} · show`;
@@ -276,11 +272,13 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
 
 // --- Kids' tasks -----------------------------------------------------------------
 
-// Which kid's folds are open, which kid the phone's pill pair shows, and whether
+// Which kid's folds and Yesterday are open, which kid the phone's pill pair shows, and whether
 // the day's earlier events were shown.
 const unfolded = new Set();
 let pickedKid = null;
 let earlierShown = false;
+// Which tasks' "?" a parent opened.
+const whyOpen = new Set();
 
 /** One task's row and the buttons a parent gets for it, shared by today's cards and Yesterday. */
 function taskRows(d, m, error) {
@@ -305,14 +303,24 @@ function taskRows(d, m, error) {
     onclick: (event) => confirm(`Delete “${t.title}”?`) && run(() => api(`/tasks/${t.id}`, { method: 'DELETE' }))(event),
   }, '✕');
   const kind = (t) => (t.state === 'done' ? 'done' : t.state === 'missed' ? 'missed' : t.state === 'upcoming' ? 'later' : 'open');
+  // Only a parent's payload carries `schedule`, and only for routines with more than one.
+  const why = (t) => t.schedule && h('button', {
+    class: 'qm', type: 'button', 'aria-label': `Which schedule: ${t.title}`, 'aria-expanded': String(whyOpen.has(t.id)), title: 'Which schedule',
+    onclick: () => { if (whyOpen.has(t.id)) whyOpen.delete(t.id); else whyOpen.add(t.id); d.ctx.rerender(); },
+  }, '?');
+  const whyPop = (t) => t.schedule && whyOpen.has(t.id) && h('span', { class: 'why-pop' },
+    h('b', { class: 'block' }, scheduleName(t.schedule.card)),
+    h('span', { class: 'block' }, whyText(t, m.name, d.tz)),
+    h('button', { class: 'link-btn', type: 'button', onclick: () => d.ctx.openForm(`routine:${t.routineId}`, 'routines') }, 'Change the schedule'));
   const row = (t) => {
     const k = kind(t);
     // Delete sits before the tick, so the tick is always the row's last, right-hand button.
     const buttons = { open: [remove(t), markDone(t)], later: [remove(t)], missed: [markDone(t)], done: [undo(t)] }[k];
     return h('div', { class: 'tk', 'data-s': k },
       h('span', { class: 'tk-icon', 'aria-hidden': 'true' }, t.icon || '⭐'),
-      h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t)),
-        stateLine(k === 'done' || k === 'missed' ? k : null, `${status(t, d.tz)} · ${starsText(t.reward.amount)}`, 'muted small')),
+      h('span', { class: 'tk-body' }, h('b', { class: 'block' }, title(t), why(t)),
+        stateLine(k === 'done' || k === 'missed' ? k : null, `${status(t, d.tz)} · ${starsText(t.reward.amount)}`, 'muted small'),
+        whyPop(t)),
       h('span', { class: 'tk-buttons' }, ...buttons));
   };
   return row;
@@ -347,10 +355,10 @@ function kidCard(d, m, error) {
 function yesterdayList(d, error) {
   const tasks = (d.ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
   if (!tasks.length) return null;
-  const missed = tasks.filter((t) => t.state === 'missed').length;
+  const open = unfolded.has('yesterday');
   return h('div', { class: 'yesterday' },
-    h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
-    d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
+    foldLine(unfolded, 'yesterday', tasks.length, yesterdayFold, d.ctx.rerender),
+    open && d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
       h('div', { class: 'row' }, avatar(m, 'avatar-sm'), h('b', {}, m.name)),
       tasks.filter((t) => t.memberId === m.id).map(taskRows(d, m, error)))));
 }
@@ -361,7 +369,7 @@ function tasksPanel(d, { phone = false } = {}) {
   const people = ctx.state.members.filter((m) => ctx.tasks.tasks.some((t) => t.memberId === m.id));
   if (!people.some((m) => m.id === pickedKid)) pickedKid = people[0]?.id ?? null;
   const shown = phone ? people.filter((m) => m.id === pickedKid) : people;
-  const title = tasksTitle(d.now, d.night, d.tz);
+  const title = 'Tasks';
   const pills = phone && people.length > 1 && kidSwitch(people, ctx.tasks.tasks, pickedKid, (id) => { pickedKid = id; ctx.rerender(); });
   return h('section', { class: 'dash-card dash-panel dash-tasks', 'aria-label': title },
     cluster({ class: 'dash-panel-head' },
