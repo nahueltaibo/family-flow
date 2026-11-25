@@ -55,6 +55,9 @@ export function needsList({ tasks, requests, devices, members }) {
   ];
 }
 
+/** The line yesterday's tasks fold behind on a parent's Today. */
+export const yesterdayFold = (n, open) => `🕘 ${n} from yesterday · ${open ? 'hide' : 'show'}`;
+
 /** The line the day's finished events fold behind, when the day doesn't fit. */
 export const earlierFold = (n) => `↑ ${n} earlier ${n === 1 ? 'event' : 'events'} · show`;
 
@@ -276,7 +279,7 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
 
 // --- Kids' tasks -----------------------------------------------------------------
 
-// Which kid's folds are open, which kid the phone's pill pair shows, and whether
+// Which kid's folds and Yesterday are open, which kid the phone's pill pair shows, and whether
 // the day's earlier events were shown.
 const unfolded = new Set();
 let pickedKid = null;
@@ -348,9 +351,11 @@ function yesterdayList(d, error) {
   const tasks = (d.ctx.tasks.yesterday?.tasks ?? []).filter((t) => t.state === 'missed' || t.afterGoneAt);
   if (!tasks.length) return null;
   const missed = tasks.filter((t) => t.state === 'missed').length;
+  const open = unfolded.has('yesterday');
   return h('div', { class: 'yesterday' },
     h('h3', {}, missed ? `Yesterday · ${missed} missed` : 'Yesterday'),
-    d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
+    foldLine(unfolded, 'yesterday', tasks.length, yesterdayFold, d.ctx.rerender),
+    open && d.ctx.state.members.filter((m) => tasks.some((t) => t.memberId === m.id)).map((m) => h('div', { class: 'yesterday-kid' },
       h('div', { class: 'row' }, avatar(m, 'avatar-sm'), h('b', {}, m.name)),
       tasks.filter((t) => t.memberId === m.id).map(taskRows(d, m, error)))));
 }

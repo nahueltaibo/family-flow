@@ -187,6 +187,7 @@ test('at 1920 px the Yesterday list sits under the kid cards, never over them', 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
   const list = page.locator('.yesterday');
+  await list.getByRole('button', { name: /from yesterday · show$/ }).click();
   await expect(list).toContainText('Oil the hinges');
   // Each card's own bottom: a squeezed grid box can end above cards that spill out of it.
   const bottoms = await page.locator('.kidc').evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().bottom));
