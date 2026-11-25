@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { earlierFold, foldsEarlier, greeting, isNight, needsList, tasksTitle } from '../web/today.js';
+import { earlierFold, foldsEarlier, greeting, isNight, needsList } from '../web/today.js';
 import { doneFold, laterFold } from '../web/tasks.js';
 import { addMemberWithDevice, setUpFamily, testApp } from './helpers.js';
 
@@ -18,10 +18,8 @@ test('night runs from its start past midnight to its end, or within one day', ()
   assert.equal(isNight(at('21:00'), wraps, 'America/Toronto'), false);
 });
 
-test('the greeting and the tasks title follow the clock, and night says Before bed', () => {
+test('the greeting follows the clock', () => {
   assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => greeting(at(t), 'UTC')), ['Good morning', 'Good afternoon', 'Good evening']);
-  assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => tasksTitle(at(t), false, 'UTC')), ['This morning', 'This afternoon', 'This evening']);
-  assert.equal(tasksTitle(at('07:00'), true, 'UTC'), 'Before bed');
 });
 
 test('Needs you lists task approvals, reward requests, then people and screens asking to join', () => {
@@ -49,7 +47,7 @@ test('Needs you lists task approvals, reward requests, then people and screens a
   assert.deepEqual(needsList({ tasks: [], requests: [], devices: [], members }), []);
 });
 
-test('every parent gets the night window for Tonight and Before bed; a kid doesn’t', async () => {
+test('every parent gets the night window for Tonight; a kid doesn’t', async () => {
   const { app } = testApp();
   const { admin } = await setUpFamily(app);
   const parent = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '5678' });
