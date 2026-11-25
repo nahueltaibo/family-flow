@@ -476,6 +476,9 @@ export function taskForm(ctx, routine, { once = false } = {}) {
     claimField.hidden = !optional;
     firstLine.hidden = !optional;
     const isOnce = when.values()[0] === 'once';
+    // An error about a card that's gone would only mislead.
+    const stale = cardsBox.closest('form')?.querySelector('.error');
+    if (stale) stale.hidden = true;
     // Back to one card with no kid of its own: the simple fields again.
     if (scheds.length && !asCards()) { toSimple(scheds[0]); scheds = []; }
     const cards = !isOnce && asCards();

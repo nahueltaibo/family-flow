@@ -153,6 +153,57 @@ test('a parent saves a task with two schedules and sees which one applied today'
   await expect(lane.locator('.why-pop')).toContainText('so Floss runs');
 });
 
+test('a kid gets their own schedule, overlaps are refused, and one card turns back into the simple form', async ({ page, admin }) => {
+  await ensureMember(admin, { name: 'Ottilie', pin: '8642' });
+  await ensureMember(admin, { name: 'Fenna', pin: '7531' });
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a task' }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Water plants');
+  await pickOnly(form, 'Ottilie');
+  await form.getByRole('group', { name: 'Who' }).getByRole('button', { name: 'Fenna' }).click();
+  for (const type of ['Work', 'Weekend', 'Holiday']) await form.getByRole('group', { name: 'Day types' }).getByRole('button', { name: type }).click();
+  await form.getByLabel('Shows at').fill('00:00');
+  await form.getByLabel('Gone at').fill('23:59');
+  await form.getByRole('button', { name: '＋ Add another schedule' }).click();
+
+  // School on both cards, both on Monday: the server refuses the clash.
+  const school = form.getByRole('region', { name: 'Schedule: School days and work days' });
+  await school.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  const weekendCard = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await weekendCard.getByRole('button', { name: /^🏫 School/ }).click();
+  const both = form.getByRole('region', { name: 'Schedule: School days, weekends and holidays' });
+  await both.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form.getByRole('alert')).toHaveText('School is in two schedules. Move it to one, or pick weekdays to split it.');
+  const clashing = form.getByRole('region', { name: 'Schedule: School days, weekends and holidays · Mon' });
+  await clashing.getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+  await form.getByRole('region', { name: 'Schedule: School days, weekends and holidays' }).getByRole('button', { name: /^🏫 School/ }).click();
+  await form.getByRole('region', { name: 'Schedule: School days and work days · Mon' }).getByRole('group', { name: /^Weekdays for/ }).getByLabel('Mon').click();
+
+  // Fenna gets her own times in the weekend card.
+  const weekend = form.getByRole('region', { name: 'Schedule: Weekends and holidays' });
+  await weekend.getByRole('button', { name: '🧒 Different for one kid' }).click();
+  await weekend.getByRole('group', { name: /^Which kid differs/ }).getByRole('button', { name: 'Fenna' }).click();
+  await expect(weekend.getByLabel('Fenna: gone at')).toHaveValue('23:59');
+  await weekend.getByLabel('Fenna: gone at').fill('12:00');
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+  const list = page.locator('section', { has: page.getByRole('heading', { name: 'Tasks', exact: true }) });
+  await expect(list.locator('.item', { hasText: 'Water plants' })).toContainText('Fenna differs');
+
+  // Removing a card and Fenna's own schedule leaves one plain schedule: the simple form.
+  await list.getByRole('button', { name: 'Edit Water plants' }).click();
+  await form.getByRole('button', { name: 'Remove Weekends and holidays' }).click();
+  await expect(form.getByRole('region', { name: /^Schedule: / })).toHaveCount(0);
+  await expect(form.getByRole('group', { name: 'Day types' })).toBeVisible();
+  await form.getByRole('button', { name: 'Save task' }).click();
+  await expect(form).toBeHidden();
+  await expect(list.locator('.item', { hasText: 'Water plants' })).not.toContainText('differs');
+});
+
 test('an open task has no icon until Gone at; later and missed show theirs in the state colour', async ({ page, admin, devices }) => {
   // The run's family lives where it's about noon, so these times are past, future and past.
   const juno = await ensureMember(admin, { name: 'Juno', pin: '3141' });

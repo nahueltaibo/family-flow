@@ -1105,3 +1105,4 @@ html:has(.emoji-dialog[open]) { overflow: hidden; }
 .qm[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .why-pop { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-sunken); font-size: 13px; line-height: 18px; }
 .why-pop .link-btn { align-self: flex-start; min-height: 0; padding: 0; }
+.sched-card .times.two { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
