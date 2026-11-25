@@ -1,5 +1,5 @@
 // Records the app walkthrough as one video: a throwaway server, a made-up family, one clip per step.
-// Captions are spoken by Kokoro when WALKTHROUGH_PYTHON has it, over generated background music.
+// Captions are spoken by Kokoro when WALKTHROUGH_PYTHON has it, over a chiptune loop made by music.js.
 // Run with `npm run walkthrough`. Output goes to the temp dir, never the repo.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,6 +23,7 @@ const CHECKOUT = path.resolve(ROOT, spawnSync('git', ['rev-parse', '--git-common
 const PYTHON = process.env.WALKTHROUGH_PYTHON
   ?? ['Scripts/python.exe', 'bin/python'].map((p) => path.resolve(CHECKOUT, '../pagecast/.venv', p)).find(existsSync) ?? 'none';
 const VOICE = process.env.WALKTHROUGH_VOICE ?? 'af_heart';
+const MUSIC_VOLUME = Number(process.env.WALKTHROUGH_MUSIC ?? 0.2);
 
 // Another server on the port would get recorded instead of this one's empty family.
 await new Promise((resolve, reject) => {
@@ -146,18 +147,18 @@ function join(steps) {
   console.log(`Video${music ? ' with music' : ''}: ${final}`);
 }
 
-/** Mixes generated music under the voice, dipping it while someone speaks. Copies the video as is without Python. */
+/** Mixes the generated chiptune under the voice, ducking it hard while someone speaks. */
 function addMusic(joined, final) {
   const seconds = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', joined]).stdout.toString());
   const track = path.join(OUT, 'music.wav');
-  if (PYTHON === 'none' || !existsSync(PYTHON) || spawnSync(PYTHON, [path.join(HERE, 'music.py'), String(seconds), track]).status !== 0) {
+  if (spawnSync(process.execPath, [path.join(HERE, 'music.js'), String(seconds), track], { stdio: 'inherit' }).status !== 0) {
     run(['-y', '-i', joined, '-c', 'copy', '-movflags', '+faststart', final]);
     return false;
   }
   const mix = [
-    '[1:a]volume=0.16,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[m]',
+    `[1:a]volume=${MUSIC_VOLUME},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[m]`,
     '[0:a]asplit[v1][v2]',
-    '[m][v1]sidechaincompress=threshold=0.015:ratio=8:attack=30:release=600[md]',
+    '[m][v1]sidechaincompress=threshold=0.01:ratio=14:attack=20:release=450[md]',
     '[v2][md]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[a]',
   ].join(';');
   run(['-y', '-i', joined, '-i', track, '-filter_complex', mix, '-map', '0:v', '-map', '[a]',
