@@ -51,7 +51,7 @@ test('More opens a picker by group; search, keyboard and Escape work, and the pi
   await search.fill('unicorn');
   await expect(picker).toContainText('Nothing for “unicorn”');
   await search.fill('hamster');
-  await expect(picker.getByRole('status')).toHaveText('1 matches “hamster”');
+  await expect(picker.getByRole('status')).toHaveText('1 match “hamster”');
   await page.keyboard.press('Enter');
   await expect(picker).toHaveCount(0);
 

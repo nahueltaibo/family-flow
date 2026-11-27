@@ -6,17 +6,17 @@ let dialogCount = 0;
 
 const unique = (list) => [...new Set(list.filter(Boolean))];
 
+/** Icons from `items`, most used first. */
+const byUse = (items) => {
+  const counts = new Map();
+  for (const { icon } of items) if (icon) counts.set(icon, (counts.get(icon) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([icon]) => icon);
+};
+
 /** The family's task icons, most used first. */
-async function usedIcons() {
-  try {
-    const { routines } = await api('/routines');
-    const counts = new Map();
-    for (const r of routines) if (r.icon) counts.set(r.icon, (counts.get(r.icon) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]).map(([icon]) => icon);
-  } catch {
-    return [];
-  }
-}
+export const usedTaskIcons = () => api('/routines').then((r) => byUse(r.routines)).catch(() => []);
+/** The icons on the family's rewards, most used first. */
+export const usedRewardIcons = () => api('/rewards/catalog').then((r) => byUse(r.items)).catch(() => []);
 
 /** Each search term must start one of the emoji's words: "br te" finds 🦷 "teeth tooth brush". */
 export function searchEmoji(query, list = ALL_EMOJI) {
@@ -30,40 +30,50 @@ export function searchEmoji(query, list = ALL_EMOJI) {
 
 /**
  * The form's icon row: the family's most-used icons, then starters, then More…
- * which opens the picker. `value()` reads the choice.
+ * which opens the picker. `value()` reads the choice. The task form uses the
+ * defaults; another form passes its own starters, where its icons were used
+ * before, and the picker's options (see openEmojiDialog).
  */
-export function iconPicker(selected) {
-  let icon = selected || QUICK[0];
+export function iconPicker(selected, { quick = QUICK, used: loadUsed = usedTaskIcons, onChange = () => {}, ...options } = {}) {
+  let icon = selected || quick[0];
+  const choose = (i) => { icon = i; paint(); box.querySelector('[aria-checked="true"]')?.focus(); onChange(i); };
   let used = [];
   const box = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
   const more = h('button', {
     class: 'icon-more', type: 'button', 'aria-haspopup': 'dialog',
-    onclick: () => openEmojiDialog({ selected: icon, used, onPick: (e) => { icon = e; paint(); box.querySelector('[aria-checked="true"]')?.focus(); } }),
+    onclick: () => openEmojiDialog({ ...options, selected: icon, used, onPick: choose }),
   }, 'More…');
   const paint = () => {
-    const base = unique([...used, ...QUICK]).slice(0, ROW_SIZE);
+    const base = unique([...used, ...quick]).slice(0, ROW_SIZE);
     const row = base.includes(icon) ? base : [icon, ...base.slice(0, ROW_SIZE - 1)];
     box.replaceChildren(...row.map((i) => h('button', {
       class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': emojiName(i),
-      onclick: () => { icon = i; paint(); box.querySelector('[aria-checked="true"]')?.focus(); },
+      onclick: () => choose(i),
     }, i)), more);
   };
   paint();
-  usedIcons().then((list) => { used = list; paint(); });
+  loadUsed().then((list) => { used = list; paint(); });
   box.value = () => icon;
   return box;
 }
 
-/** A modal dialog of every emoji by group, with a search. Calls `onPick(emoji)`, or nothing when closed. */
-export function openEmojiDialog({ selected, used = [], onPick }) {
+/**
+ * A modal dialog of every emoji by group, with a search. Calls `onPick(emoji)`, or nothing when closed.
+ * `lead` puts those groups first, and `placeholder` and `hint` word the search for the form it's in.
+ */
+export function openEmojiDialog({
+  selected, used = [], onPick, lead = [],
+  placeholder = 'Search: dog, teeth, bed…', hint = 'Try a job word, like feed, wash or read.',
+}) {
   const id = `emoji-dialog-${++dialogCount}`;
+  const rank = (g) => (lead.includes(g.key) ? lead.indexOf(g.key) : lead.length);
   const groups = [
     used.length && { key: 'used', short: 'Used before', label: 'Used before', items: used.map((e) => [e]) },
-    ...EMOJI_GROUPS,
+    ...[...EMOJI_GROUPS].sort((a, b) => rank(a) - rank(b)),
   ].filter(Boolean);
 
   const search = h('input', {
-    type: 'search', class: 'emoji-search', placeholder: 'Search: dog, teeth, bed…', autocomplete: 'off', enterKeyHint: 'done',
+    type: 'search', class: 'emoji-search', placeholder, autocomplete: 'off', enterKeyHint: 'done',
     'aria-label': 'Search emoji', 'aria-controls': `${id}-body`,
     oninput: () => paint(),
     onkeydown: (event) => {
@@ -111,13 +121,13 @@ export function openEmojiDialog({ selected, used = [], onPick }) {
     const query = search.value.trim();
     if (query) {
       const found = searchEmoji(query);
-      status.textContent = found.length ? `${found.length} ${found.length === 1 ? 'matches' : 'match'} “${query}”` : '';
+      status.textContent = found.length ? `${found.length} ${found.length === 1 ? 'match' : 'matches'} “${query}”` : '';
       body.replaceChildren(found.length
         ? h('div', { class: 'emoji-grid', role: 'group', 'aria-label': 'Matches' }, found.map((e) => choice(e.emoji)))
         : h('div', { class: 'empty' },
           h('span', { class: 'em', 'aria-hidden': 'true' }, '🔍'),
           h('b', {}, `Nothing for “${query}”`),
-          h('span', { class: 'small muted' }, 'Try a job word, like feed, wash or read.')));
+          h('span', { class: 'small muted' }, hint)));
     } else {
       status.textContent = '';
       body.replaceChildren(...groups.map((g) => h('section', { class: 'emoji-group', 'data-group': g.key, 'aria-labelledby': `${id}-${g.key}` },

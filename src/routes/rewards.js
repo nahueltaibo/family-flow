@@ -4,10 +4,11 @@ import { notify } from '../notify.js';
 import { availablePoints, balance, memberRewards, settleDay, weekChange, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
+import { ICON_ERROR, iconSchema, isIcon } from './tasks.js';
 
 const itemFields = {
   title: { type: 'string', minLength: 1, maxLength: 60 },
-  icon: { type: ['string', 'null'], maxLength: 8 },
+  icon: iconSchema,
   cost: { type: 'integer', minimum: 1, maximum: 100000 },
 };
 const itemBody = { type: 'object', required: ['title', 'cost'], additionalProperties: false, properties: itemFields };
@@ -112,6 +113,8 @@ export default async function rewardRoutes(app) {
     const householdId = request.member.household_id;
     const title = request.body.title.trim();
     if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
+    // Like a task's: one emoji, or none.
+    if (!isIcon(request.body.icon)) return reply.code(400).send({ error: ICON_ERROR });
     const item = { id: randomUUID(), title, icon: request.body.icon || null, cost: request.body.cost };
     db.prepare('INSERT INTO catalog (id, household_id, title, icon, cost, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(item.id, householdId, item.title, item.icon, item.cost, app.nowIso());
@@ -125,6 +128,7 @@ export default async function rewardRoutes(app) {
     if (!item) return reply.code(404).send({ error: 'No such reward.' });
     const title = (request.body.title ?? item.title).trim();
     if (!title) return reply.code(400).send({ error: 'The title can’t be blank.' });
+    if (!isIcon(request.body.icon)) return reply.code(400).send({ error: ICON_ERROR });
     const next = { title, icon: request.body.icon === undefined ? item.icon : request.body.icon || null, cost: request.body.cost ?? item.cost };
     db.prepare('UPDATE catalog SET title = ?, icon = ?, cost = ? WHERE id = ?').run(next.title, next.icon, next.cost, item.id);
     recordAudit(app, item.household_id, { member: request.member, action: 'catalog.updated', target: { type: 'catalog', id: item.id, name: title }, detail: { cost: next.cost } });
