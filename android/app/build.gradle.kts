@@ -3,6 +3,24 @@ val familyFlowUrl = (findProperty("familyFlowUrl") as String?) ?: "https://famil
 val webIcons = rootDir.resolve("../web/icons")
 val generatedRes = layout.buildDirectory.dir("generated/icons/res")
 
+// Push goes through Firebase Cloud Messaging. Its app config comes from google-services.json,
+// read here so the app needs no Google Services plugin. Without the file, push is just off.
+val googleServices = rootDir.resolve("app/google-services.json")
+@Suppress("UNCHECKED_CAST")
+val firebase: Map<String, String> = if (!googleServices.exists()) emptyMap() else {
+    val json = groovy.json.JsonSlurper().parse(googleServices) as Map<String, Any>
+    val project = json["project_info"] as Map<String, Any>
+    val client = (json["client"] as List<Map<String, Any>>).first {
+        ((it["client_info"] as Map<String, Any>)["android_client_info"] as Map<String, Any>)["package_name"] == "ca.taibo.familyflow"
+    }
+    mapOf(
+        "PROJECT_ID" to project["project_id"] as String,
+        "SENDER_ID" to project["project_number"] as String,
+        "APP_ID" to (client["client_info"] as Map<String, Any>)["mobilesdk_app_id"] as String,
+        "API_KEY" to ((client["api_key"] as List<Map<String, Any>>).first()["current_key"] as String),
+    )
+}
+
 // Signing comes from the environment so no key or password lives in the repo.
 val keystorePath: String? = System.getenv("FF_KEYSTORE_FILE")
 
@@ -21,6 +39,9 @@ android {
         versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()
         versionName = (findProperty("versionName") as String?) ?: "1.0"
         buildConfigField("String", "FAMILY_FLOW_URL", "\"$familyFlowUrl\"")
+        for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
+            buildConfigField("String", "FIREBASE_$key", "\"${firebase[key] ?: ""}\"")
+        }
     }
 
     buildFeatures {
@@ -71,3 +92,10 @@ val copyIcons by tasks.registering(Copy::class) {
 }
 
 tasks.named("preBuild") { dependsOn(copyIcons) }
+
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    // The page talks to the app through a message listener that only Family Flow's own address gets.
+    implementation("androidx.webkit:webkit:1.18.0")
+}

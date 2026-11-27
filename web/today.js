@@ -1,6 +1,7 @@
 // A parent's Today, in the wall display's grid: a well with the clock, weather and what needs
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
 import { api, avatar, h, timeAgo, whereLink } from './dom.js';
+import { appPushNudge } from './notifications.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
 import { action, clock, doneFold, foldLine, laterFold, myTasksPanel, scheduleName, starsText, stateLine, status, summarize, taskForm, whyText } from './tasks.js';
@@ -437,9 +438,10 @@ export async function parentToday(ctx) {
 
 /** A phone or tablet: one column, the days scrolling sideways. The page header comes from the caller. */
 export async function parentTodayPhone(ctx) {
-  const d = await load(ctx);
+  const [d, nudge] = await Promise.all([load(ctx), appPushNudge(ctx)]);
   return [
     nowCard(d),
+    nudge,
     needsPanel(d, { heading: 'h2' }),
     countdowns(d, 'scroller'),
     tasksPanel(d, { phone: true }),
@@ -491,6 +493,7 @@ export async function kidToday(ctx, { wide, jobs }) {
   if (!wide) {
     return [
       nowCard(d),
+      await appPushNudge(ctx),
       tasks,
       eventsPanel(d, { phone: true, kid: true }),
       countdowns(d, 'scroller'),

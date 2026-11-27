@@ -56,7 +56,7 @@ export function plainValidation(errors) {
 }
 
 /** Builds the app without listening, so tests can drive it with inject(). */
-export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32), push = null, vapidPublicKey = null, trustProxy = false, limiter = rateLimiter({ now }) } = {}) {
+export function buildApp({ db, events = createEventBus(), logger = false, now = Date.now, net = { fetch: globalThis.fetch, lookup }, mailAddress = null, mailer = null, secretKey = randomBytes(32), push = null, vapidPublicKey = null, fcm = null, trustProxy = false, limiter = rateLimiter({ now }) } = {}) {
   // Only the listed proxies may say who the client is and that it came over HTTPS; anyone else could lie.
   // Unknown fields are refused, not dropped, so a request never half-succeeds silently.
   const app = Fastify({ logger, trustProxy, ajv: { customOptions: { removeAdditional: false } } });
@@ -70,6 +70,8 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.decorate('secrets', secretBox(secretKey));
   app.decorate('push', push);
   app.decorate('vapidPublicKey', vapidPublicKey);
+  // The Android app's push, through Firebase Cloud Messaging: null when it isn't set up.
+  app.decorate('fcm', fcm);
   app.decorate('pendingPushes', null);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerRateLimits(app, limiter);

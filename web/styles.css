@@ -316,6 +316,8 @@ body.on-screen .brand { display: none; }
 .notice.unread { font-weight: 600; }
 .notice-body { white-space: pre-line; font-weight: 400; }
 .notice-settings { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.push-nudge { display: flex; flex-direction: column; gap: 8px; }
+.push-nudge p { margin: 0; }
 .home-header { flex-wrap: wrap; }
 .home-header > .grow { min-width: 140px; }
 

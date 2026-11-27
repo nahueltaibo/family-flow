@@ -9,7 +9,7 @@ import { startMailAgent } from './mail/agent.js';
 import { askClaude } from './mail/claude.js';
 import { gmailInbox, gmailMailer, gmailSender, gmailTransport } from './mail/gmail.js';
 import { startScheduler } from './scheduler.js';
-import { loadVapidKeys, webPushSender } from './notify.js';
+import { fcmSender, loadFcmAccount, loadVapidKeys, webPushSender } from './notify.js';
 import { loadSecretKey } from './secrets.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -30,6 +30,7 @@ const devMailer = async ({ to, subject, text }) => {
 `);
 };
 const vapid = loadVapidKeys(process.env, config.dataDir);
+const fcmAccount = loadFcmAccount(process.env);
 const app = buildApp({
   db,
   logger: true,
@@ -37,6 +38,7 @@ const app = buildApp({
   limiter: rateLimiter({ factor: config.rateLimitFactor }),
   push: webPushSender(vapid, `mailto:${config.mail?.address ?? 'family-flow@localhost'}`),
   vapidPublicKey: vapid.publicKey,
+  fcm: fcmAccount ? fcmSender(fcmAccount) : null,
   secretKey: loadSecretKey(process.env, config.dataDir),
   mailAddress: config.mailAddress,
   mailer: transport ? gmailMailer(transport, mailFrom, replyTo) : config.devMail ? (m) => devMailer(m) : null,
@@ -63,6 +65,7 @@ const stopMail = config.mail
     askClaude: (args) => askClaude({ ...config.claude, ...args }),
   }, config.mail.everyMs)
   : () => {};
+if (!fcmAccount) app.log.info('Android app push off: set FF_FCM_SERVICE_ACCOUNT to turn it on');
 if (!config.mail) app.log.info('mail agent off: set FF_MAIL_USER and FF_MAIL_PASSWORD to turn it on');
 
 const shutdown = async (signal) => {

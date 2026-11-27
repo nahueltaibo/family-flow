@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createSign, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
@@ -52,6 +52,101 @@ export function webPushSender(keys, subject) {
   };
 }
 
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+/**
+ * The Firebase service account the Android app's push goes through, from
+ * FF_FCM_SERVICE_ACCOUNT (the key file's JSON). Null when it isn't set.
+ */
+export function loadFcmAccount(env) {
+  if (!env.FF_FCM_SERVICE_ACCOUNT) return null;
+  let account;
+  try {
+    account = JSON.parse(env.FF_FCM_SERVICE_ACCOUNT);
+  } catch {
+    throw new Error('FF_FCM_SERVICE_ACCOUNT must be the service account key file\'s JSON.');
+  }
+  if (!account.project_id || !account.client_email || !account.private_key) {
+    throw new Error('FF_FCM_SERVICE_ACCOUNT needs project_id, client_email and private_key.');
+  }
+  return account;
+}
+
+const base64url = (value) => Buffer.from(value).toString('base64url');
+
+/**
+ * Sends one message to the Android app through Firebase Cloud Messaging.
+ * Resolves to 'ok', or 'gone' when Firebase no longer knows the token.
+ * Signs in with the service account itself, so there's no Firebase SDK, and
+ * keeps the access token until shortly before it runs out.
+ */
+export function fcmSender(account, { fetch = globalThis.fetch, now = Date.now } = {}) {
+  let access = null;
+  const accessToken = async () => {
+    if (access && now() < access.until) return access.token;
+    const iat = Math.floor(now() / 1000);
+    const claims = { iss: account.client_email, scope: FCM_SCOPE, aud: GOOGLE_TOKEN_URL, iat, exp: iat + 3600 };
+    const unsigned = `${base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${base64url(JSON.stringify(claims))}`;
+    const signature = createSign('RSA-SHA256').update(unsigned).sign(account.private_key, 'base64url');
+    const res = await fetch(GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`Google sign-in failed: ${res.status}`);
+    const body = await res.json();
+    access = { token: body.access_token, until: now() + (Number(body.expires_in ?? 3600) - 60) * 1000 };
+    return access.token;
+  };
+  const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`;
+  const send = async (token, payload, retried = false) => {
+    // Data only, so the app always builds the notification itself, with its channel and where a tap goes.
+    const data = Object.fromEntries(Object.entries(payload).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: '43200s' } } }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.ok) return 'ok';
+    if (res.status === 401 && !retried) {
+      access = null;
+      return send(token, payload, true);
+    }
+    const error = await res.json().catch(() => ({}));
+    const code = error.error?.details?.find((d) => d.errorCode)?.errorCode;
+    if (res.status === 404 || code === 'UNREGISTERED') return 'gone';
+    throw new Error(`FCM ${res.status}${code ? ` ${code}` : ''}`);
+  };
+  return (token, payload) => send(token, payload);
+}
+
+// Which group a notice lands in on Android, so people can mute one without the rest.
+const NEEDS_YOU = new Set(['approval', 'request', 'device']);
+const TASKS = new Set(['task', 'review']);
+export const channelFor = (kind) => (NEEDS_YOU.has(kind) ? 'needs' : TASKS.has(kind) ? 'tasks' : 'other');
+// Where a tap opens the app: Today holds Needs you and the kid's tasks.
+const sectionFor = (kind) => (NEEDS_YOU.has(kind) || kind === 'task' ? 'today' : 'notifications');
+
+/**
+ * Tells each person about the tasks that just showed up for them: one notice
+ * per person, however many arrived at once, so a morning routine buzzes once.
+ * Rows need member_id, title and reward_amount.
+ */
+export function tellAboutNewTasks(app, householdId, rows) {
+  for (const memberId of new Set(rows.map((t) => t.member_id))) {
+    const theirs = rows.filter((t) => t.member_id === memberId);
+    const [one] = theirs;
+    notify(app, {
+      householdId, to: [memberId], kind: 'task',
+      title: theirs.length === 1 ? `New task: “${one.title}”` : `${theirs.length} new tasks`,
+      body: theirs.length === 1 ? (one.reward_amount > 0 ? `★ ${one.reward_amount}` : null) : theirs.map((t) => t.title).join(', '),
+    });
+  }
+}
+
 /** Who gets a household-wide notice: 'parents' means admins and parents. */
 export function membersOf(db, householdId, who) {
   if (Array.isArray(who)) return who;
@@ -76,9 +171,10 @@ export function notify(app, { householdId, to, kind, title, body = null, except 
   }
   if (!ids.length) return [];
   app.events.publish('notifications.changed', { householdId });
+  const pending = [];
   if (app.push) {
     const subs = app.db.prepare(`SELECT * FROM push_subscriptions WHERE member_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
-    const pending = subs.map(async (sub) => {
+    pending.push(...subs.map(async (sub) => {
       try {
         const result = await app.push(sub, { title, body, kind });
         if (result === 'gone') app.db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
@@ -86,8 +182,21 @@ export function notify(app, { householdId, to, kind, title, body = null, except 
       } catch (err) {
         app.log.warn({ err: err.message }, 'push failed');
       }
-    });
-    app.pendingPushes = Promise.all(pending);
+    }));
   }
+  if (app.fcm) {
+    const tokens = app.db.prepare(`SELECT * FROM fcm_tokens WHERE member_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+    const message = { title, body, kind, channel: channelFor(kind), open: sectionFor(kind) };
+    pending.push(...tokens.map(async (row) => {
+      try {
+        const result = await app.fcm(row.token, message);
+        if (result === 'gone') app.db.prepare('DELETE FROM fcm_tokens WHERE id = ?').run(row.id);
+        else app.db.prepare('UPDATE fcm_tokens SET last_ok_at = ? WHERE id = ?').run(app.nowIso(), row.id);
+      } catch (err) {
+        app.log.warn({ err: err.message }, 'app push failed');
+      }
+    }));
+  }
+  if (pending.length) app.pendingPushes = Promise.all(pending);
   return ids;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { addDays } from '../calendar.js';
-import { notify } from '../notify.js';
+import { notify, tellAboutNewTasks } from '../notify.js';
 import { settleAfterTaskChange, settleDay } from '../rewards.js';
 import { householdOf, LATE_MARK_DAYS, materialize, publicTask, scheduleFor, schedulesOf, taskState, todayFor, UNDO_MS, dayTypesFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN, zonedToUtc } from '../time.js';
@@ -184,6 +184,11 @@ export default async function taskRoutes(app) {
     // A new task can take back today's all-done bonus until it's done too.
     settleDay(app, householdId, task.date, request.member.id);
     changed(householdId, task.id);
+    // One that shows later is the scheduler's to tell about.
+    const now = app.now();
+    if (Date.parse(task.show_at) <= now && now < Date.parse(task.expires_at) && task.member_id !== request.member.id) {
+      tellAboutNewTasks(app, householdId, [task]);
+    }
     return reply.code(201).send({ task: publicTask(task, app.now()) });
   });
 
