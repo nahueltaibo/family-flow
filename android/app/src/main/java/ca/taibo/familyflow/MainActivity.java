@@ -1,8 +1,11 @@
 package ca.taibo.familyflow;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -19,18 +22,37 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import com.google.firebase.messaging.FirebaseMessaging;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Family Flow in its own app, so Family Link can give it limits apart from Chrome's.
  * Pages on the server's origin, and its Cloudflare Access sign-in, load here.
- * Every other link opens outside the app.
+ * Every other link opens outside the app. The page asks the app for its push
+ * token through FamilyFlowApp, which only Family Flow's own address gets.
  */
 public class MainActivity extends Activity {
     private static final String OFFLINE_URL = "about:blank#offline";
+    /** The section a tapped notification opens, like "today". */
+    static final String EXTRA_OPEN = "open";
+    private static final Pattern SECTION = Pattern.compile("[a-z]+(/[a-z-]+)?");
+    private static final int ASK_NOTIFICATIONS = 1;
 
     private final Uri home = Uri.parse(BuildConfig.FAMILY_FLOW_URL);
     private WebView web;
+    // The page's "enable" waits here while Android asks the person.
+    private JavaScriptReplyProxy askingReply;
+    private int askingId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,9 +78,101 @@ public class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         }
 
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+        listenToPage();
+
+        String open = sectionToOpen(getIntent());
+        if (open != null) web.loadUrl(home.buildUpon().fragment(open).build().toString());
+        else if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             web.loadUrl(home.toString());
         }
+    }
+
+    // A tap on a notification while the app is open: go to its section without reloading.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String open = sectionToOpen(intent);
+        if (open != null) web.loadUrl(home.buildUpon().fragment(open).build().toString());
+    }
+
+    private static String sectionToOpen(Intent intent) {
+        String open = intent == null ? null : intent.getStringExtra(EXTRA_OPEN);
+        return open != null && SECTION.matcher(open).matches() ? open : null;
+    }
+
+    /** Answers the page's questions about notifications: "status" and "enable". */
+    private void listenToPage() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        String origin = home.getScheme() + "://" + home.getHost() + (home.getPort() == -1 ? "" : ":" + home.getPort());
+        WebViewCompat.addWebMessageListener(web, "FamilyFlowApp", Set.of(origin), (view, message, sourceOrigin, isMainFrame, reply) -> {
+            if (!isMainFrame || message.getData() == null) return;
+            int id;
+            String op;
+            try {
+                JSONObject ask = new JSONObject(message.getData());
+                id = ask.getInt("id");
+                op = ask.getString("op");
+            } catch (JSONException e) {
+                return;
+            }
+            if (!FamilyFlowApp.pushBuiltIn()) {
+                answer(reply, id, "This build of the app has no notifications.", null);
+            } else if ("status".equals(op)) {
+                sendStatus(reply, id);
+            } else if ("enable".equals(op)) {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    askingReply = reply;
+                    askingId = id;
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
+                } else {
+                    sendStatus(reply, id);
+                }
+            } else {
+                answer(reply, id, "Unknown question: " + op, null);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != ASK_NOTIFICATIONS || askingReply == null) return;
+        sendStatus(askingReply, askingId);
+        askingReply = null;
+    }
+
+    private boolean notificationsAllowed() {
+        boolean granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        return granted && getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    /** Whether notifications are allowed, and this phone's token, which Firebase may take a moment to give. */
+    private void sendStatus(JavaScriptReplyProxy reply, int id) {
+        String permission = notificationsAllowed() ? "granted" : "denied";
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (!task.isSuccessful()) {
+                answer(reply, id, "Couldn’t reach Google’s notification service. Check the phone is online.", null);
+                return;
+            }
+            JSONObject status = new JSONObject();
+            try {
+                status.put("permission", permission).put("token", task.getResult());
+            } catch (JSONException e) {
+                throw new IllegalStateException(e);
+            }
+            answer(reply, id, null, status);
+        });
+    }
+
+    private void answer(JavaScriptReplyProxy reply, int id, String error, JSONObject body) {
+        JSONObject out = body == null ? new JSONObject() : body;
+        try {
+            out.put("id", id);
+            if (error != null) out.put("error", error);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        reply.postMessage(out.toString());
     }
 
     // From Android 15, apps draw under the system bars. A WebView ignores its own padding, so pad a parent.

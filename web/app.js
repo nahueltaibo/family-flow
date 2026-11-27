@@ -7,7 +7,7 @@ import { helpPage } from './help.js';
 import { emailPanel } from './me.js';
 import { COLORS, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
-import { bell, notificationsPage } from './notifications.js';
+import { bell, notificationsPage, syncAppPush } from './notifications.js';
 import { myRewardsPanel, rewardsActions, rewardsPage } from './rewards.js';
 import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
 import { greeting, kidGreeting, kidToday, parentToday, parentTodayPhone } from './today.js';
@@ -593,6 +593,8 @@ async function homeView() {
     goSection,
     openNotifications,
   };
+  // In the Android app, Firebase may have given this phone a new token since last time.
+  syncAppPush(me);
   if (!shell) return narrowView(ctx, notices, signOut, layout, nav);
 
   if (!sectionsFor(me.role).some((s) => s.key === section)) fallBackToToday();

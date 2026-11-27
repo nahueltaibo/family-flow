@@ -9,10 +9,10 @@ A small Android app that shows Family Flow in a WebView. It exists for one reaso
 | Whose app Family Link sees | Ours: every screen is our activity | Chrome's: the page runs in Chrome's activity, so time can land on Chrome and Chrome's limits can block it | Ours (it's a WebView too) |
 | Works over `http://homelab-p1:8071` | Yes | No: needs HTTPS and `/.well-known/assetlinks.json` | Yes |
 | Works over `family.taibo.ca` today | Yes, after the Cloudflare Access sign-in | No: Cloudflare Access hides `assetlinks.json` behind its sign-in too | Yes |
-| Web push | No: WebView has no Push API | Yes | Only through Firebase |
+| Web push | No: WebView has no Push API, so it uses Firebase instead | Yes | Only through Firebase |
 | Build | One Java file, no libraries | Bubblewrap, Node and a manifest | npm, a native project, plugins |
 
-Capacitor is the same WebView with a toolchain on top, and nothing here needs its plugins. A TWA would bring push back, but it only helps if Family Link counts it apart from Chrome, which nobody documents. That's the one thing this app must get right.
+Capacitor is the same WebView with a toolchain on top, and nothing here needs its plugins: push is one Firebase service and a small bridge. A TWA would bring push back, but it only helps if Family Link counts it apart from Chrome, which nobody documents. That's the one thing this app must get right.
 
 ## What it does
 
@@ -23,7 +23,23 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 - **Back** goes back a page, then closes the app. Family Flow's tabs aren't pages, so back from any tab closes it, same as the PWA.
 - **Shows a "Can't reach Family Flow" page** with Try again when the server's away.
 - **Follows the system's light or dark mode.**
-- **No push notifications.** The bell still counts new notices while the app's open.
+- **Notifications through Firebase:** see below.
+
+## Notifications
+
+The WebView has no Web Push, so the server sends the app's notices through Firebase Cloud Messaging.
+
+- **The page asks the app** through `FamilyFlowApp`, a message listener only Family Flow's own address gets (`web/bridge.js`). It can ask for `status` (is Android allowing notifications, and this phone's token) and `enable` (asks the person on Android 13 and later, then answers the same).
+- **The server keeps the token** for whoever turned them on, in `fcm_tokens`. The page checks the token on each load and sends a new one when Firebase changes it.
+- **Data-only messages:** the app builds each notification itself (`PushService`), in one of three channels (Needs you, Tasks, Other), and a tap opens the section the server named, like `#today`.
+- **No `google-services.json`, no push:** the build reads Firebase's settings from `app/google-services.json` when it's there. Without it the app builds as before and says it has no notifications.
+
+### Set up Firebase (once)
+
+1. In the [Firebase console](https://console.firebase.google.com/), add a project (Google Analytics isn't needed).
+2. Add an Android app with the package name `ca.taibo.familyflow`. Download `google-services.json` and commit it as `android/app/google-services.json`. It names the project; it isn't a secret.
+3. In Project settings, Service accounts, choose **Generate new private key**. Keep the file in your password manager, never in the repo.
+4. Give it to the server: `fly secrets set FF_FCM_SERVICE_ACCOUNT="$(cat the-key.json)"`. That restarts the app with push on.
 
 ## Build it
 

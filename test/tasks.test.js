@@ -209,7 +209,7 @@ test('the scheduler builds today and tells pages when a task opens', async () =>
   assert.deepEqual(seen, []);
   clock.add(15); // 07:05, the task opened
   last = tick(app, last);
-  assert.deepEqual(seen, ['tasks.changed']);
+  assert.deepEqual(seen, ['tasks.changed', 'notifications.changed']);
 
   // A new day gets its tasks without anyone opening the page.
   clock.set('2026-11-24T11:00:00Z');

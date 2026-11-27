@@ -1,5 +1,5 @@
 import { dateIn } from './time.js';
-import { notify, sweepNotifications } from './notify.js';
+import { notify, sweepNotifications, tellAboutNewTasks } from './notify.js';
 import { sendSummaries } from './summary.js';
 import { materialize } from './tasks.js';
 
@@ -17,6 +17,10 @@ export function tick(app, since) {
       (show_at > ? AND show_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
       .get(h.id, fromIso, toIso, fromIso, toIso).n;
     if (created || crossed) app.events.publish('tasks.changed', { householdId: h.id });
+    // A task that existed before it showed; one added after its show time was told about when it was added.
+    const shown = app.db.prepare(`SELECT member_id, title, reward_amount FROM tasks WHERE household_id = ? AND kind = 'required' AND done_at IS NULL
+      AND show_at > ? AND show_at <= ? AND expires_at > ? AND created_at < show_at ORDER BY show_at, title`).all(h.id, fromIso, toIso, toIso);
+    tellAboutNewTasks(app, h.id, shown);
     const missed = app.db.prepare(`SELECT t.title, m.id AS member_id, m.name FROM tasks t JOIN members m ON m.id = t.member_id
       WHERE t.household_id = ? AND t.kind = 'required' AND t.done_at IS NULL AND t.expires_at > ? AND t.expires_at <= ? ORDER BY m.name, t.expires_at`).all(h.id, fromIso, toIso);
     for (const name of new Set(missed.map((t) => t.name))) {

@@ -15,6 +15,10 @@ const subscriptionBody = {
   },
 };
 const endpointQuery = { type: 'object', required: ['endpoint'], additionalProperties: false, properties: { endpoint: { type: 'string', maxLength: 1000 } } };
+// An FCM registration token: letters, digits and a few separators, well under 4 kB.
+const fcmToken = { type: 'string', minLength: 20, maxLength: 4096, pattern: '^[A-Za-z0-9_:\\-\\.]+$' };
+const fcmBody = { type: 'object', required: ['token'], additionalProperties: false, properties: { token: fcmToken } };
+const fcmQuery = { type: 'object', required: ['token'], additionalProperties: false, properties: { token: fcmToken } };
 const prefsBody = { type: 'object', required: ['summaryEmail'], additionalProperties: false, properties: { summaryEmail: { type: 'boolean' } } };
 const listQuery = { type: 'object', additionalProperties: false, properties: { archived: { type: 'boolean' } } };
 const timeBody = { type: 'object', required: ['time'], additionalProperties: false, properties: { time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' } } };
@@ -59,7 +63,7 @@ export default async function notificationRoutes(app) {
   });
 
   // The public key a browser needs to subscribe; null when push is off on this server.
-  app.get('/api/v1/push/key', { config: { access: 'session.own' } }, async () => ({ publicKey: app.vapidPublicKey ?? null }));
+  app.get('/api/v1/push/key', { config: { access: 'session.own' } }, async () => ({ publicKey: app.vapidPublicKey ?? null, fcm: Boolean(app.fcm) }));
 
   app.post('/api/v1/push/subscriptions', { config: { access: 'session.own' }, schema: { body: subscriptionBody } }, async (request, reply) => {
     if (!app.push) return reply.code(503).send({ error: 'Phone notifications aren’t set up on this server.' });
@@ -80,6 +84,20 @@ export default async function notificationRoutes(app) {
 
   app.delete('/api/v1/push/subscriptions', { config: { access: 'session.own' }, schema: { querystring: endpointQuery } }, async (request, reply) => {
     db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND member_id = ?').run(request.query.endpoint, request.member.id);
+    return reply.code(204).send();
+  });
+
+  // The Android app's token. Signing in as someone else on the same phone moves the token to them.
+  app.post('/api/v1/push/fcm', { config: { access: 'session.own' }, schema: { body: fcmBody } }, async (request, reply) => {
+    if (!app.fcm) return reply.code(503).send({ error: 'App notifications aren’t set up on this server.' });
+    db.prepare(`INSERT INTO fcm_tokens (id, member_id, device_id, token, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (token) DO UPDATE SET member_id = excluded.member_id, device_id = excluded.device_id`)
+      .run(randomUUID(), request.member.id, request.device?.id ?? null, request.body.token, app.nowIso());
+    return reply.code(201).send({ ok: true });
+  });
+
+  app.delete('/api/v1/push/fcm', { config: { access: 'session.own' }, schema: { querystring: fcmQuery } }, async (request, reply) => {
+    db.prepare('DELETE FROM fcm_tokens WHERE token = ? AND member_id = ?').run(request.query.token, request.member.id);
     return reply.code(204).send();
   });
 

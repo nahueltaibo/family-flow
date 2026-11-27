@@ -157,7 +157,7 @@ export default async function rewardRoutes(app) {
     db.prepare("INSERT INTO redemptions (id, household_id, member_id, catalog_id, title, icon, cost, status, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
       .run(id, me.household_id, me.id, item.id, item.title, item.icon, item.cost, app.nowIso());
     recordAudit(app, me.household_id, { member: me, action: 'reward.requested', target: { type: 'redemption', id, name: item.title }, detail: { cost: item.cost } });
-    notify(app, { householdId: me.household_id, to: 'parents', except: me.id, kind: 'reward', title: `${me.name} asks for “${item.title}”`, body: `★ ${item.cost}` });
+    notify(app, { householdId: me.household_id, to: 'parents', except: me.id, kind: 'request', title: `${me.name} asks for “${item.title}”`, body: `★ ${item.cost}` });
     changed(me.household_id, me.id);
     return reply.code(201).send({ request: publicRequest(db.prepare('SELECT * FROM redemptions WHERE id = ?').get(id)) });
   });

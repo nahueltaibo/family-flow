@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
-import { notify } from '../src/notify.js';
+import { fcmSender, loadFcmAccount, notify } from '../src/notify.js';
 import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
@@ -39,7 +40,8 @@ test('a task waiting for approval reaches every parent, and the review reaches t
   assert.equal(mine.notifications[0].title, 'Robin did “Feed the dog”');
   assert.equal(mine.unread, 1);
   assert.equal((await bell(parent.device)).notifications[0].kind, 'approval');
-  assert.equal((await bell(kid.device)).unread, 0);
+  // The kid only heard that the task was there.
+  assert.deepEqual((await bell(kid.device)).notifications.map((n) => n.title), ['New task: “Feed the dog”']);
   assert.deepEqual(sent.map((s) => s.title), ['Robin did “Feed the dog”']);
 
   await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'reject' });
@@ -156,4 +158,139 @@ test('notices move to the archive after a day and are gone a month later', async
   clock.add(30 * 24 * 60);
   tick(app, clock.now() - 30_000);
   assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM notifications').get().n, 0);
+});
+
+test('kids hear once per pass about the tasks that just showed up', async () => {
+  const { app, clock, admin, kid, parent } = await family();
+  clock.set('2026-11-23T11:50:00Z'); // 06:50
+  await admin.post('/api/v1/routines', { title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:45', reward: { amount: 5 } });
+  await admin.post('/api/v1/routines', { title: 'Make the bed', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:45', reward: { amount: 2 } });
+  await admin.post('/api/v1/routines', { title: 'Homework', memberIds: [kid.id], dayTypes: ['school'], showAt: '16:00', expiresAt: '18:00', reward: { amount: 3 } });
+  let last = tick(app, clock.now());
+  const tasks = async () => (await bell(kid.device)).notifications.filter((n) => n.kind === 'task');
+  assert.deepEqual(await tasks(), []);
+
+  clock.set('2026-11-23T12:01:00Z'); // 07:01
+  last = tick(app, last);
+  last = tick(app, last);
+  assert.deepEqual((await tasks()).map((n) => [n.title, n.body]), [['2 new tasks', 'Get dressed, Make the bed']]);
+
+  clock.set('2026-11-23T21:00:30Z'); // 16:00
+  tick(app, last);
+  assert.deepEqual((await tasks()).map((n) => [n.title, n.body])[0], ['New task: “Homework”', '★ 3']);
+  assert.equal((await bell(parent.device)).notifications.filter((n) => n.kind === 'task').length, 0);
+});
+
+test('a task added after its show time is told about at once, and not again by the scheduler', async () => {
+  const { app, clock, admin, kid } = await family();
+  const from = clock.now();
+  await give(admin, kid.id, { title: 'Brush teeth', showAt: '07:45' }); // it's 07:45 now
+  await give(admin, kid.id, { title: 'Tidy up', showAt: '08:00' });
+  tick(app, from);
+  const titles = async () => (await bell(kid.device)).notifications.filter((n) => n.kind === 'task').map((n) => n.title);
+  assert.deepEqual(await titles(), ['New task: “Brush teeth”']);
+  clock.set('2026-11-23T13:00:30Z'); // 08:00
+  tick(app, from + 30_000);
+  assert.deepEqual(await titles(), ['New task: “Tidy up”', 'New task: “Brush teeth”']);
+});
+
+test('the Android app registers its token, and notices reach it with their group and where a tap goes', async () => {
+  const sentFcm = [];
+  const clock = fakeClock('2026-11-23T12:45:00Z');
+  const net = { fetch: globalThis.fetch, lookup: async () => [{ address: '142.250.1.1', family: 4 }] };
+  const fcm = async (token, message) => { sentFcm.push({ token, ...message }); return token.includes('gone') ? 'gone' : 'ok'; };
+  const { app, db } = testApp({ now: clock.now, fcm, net });
+  const { admin } = await setUpFamily(app);
+  const kid = await addMemberWithDevice(app, admin, robin);
+  const parent = await addMemberWithDevice(app, admin, sam);
+  const token = (n) => `token-${n}-${'x'.repeat(40)}`;
+
+  assert.equal((await admin.get('/api/v1/push/key')).json().fcm, true);
+  assert.equal((await parent.device.post('/api/v1/push/fcm', { token: 'bad token with spaces and more text' })).statusCode, 400);
+  assert.equal((await parent.device.post('/api/v1/push/fcm', { token: token(1) })).statusCode, 201);
+  assert.equal((await kid.device.post('/api/v1/push/fcm', { token: token(2) })).statusCode, 201);
+  assert.equal((await kid.device.post('/api/v1/push/fcm', { token: token(2) })).statusCode, 201);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fcm_tokens').get().n, 2);
+
+  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id, { needsApproval: true })}/complete`);
+  await app.pendingPushes;
+  const item = (await admin.post('/api/v1/rewards/catalog', { title: 'Pick the movie', cost: 1 })).json().item;
+  await admin.post(`/api/v1/tasks/${db.prepare('SELECT id FROM tasks').get().id}/review`, { decision: 'approve' });
+  await app.pendingPushes;
+  await kid.device.post('/api/v1/rewards/requests', { catalogId: item.id });
+  await app.pendingPushes;
+  assert.deepEqual(sentFcm.map((m) => [m.token.slice(0, 7), m.kind, m.channel, m.open]), [
+    ['token-2', 'task', 'tasks', 'today'],
+    ['token-1', 'approval', 'needs', 'today'],
+    ['token-2', 'review', 'tasks', 'notifications'],
+    ['token-1', 'request', 'needs', 'today'],
+  ]);
+  assert.equal(sentFcm[1].title, 'Robin did “Feed the dog”');
+
+  // The same phone, signed in as someone else, moves the token; a token Firebase forgot is dropped.
+  await admin.post('/api/v1/push/fcm', { token: token(1) });
+  assert.equal(db.prepare('SELECT member_id FROM fcm_tokens WHERE token = ?').get(token(1)).member_id, db.prepare("SELECT id FROM members WHERE role = 'admin'").get().id);
+  assert.equal((await parent.device.delete(`/api/v1/push/fcm?token=${token(1)}`)).statusCode, 204);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fcm_tokens WHERE token = ?').get(token(1)).n, 1);
+  assert.equal((await admin.delete(`/api/v1/push/fcm?token=${token(1)}`)).statusCode, 204);
+  await kid.device.post('/api/v1/push/fcm', { token: token('gone') });
+  notify(app, { householdId: db.prepare('SELECT id FROM households').get().id, to: [kid.id], kind: 'test', title: 'Hello' });
+  await app.pendingPushes;
+  assert.deepEqual(db.prepare('SELECT token FROM fcm_tokens').all().map((r) => r.token), [token(2)]);
+});
+
+test('without a Firebase account, the app is told its notifications are off', async () => {
+  const { app } = testApp();
+  const { admin } = await setUpFamily(app);
+  assert.equal((await admin.get('/api/v1/push/key')).json().fcm, false);
+  assert.equal((await admin.post('/api/v1/push/fcm', { token: `token-${'x'.repeat(40)}` })).statusCode, 503);
+});
+
+test('the FCM sender signs in as the service account, keeps the access token, and spots forgotten tokens', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = { project_id: 'family-flow-test', client_email: 'push@family-flow-test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const calls = [];
+  const replies = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    const [status, body] = replies.shift();
+    return new Response(JSON.stringify(body), { status });
+  };
+  const clock = fakeClock();
+  const send = fcmSender(account, { fetch, now: clock.now });
+
+  replies.push([200, { access_token: 'AT1', expires_in: 3600 }], [200, { name: 'x' }]);
+  assert.equal(await send('tok', { title: 'Hi', body: null, kind: 'task' }), 'ok');
+  const assertion = new URLSearchParams(calls[0].init.body).get('assertion');
+  const [head, claims, signature] = assertion.split('.');
+  assert.ok(createVerify('RSA-SHA256').update(`${head}.${claims}`).verify(publicKey, signature, 'base64url'));
+  assert.equal(JSON.parse(Buffer.from(claims, 'base64url')).iss, account.client_email);
+  assert.equal(calls[1].url, 'https://fcm.googleapis.com/v1/projects/family-flow-test/messages:send');
+  assert.equal(calls[1].init.headers.authorization, 'Bearer AT1');
+  assert.deepEqual(JSON.parse(calls[1].init.body).message, { token: 'tok', data: { title: 'Hi', kind: 'task' }, android: { priority: 'HIGH', ttl: '43200s' } });
+
+  // The access token is reused, and a 401 gets a fresh one once.
+  replies.push([401, {}], [200, { access_token: 'AT2', expires_in: 3600 }], [200, {}]);
+  assert.equal(await send('tok', { title: 'Again' }), 'ok');
+  assert.deepEqual(calls.slice(2).map((c) => c.init.headers?.authorization ?? 'sign-in'), ['Bearer AT1', 'sign-in', 'Bearer AT2']);
+
+  replies.push([404, { error: { status: 'NOT_FOUND' } }]);
+  assert.equal(await send('old', { title: 'x' }), 'gone');
+  replies.push([400, { error: { details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }]);
+  assert.equal(await send('old', { title: 'x' }), 'gone');
+  replies.push([500, {}]);
+  await assert.rejects(send('tok', { title: 'x' }), /FCM 500/);
+
+  // Near the end of its hour, it signs in again.
+  clock.add(59);
+  replies.push([200, { access_token: 'AT3', expires_in: 3600 }], [200, {}]);
+  await send('tok', { title: 'Later' });
+  assert.equal(calls.at(-1).init.headers.authorization, 'Bearer AT3');
+});
+
+test('the Firebase account comes from FF_FCM_SERVICE_ACCOUNT', () => {
+  assert.equal(loadFcmAccount({}), null);
+  assert.throws(() => loadFcmAccount({ FF_FCM_SERVICE_ACCOUNT: 'nope' }), /key file/);
+  assert.throws(() => loadFcmAccount({ FF_FCM_SERVICE_ACCOUNT: '{"project_id":"p"}' }), /client_email/);
+  assert.equal(loadFcmAccount({ FF_FCM_SERVICE_ACCOUNT: '{"project_id":"p","client_email":"e","private_key":"k"}' }).project_id, 'p');
 });

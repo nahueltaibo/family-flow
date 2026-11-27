@@ -24,6 +24,7 @@ It serves http://localhost:8071. The first visit shows the setup form, which cre
 | `FF_BACKUP_HOUR` | `2` | Local hour (0–23) the day's snapshot is taken in |
 | `FF_TRUSTED_PROXIES` | nobody | Comma-separated addresses or CIDR ranges of proxies whose `X-Forwarded-For` and `-Proto` count, like the Cloudflare tunnel. Anyone else's are ignored |
 | `FF_RATE_LIMIT_FACTOR` | `1` | Scales the per-address limits; `0` turns them off. Only the e2e server raises it |
+| `FF_FCM_SERVICE_ACCOUNT` | none | The Firebase service account key's JSON, for the Android app's notifications. Without it, the app gets none |
 
 ## Test
 
@@ -295,10 +296,11 @@ A shared screen, like the kitchen frame, is a device approved for the whole fami
 The bell counts what's new for you and opens the Notifications tab, which is also in the side menu on a laptop. Opening the tab marks everything read. Each notice moves to the archive a day after it arrives, or sooner with Archive, and the archive keeps it for 30 days before deleting it.
 
 - **Parents hear about:** a task waiting for approval, a reward request, and tasks a kid missed (one notice per kid per pass). Admins also hear about devices asking for access.
-- **Kids hear about:** their task approved or sent back, their reward request decided, and stars a parent took, with why.
+- **Kids hear about:** new tasks as they show up (one notice per kid per pass, so a morning routine buzzes once), their task approved or sent back, their reward request decided, and stars a parent took, with why.
 - **A missed job** sends nothing: it just goes back on the board.
 - **The evening summary:** at a time an admin sets (19:30 by default), each parent gets one: how each kid did today, what's waiting for them, and tomorrow's day type, weather, events and tasks. It goes to the bell, and by email to a confirmed address unless they turn that off.
 - **On the phone:** "Turn on notifications on this device" sends each notice as a push too. Browsers only allow this over HTTPS, so on plain Tailscale HTTP the button is replaced by a note. On iPhone it also needs the app added to the home screen.
+- **In the Android app:** the WebView has no Web Push, so the app gets its notices through Firebase Cloud Messaging instead. Today asks once to turn them on, and Notifications has the switch. Android sorts them into Needs you, Tasks and Other, which people can mute one by one. A tap opens Today or Notifications. The server needs `FF_FCM_SERVICE_ACCOUNT`, and the app needs `google-services.json`: see the [Android app](android/README.md#notifications).
 - **Keys:** push uses VAPID keys from `FF_VAPID_PUBLIC_KEY` and `FF_VAPID_PRIVATE_KEY`. Without them, the server makes `vapid.json` in the data folder once. Changing the keys drops every device's subscription.
 
 ## Paying for Claude
