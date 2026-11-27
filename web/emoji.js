@@ -71,6 +71,16 @@ export const EMOJI_GROUPS = [
     ['⏱️', 'stopwatch timer'], ['⏳', 'hourglass time limit'], ['📵', 'no phones off screens'], ['🔌', 'plug charge'],
     ['🔋', 'battery charge'], ['🍿', 'popcorn movie night'], ['📻', 'radio'], ['🧩', 'puzzle jigsaw'],
   ] },
+  { key: 'treats', short: 'Treats', label: 'Treats and outings', items: [
+    ['🍦', 'cone ice cream treat'], ['🍨', 'sundae ice cream dessert'], ['🍩', 'donut doughnut treat'], ['🍰', 'shortcake cake slice dessert'],
+    ['🍫', 'chocolate bar treat'], ['🍬', 'candy sweets'], ['🍭', 'lollipop candy sweets'], ['🍡', 'sweets dango'],
+    ['🎂', 'cake birthday'], ['🍓', 'strawberry fruit'], ['🍔', 'burger hamburger'], ['🍟', 'fries chips'],
+    ['🌭', 'hot dog'], ['🌮', 'taco'], ['🥤', 'drink soda cup'], ['🧋', 'bubble tea drink'],
+    ['🎈', 'balloon party'], ['🎟️', 'ticket admission'], ['🎪', 'circus show'], ['🎡', 'ferris wheel fair'],
+    ['🎢', 'roller coaster theme park'], ['🎠', 'carousel merry go round'], ['🎳', 'bowling'], ['🧗', 'climbing wall'],
+    ['🎯', 'darts target game'], ['🦁', 'zoo lion'], ['🪁', 'kite fly'], ['🪀', 'yo-yo toy'],
+    ['🏰', 'castle trip'], ['🏞️', 'park nature outing'], ['🏕️', 'camping'], ['🦉', 'owl stay up late night'],
+  ] },
   { key: 'kindness', short: 'Kindness', label: 'Kindness', items: [
     ['❤️', 'heart love'], ['💛', 'yellow heart'], ['💚', 'green heart'], ['💙', 'blue heart'],
     ['💜', 'purple heart'], ['🤗', 'hug'], ['🤝', 'handshake help share'], ['👋', 'wave hello'],
@@ -82,6 +92,9 @@ export const EMOJI_GROUPS = [
 
 /** The row's emoji before a family has used any. */
 export const QUICK = ['⭐', '🛏️', '🦷', '👕', '🎒', '🥣', '📚', '🧹', '🍽️', '🐶', '🎹', '🚿'];
+
+/** The reward form's row before a family has rewards with icons. */
+export const REWARD_QUICK = ['🎁', '📱', '🎬', '🍦', '🎮', '🍕', '🎟️', '🧗', '💵', '🎨', '🌙'];
 
 /** Every emoji with its words, once, in group order. */
 export const ALL_EMOJI = (() => {

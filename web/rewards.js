@@ -1,4 +1,6 @@
 import { api, avatar, h, timeAgo } from './dom.js';
+import { iconPicker, usedRewardIcons } from './emoji-picker.js';
+import { REWARD_QUICK } from './emoji.js';
 import { starsText } from './tasks.js';
 import { autogrid, cluster, stack } from './ui.js';
 
@@ -241,17 +243,15 @@ function catalogForm(ctx, item) {
     const n = Math.round(Number(cost.value));
     preview.textContent = `${icon} ${title.value.trim() || 'This reward'} · ★ ${n >= 1 ? n : '…'}`;
   };
-  const icons = h('div', { class: 'icons', role: 'radiogroup', 'aria-label': 'Icon' });
-  const choices = ['🎁', '📱', '💵', '🎬', '🍦', '🎮', '🧗', '🍕', '🌙', '👕', '🦷', '🎒', '🥣'];
-  const paint = () => {
-    icons.replaceChildren(...choices.map((i) => h('button', {
-      class: 'icon-choice', type: 'button', role: 'radio', 'aria-checked': String(i === icon), 'aria-label': i, onclick: () => { icon = i; paint(); },
-    }, i)));
-    paintPreview();
-  };
+  // The task form's picker, with treats first and the family's own reward icons as "Used before".
+  const icons = iconPicker(icon, {
+    quick: REWARD_QUICK, used: usedRewardIcons, lead: ['treats', 'screens', 'money'],
+    placeholder: 'Search: ice cream, movie, park…', hint: 'Try a treat or an outing, like cake, game or zoo.',
+    onChange: (i) => { icon = i; paintPreview(); },
+  });
   title.addEventListener('input', paintPreview);
   cost.addEventListener('input', paintPreview);
-  paint();
+  paintPreview();
   return formShell(ctx, [
     h('h3', { class: 'form-title' }, item ? `Edit ${item.title}` : 'Add a reward'),
     h('p', { class: 'muted small' }, 'Kids ask for it and you approve it.'),

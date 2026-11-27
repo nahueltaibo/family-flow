@@ -97,7 +97,19 @@ test('a parent adds, edits and removes a reward by tapping its tile', async ({ p
   await shop(page).getByRole('button', { name: '＋ Add a reward' }).click();
   let form = sheet(page);
   await form.getByLabel('What the kid gets').fill('Pick the movie');
-  await form.getByRole('radio', { name: '🎬' }).click();
+  // The task form's picker, leading with treats, worded for rewards.
+  const icons = form.getByRole('radiogroup', { name: 'Icon' });
+  await icons.getByRole('button', { name: 'More…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Pick an icon' });
+  const headings = picker.locator('.emoji-group h3');
+  await expect(headings.filter({ hasNotText: 'Used before' }).first()).toHaveText('Treats and outings');
+  await expect(picker.getByRole('searchbox', { name: 'Search emoji' })).toHaveAttribute('placeholder', 'Search: ice cream, movie, park…');
+  await picker.getByRole('searchbox', { name: 'Search emoji' }).fill('qqq');
+  await expect(picker).toContainText('Try a treat or an outing');
+  await picker.getByRole('searchbox', { name: 'Search emoji' }).fill('movie');
+  await picker.getByRole('button', { name: 'movie', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(icons.getByRole('radio', { name: 'movie' })).toHaveAttribute('aria-checked', 'true');
   await form.getByLabel('Cost in stars').fill('30');
   await expect(form.locator('.take-preview')).toHaveText('🎬 Pick the movie · ★ 30');
   await form.getByRole('button', { name: 'Add reward' }).click();
@@ -137,7 +149,11 @@ test('on a phone a parent who isn’t the admin sets a price in a sheet, and the
   const box = await form.boundingBox();
   expect(Math.round(box.y + box.height)).toBe(844);
   await form.getByLabel('What the kid gets').fill('Ice cream trip');
-  await form.getByRole('radio', { name: '🍦' }).click();
+  await form.getByRole('button', { name: 'More…' }).click();
+  const picker = phone.getByRole('dialog', { name: 'Pick an icon' });
+  await picker.getByRole('button', { name: 'Treats', exact: true }).click();
+  await picker.getByRole('button', { name: 'cone', exact: true }).click();
+  await expect(form.locator('.take-preview')).toHaveText(/^🍦 Ice cream trip/);
   await form.getByLabel('Cost in stars').fill('-3');
   await form.getByRole('button', { name: 'Add reward' }).click();
   await expect(form).toBeVisible();
