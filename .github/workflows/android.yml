@@ -55,6 +55,17 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "FF_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # Firebase's app config for push. It holds an API key, so it's a secret, not a tracked file.
+      - name: Load the Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            echo "::warning::No ANDROID_GOOGLE_SERVICES_JSON secret: this APK has no notifications."
+          fi
+
       - name: Version
         run: |
           # Android only installs an update with a higher versionCode, so a release's code
