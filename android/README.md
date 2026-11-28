@@ -32,14 +32,14 @@ The WebView has no Web Push, so the server sends the app's notices through Fireb
 - **The page asks the app** through `FamilyFlowApp`, a message listener only Family Flow's own address gets (`web/bridge.js`). It can ask for `status` (is Android allowing notifications, and this phone's token) and `enable` (asks the person on Android 13 and later, then answers the same).
 - **The server keeps the token** for whoever turned them on, in `fcm_tokens`. The page checks the token on each load and sends a new one when Firebase changes it.
 - **Data-only messages:** the app builds each notification itself (`PushService`), in one of three channels (Needs you, Tasks, Other), and a tap opens the section the server named, like `#today`.
-- **No `google-services.json`, no push:** the build reads Firebase's settings from `app/google-services.json` when it's there. Without it the app builds as before and says it has no notifications.
+- **No `google-services.json`, no push:** the build reads Firebase's settings from `app/google-services.json` when it's there (CI writes it from a secret). Without it the app builds as before and says it has no notifications.
 
 ### Set up Firebase (once)
 
-Done for family.taibo.ca: Firebase lives in the `family-calendar-512905` Google Cloud project, and the server sends as `family-flow-push@family-calendar-512905.iam.gserviceaccount.com`, which only has the Firebase Cloud Messaging Admin role. To set it up somewhere else:
+Done for family.taibo.ca: Firebase lives in the `family-calendar-512905` Google Cloud project, the app's config is in `ANDROID_GOOGLE_SERVICES_JSON` (its key only reaches the Firebase Installations and FCM Registration APIs), and the server sends as `family-flow-push@family-calendar-512905.iam.gserviceaccount.com`, which only has the Firebase Cloud Messaging Admin role. To set it up somewhere else:
 
 1. In the [Firebase console](https://console.firebase.google.com/), add a project (Google Analytics isn't needed).
-2. Add an Android app with the package name `ca.taibo.familyflow`. Download `google-services.json` and commit it as `android/app/google-services.json`. It names the project; it isn't a secret.
+2. Add an Android app with the package name `ca.taibo.familyflow`. Download `google-services.json`. It holds an API key, which the repo's credential check refuses, so it never goes in git: save it as the repository secret `ANDROID_GOOGLE_SERVICES_JSON`, which the [Android workflow](../.github/workflows/android.yml) writes to `app/google-services.json` before building. For a local build, put the file there yourself; git ignores it. Restrict its API key to the Firebase Installations and FCM Registration APIs.
 3. In Project settings, Service accounts, choose **Generate new private key**. Keep the file in your password manager, never in the repo.
 4. Give it to the server: `fly secrets set FF_FCM_SERVICE_ACCOUNT="$(cat the-key.json)"`. That restarts the app with push on.
 
