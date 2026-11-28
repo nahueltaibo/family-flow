@@ -194,38 +194,42 @@ test('a task added after its show time is told about at once, and not again by t
   assert.deepEqual(await titles(), ['New task: “Tidy up”', 'New task: “Brush teeth”']);
 });
 
-test('the Android app registers its token, and notices reach it with their group and where a tap goes', async () => {
-  const sentFcm = [];
+// An app with Firebase on, whose sends land in `sent`.
+async function appFamily() {
+  const sent = [];
   const clock = fakeClock('2026-11-23T12:45:00Z');
   const net = { fetch: globalThis.fetch, lookup: async () => [{ address: '142.250.1.1', family: 4 }] };
-  const fcm = async (token, message) => { sentFcm.push({ token, ...message }); return token.includes('gone') ? 'gone' : 'ok'; };
+  const fcm = async (token, message, options = {}) => { sent.push({ token, ...message, ...options }); return token.includes('gone') ? 'gone' : 'ok'; };
   const { app, db } = testApp({ now: clock.now, fcm, net });
-  const { admin } = await setUpFamily(app);
+  const { admin, adminId } = await setUpFamily(app);
   const kid = await addMemberWithDevice(app, admin, robin);
   const parent = await addMemberWithDevice(app, admin, sam);
-  const token = (n) => `token-${n}-${'x'.repeat(40)}`;
+  const settle = async () => { await app.pendingPushes; await app.pendingSummaries; };
+  return { app, db, clock, admin, adminId, kid, parent, sent, settle };
+}
+const token = (n) => `token-${n}-${'x'.repeat(40)}`;
 
+test('the Android app registers its token, and a notice that isn’t a summary reaches it with its group and where a tap goes', async () => {
+  const { app, db, admin, kid, parent, sent, settle } = await appFamily();
   assert.equal((await admin.get('/api/v1/push/key')).json().fcm, true);
   assert.equal((await parent.device.post('/api/v1/push/fcm', { token: 'bad token with spaces and more text' })).statusCode, 400);
   assert.equal((await parent.device.post('/api/v1/push/fcm', { token: token(1) })).statusCode, 201);
   assert.equal((await kid.device.post('/api/v1/push/fcm', { token: token(2) })).statusCode, 201);
   assert.equal((await kid.device.post('/api/v1/push/fcm', { token: token(2) })).statusCode, 201);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fcm_tokens').get().n, 2);
+  await settle();
 
-  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id, { needsApproval: true })}/complete`);
-  await app.pendingPushes;
-  const item = (await admin.post('/api/v1/rewards/catalog', { title: 'Pick the movie', cost: 1 })).json().item;
-  await admin.post(`/api/v1/tasks/${db.prepare('SELECT id FROM tasks').get().id}/review`, { decision: 'approve' });
-  await app.pendingPushes;
-  await kid.device.post('/api/v1/rewards/requests', { catalogId: item.id });
-  await app.pendingPushes;
-  assert.deepEqual(sentFcm.map((m) => [m.token.slice(0, 7), m.kind, m.channel, m.open]), [
-    ['token-2', 'task', 'tasks', 'today'],
-    ['token-1', 'approval', 'needs', 'today'],
-    ['token-2', 'review', 'tasks', 'notifications'],
-    ['token-1', 'request', 'needs', 'today'],
-  ]);
-  assert.equal(sentFcm[1].title, 'Robin did “Feed the dog”');
+  const id = await give(admin, kid.id, { needsApproval: true });
+  await settle();
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  await settle();
+  sent.length = 0;
+  await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' });
+  await settle();
+  const review = sent.find((m) => m.kind === 'review');
+  assert.deepEqual([review.token, review.title, review.channel, review.open], [token(2), '“Feed the dog” is approved', 'tasks', 'notifications']);
+  // Approvals, requests, devices and new tasks only reach the app as summaries.
+  assert.equal(sent.filter((m) => m.kind && m.kind !== 'review').length, 0);
 
   // The same phone, signed in as someone else, moves the token; a token Firebase forgot is dropped.
   await admin.post('/api/v1/push/fcm', { token: token(1) });
@@ -234,9 +238,98 @@ test('the Android app registers its token, and notices reach it with their group
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fcm_tokens WHERE token = ?').get(token(1)).n, 1);
   assert.equal((await admin.delete(`/api/v1/push/fcm?token=${token(1)}`)).statusCode, 204);
   await kid.device.post('/api/v1/push/fcm', { token: token('gone') });
+  await settle();
   notify(app, { householdId: db.prepare('SELECT id FROM households').get().id, to: [kid.id], kind: 'test', title: 'Hello' });
-  await app.pendingPushes;
+  await settle();
   assert.deepEqual(db.prepare('SELECT token FROM fcm_tokens').all().map((r) => r.token), [token(2)]);
+});
+
+test('parents’ phones keep one Needs you summary while anything waits, and it clears when nothing does', async () => {
+  const { db, admin, kid, parent, sent, settle } = await appFamily();
+  await parent.device.post('/api/v1/push/fcm', { token: token('sam') });
+  await kid.device.post('/api/v1/push/fcm', { token: token('robin') });
+  await settle();
+  // Turning on shows the current state at once: nothing yet.
+  assert.deepEqual(sent.map((m) => [m.token.split('-')[1], m.type, m.channel]), [['sam', 'clear', 'needs'], ['robin', 'clear', 'tasks']]);
+  const forSam = () => sent.filter((m) => m.token === token('sam'));
+
+  sent.length = 0;
+  const feed = await give(admin, kid.id, { needsApproval: true });
+  const teeth = await give(admin, kid.id, { title: 'Brush teeth', needsApproval: true });
+  await settle();
+  await kid.device.post(`/api/v1/tasks/${feed}/complete`);
+  await settle();
+  assert.deepEqual(forSam().map((m) => [m.type, m.title, m.body, m.count, m.alert, m.collapseKey, m.open]),
+    [['summary', 'Family needs you', 'Robin did “Feed the dog”', 1, 1, 'summary-needs', 'today']]);
+
+  sent.length = 0;
+  await kid.device.post(`/api/v1/tasks/${teeth}/complete`);
+  await settle();
+  assert.deepEqual(forSam().map((m) => [m.title, m.body, m.alert]), [['Family needs you · 2', 'Robin did “Feed the dog”\nRobin did “Brush teeth”', 1]]);
+
+  // One handled: the summary shrinks without a buzz. A change that doesn't move it sends nothing.
+  sent.length = 0;
+  await admin.post(`/api/v1/tasks/${feed}/review`, { decision: 'approve' });
+  await settle();
+  assert.deepEqual(forSam().map((m) => [m.title, m.alert]), [['Family needs you', 0]]);
+  sent.length = 0;
+  const { item } = (await admin.post('/api/v1/rewards/catalog', { title: 'Pick the movie', cost: 1 })).json();
+  await settle();
+  assert.deepEqual(forSam(), []);
+
+  // A reward request joins it; the last one handled clears it.
+  await kid.device.post('/api/v1/rewards/requests', { catalogId: item.id });
+  await settle();
+  assert.deepEqual(forSam().map((m) => [m.body, m.alert]), [['Robin did “Brush teeth”\nRobin asks for “Pick the movie”', 1]]);
+  sent.length = 0;
+  await admin.post(`/api/v1/tasks/${teeth}/review`, { decision: 'approve' });
+  const request = db.prepare("SELECT id FROM redemptions WHERE status = 'pending'").get();
+  assert.equal((await admin.post(`/api/v1/rewards/requests/${request.id}/decision`, { decision: 'approve' })).statusCode, 200);
+  await settle();
+  assert.deepEqual(forSam().map((m) => m.type).at(-1), 'clear');
+});
+
+test('only admins’ summaries carry devices asking to join', async () => {
+  const { app, admin, kid, parent, sent, settle } = await appFamily();
+  await admin.post('/api/v1/push/fcm', { token: token('admin') });
+  await parent.device.post('/api/v1/push/fcm', { token: token('sam') });
+  await settle();
+  sent.length = 0;
+  const { device: tablet } = await joinDevice(app, admin, 'Kitchen tablet', { memberIds: [parent.id] });
+  await tablet.post('/api/v1/devices/request', { memberId: kid.id });
+  await settle();
+  assert.deepEqual(sent.filter((m) => m.type === 'summary').map((m) => [m.token.split('-')[1], m.body]), [['admin', '“Kitchen tablet” asks for access for Robin']]);
+});
+
+test('a kid’s phone keeps one summary of the tasks still to do, kept current by the scheduler as they open and close', async () => {
+  const { app, db, clock, admin, kid, sent, settle } = await appFamily();
+  clock.set('2026-11-23T11:50:00Z'); // 06:50
+  await admin.post('/api/v1/routines', { title: 'Get dressed', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:45', reward: { amount: 5 } });
+  await admin.post('/api/v1/routines', { title: 'Make the bed', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:00', reward: { amount: 2 } });
+  await kid.device.post('/api/v1/push/fcm', { token: token('robin') });
+  let last = tick(app, clock.now());
+  await settle();
+  sent.length = 0;
+
+  clock.set('2026-11-23T12:01:00Z'); // 07:01
+  last = tick(app, last);
+  await settle();
+  last = tick(app, last);
+  await settle();
+  assert.deepEqual(sent.map((m) => [m.type, m.title, m.body, m.alert, m.channel]), [['summary', '2 tasks to do', 'Make the bed, Get dressed', 1, 'tasks']]);
+
+  sent.length = 0;
+  const dressed = db.prepare("SELECT id FROM tasks WHERE title = 'Get dressed'").get();
+  assert.equal((await kid.device.post(`/api/v1/tasks/${dressed.id}/complete`)).statusCode, 200);
+  await settle();
+  assert.deepEqual(sent.map((m) => [m.title, m.alert]), [['1 task to do', 0]]);
+
+  // The last one closes untouched: the summary goes.
+  sent.length = 0;
+  clock.set('2026-11-23T13:00:30Z'); // 08:00
+  tick(app, last);
+  await settle();
+  assert.deepEqual(sent.map((m) => m.type), ['clear']);
 });
 
 test('without a Firebase account, the app is told its notifications are off', async () => {

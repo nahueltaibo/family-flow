@@ -7,6 +7,7 @@ import { registerCatalog } from './agent.js';
 import { registerAuth } from './auth.js';
 import { rateLimiter, registerRateLimits } from './ratelimit.js';
 import { secretBox } from './secrets.js';
+import { watchSummaries } from './summaries.js';
 import { createEventBus } from './events.js';
 import agentRoutes from './routes/agent.js';
 import aiRoutes from './routes/ai.js';
@@ -73,9 +74,11 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   // The Android app's push, through Firebase Cloud Messaging: null when it isn't set up.
   app.decorate('fcm', fcm);
   app.decorate('pendingPushes', null);
+  app.decorate('pendingSummaries', null);
   app.decorate('nowIso', () => new Date(now()).toISOString());
   registerRateLimits(app, limiter);
   registerAuth(app);
+  watchSummaries(app);
   registerCatalog(app);
 
   // An empty JSON body, like a DELETE that says it's JSON, is no body rather than an error.

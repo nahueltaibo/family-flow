@@ -101,27 +101,32 @@ export function fcmSender(account, { fetch = globalThis.fetch, now = Date.now } 
     return access.token;
   };
   const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`;
-  const send = async (token, payload, retried = false) => {
+  const send = async (token, payload, options, retried = false) => {
     // Data only, so the app always builds the notification itself, with its channel and where a tap goes.
     const data = Object.fromEntries(Object.entries(payload).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    // A collapse key keeps only the newest of its kind waiting for a phone that's offline.
+    const android = { priority: 'HIGH', ttl: '43200s', ...(options.collapseKey ? { collapse_key: options.collapseKey } : {}) };
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: '43200s' } } }),
+      body: JSON.stringify({ message: { token, data, android } }),
       signal: AbortSignal.timeout(15_000),
     });
     if (res.ok) return 'ok';
     if (res.status === 401 && !retried) {
       access = null;
-      return send(token, payload, true);
+      return send(token, payload, options, true);
     }
     const error = await res.json().catch(() => ({}));
     const code = error.error?.details?.find((d) => d.errorCode)?.errorCode;
     if (res.status === 404 || code === 'UNREGISTERED') return 'gone';
     throw new Error(`FCM ${res.status}${code ? ` ${code}` : ''}`);
   };
-  return (token, payload) => send(token, payload);
+  return (token, payload, options = {}) => send(token, payload, options);
 }
+
+/** Notices the app's summaries stand for (see summaries.js), so the app gets no push of its own for them. */
+export const SUMMARIZED = new Set(['approval', 'request', 'device', 'task']);
 
 // Which group a notice lands in on Android, so people can mute one without the rest.
 const NEEDS_YOU = new Set(['approval', 'request', 'device']);
@@ -185,7 +190,7 @@ export function notify(app, { householdId, to, kind, title, body = null, except 
     }));
   }
   if (app.fcm) {
-    const tokens = app.db.prepare(`SELECT * FROM fcm_tokens WHERE member_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+    const tokens = SUMMARIZED.has(kind) ? [] : app.db.prepare(`SELECT * FROM fcm_tokens WHERE member_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
     const message = { title, body, kind, channel: channelFor(kind), open: sectionFor(kind) };
     pending.push(...tokens.map(async (row) => {
       try {
