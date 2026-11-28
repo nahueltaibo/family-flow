@@ -32,6 +32,7 @@ The WebView has no Web Push, so the server sends the app's notices through Fireb
 - **The page asks the app** through `FamilyFlowApp`, a message listener only Family Flow's own address gets (`web/bridge.js`). It can ask for `status` (is Android allowing notifications, and this phone's token) and `enable` (asks the person on Android 13 and later, then answers the same).
 - **The server keeps the token** for whoever turned them on, in `fcm_tokens`. The page checks the token on each load and sends a new one when Firebase changes it.
 - **Data-only messages:** the app builds each notification itself (`PushService`), in one of three channels (Needs you, Tasks, Other), and a tap opens the section the server named, like `#today`.
+- **Summaries:** a `summary` message replaces its group's one notification (tag `summary-needs` or `summary-tasks`), buzzing only when its `alert` is 1, and a `clear` message removes it. Both carry a collapse key, so a phone that was off gets only the latest.
 - **No `google-services.json`, no push:** the build reads Firebase's settings from `app/google-services.json` when it's there (CI writes it from a secret). Without it the app builds as before and says it has no notifications.
 
 ### Set up Firebase (once)

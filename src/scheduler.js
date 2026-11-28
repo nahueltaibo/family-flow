@@ -1,6 +1,7 @@
 import { dateIn } from './time.js';
 import { notify, sweepNotifications, tellAboutNewTasks } from './notify.js';
 import { sendSummaries } from './summary.js';
+import { syncSummaries, trackSummaries } from './summaries.js';
 import { materialize } from './tasks.js';
 
 /**
@@ -32,6 +33,8 @@ export function tick(app, since) {
       });
     }
     sendSummaries(app, h.id);
+    // Tasks open and close with the clock, so a kid's summary can change with no one doing anything.
+    trackSummaries(app, syncSummaries(app, h.id));
   }
   sweepNotifications(app);
   return now;

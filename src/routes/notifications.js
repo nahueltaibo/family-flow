@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { assertPublicHost } from '../calendar.js';
 import { recordAudit } from '../audit.js';
 import { sweepNotifications } from '../notify.js';
+import { syncSummaries, trackSummaries } from '../summaries.js';
 
 const subscriptionBody = {
   type: 'object', required: ['endpoint', 'keys'], additionalProperties: false,
@@ -93,6 +94,8 @@ export default async function notificationRoutes(app) {
     db.prepare(`INSERT INTO fcm_tokens (id, member_id, device_id, token, created_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (token) DO UPDATE SET member_id = excluded.member_id, device_id = excluded.device_id`)
       .run(randomUUID(), request.member.id, request.device?.id ?? null, request.body.token, app.nowIso());
+    // The phone shows what's pending right away, not only after the next change.
+    trackSummaries(app, syncSummaries(app, request.member.household_id, { fresh: { memberId: request.member.id, token: request.body.token } }));
     return reply.code(201).send({ ok: true });
   });
 
