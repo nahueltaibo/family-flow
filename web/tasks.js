@@ -256,28 +256,37 @@ function checks(name, options, selected) {
 
 const timeInput = (value) => h('input', { type: 'time', required: true, value });
 
+/**
+ * Runs a form's save or other button, then closes the form. A refusal shows in the form's error
+ * line and keeps it open. `fn` returns false when there was nothing to do, like a declined confirm.
+ */
+export async function formAction(ctx, error, fn) {
+  error.hidden = true;
+  try {
+    if (await fn() === false) return;
+    ctx.closeForm();
+    await ctx.refresh();
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+  }
+}
+
+/** A form with Save and Cancel. `extra` is one more button, like Delete: `{ label, cls, run }`. */
 function formShell(ctx, { onSubmit, children, submitLabel, extra }) {
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   return h('form', {
     class: 'subform',
-    onsubmit: async (event) => {
+    onsubmit: (event) => {
       event.preventDefault();
-      error.hidden = true;
-      try {
-        await onSubmit();
-        ctx.closeForm();
-        await ctx.refresh();
-      } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-      }
+      return formAction(ctx, error, onSubmit);
     },
   },
   children, error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, submitLabel),
     h('button', { class: 'btn', type: 'button', onclick: () => { ctx.closeForm(); ctx.refresh(); } }, 'Cancel'),
-    extra));
+    extra && h('button', { class: extra.cls ?? 'btn', type: 'button', onclick: () => formAction(ctx, error, extra.run) }, extra.label)));
 }
 
 const CLAIM_LABEL = { one: 'One kid takes it', each: 'Each kid can do it once' };
@@ -531,16 +540,12 @@ export function taskForm(ctx, routine, { once = false } = {}) {
       }
       return api(routine ? `/routines/${routine.id}` : '/routines', { method: routine ? 'PATCH' : 'POST', body });
     },
-    extra: routine && h('button', {
-      class: 'btn btn-danger',
-      type: 'button',
-      onclick: async () => {
-        if (!confirm(`Delete “${routine.title}”? Today’s ticked tasks stay; the rest go.`)) return;
-        await api(`/routines/${routine.id}`, { method: 'DELETE' });
-        ctx.closeForm();
-        await ctx.refresh();
-      },
-    }, 'Delete'),
+    extra: routine && {
+      label: 'Delete',
+      cls: 'btn btn-danger',
+      run: () => confirm(`Delete “${routine.title}”? Today’s ticked tasks stay; the rest go.`)
+        && api(`/routines/${routine.id}`, { method: 'DELETE' }),
+    },
   });
 }
 
@@ -722,15 +727,9 @@ function dayForm(ctx, day) {
       h('b', {}, day.date), field('For', who), field('This day is (none ticked means nothing runs)', typesBox), field('Note', note),
     ],
     onSubmit: () => api(`/days/${day.date}`, { method: 'PUT', body: { memberId: who.value || null, types: types.values(), note: note.value || null } }),
-    extra: h('button', {
-      class: 'btn',
-      type: 'button',
-      onclick: async () => {
-        if (!current()) return;
-        await api(`/days/${day.date}${who.value ? `?memberId=${encodeURIComponent(who.value)}` : ''}`, { method: 'DELETE' });
-        ctx.closeForm();
-        await ctx.refresh();
-      },
-    }, 'Back to normal'),
+    extra: {
+      label: 'Back to normal',
+      run: () => Boolean(current()) && api(`/days/${day.date}${who.value ? `?memberId=${encodeURIComponent(who.value)}` : ''}`, { method: 'DELETE' }),
+    },
   });
 }

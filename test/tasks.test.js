@@ -158,6 +158,35 @@ test('editing a routine updates today’s untouched tasks and keeps ticked ones'
   assert.deepEqual((await tasksOf(admin)).tasks.map((t) => t.id), [mine.id]);
 });
 
+test('deleting a task: a one-off goes, a routine\'s says why not, and a gone one says so', async () => {
+  const clock = fakeClock();
+  const { app, admin, kid } = await family(clock);
+  const parent = await addMemberWithDevice(app, admin, { name: 'Sam', role: 'parent', color: '#f2a65a', pin: '9753' });
+  const { id } = (await admin.post('/api/v1/tasks', oneOff(kid.id))).json().task;
+  const routine = (await admin.post('/api/v1/routines', {
+    title: 'Water the plants', memberIds: [kid.id], date: MONDAY, showAt: '07:00', expiresAt: '08:45', reward: { amount: 2 },
+  })).json().routine;
+  // A kid can't delete a routine.
+  assert.equal((await kid.device.delete(`/api/v1/routines/${routine.id}`)).statusCode, 403);
+
+  // A parent deletes the one-off; a second try finds nothing, with a message the page can show.
+  assert.equal((await parent.device.delete(`/api/v1/tasks/${id}`)).statusCode, 204);
+  const again = await parent.device.delete(`/api/v1/tasks/${id}`);
+  assert.equal(again.statusCode, 404);
+  assert.equal(again.json().error, 'No such task.');
+
+  // A task from a routine is refused with what to do instead; the routine itself can go.
+  const fromRoutine = (await tasksOf(admin)).tasks.find((t) => t.routineId === routine.id);
+  const refused = await parent.device.delete(`/api/v1/tasks/${fromRoutine.id}`);
+  assert.equal(refused.statusCode, 409);
+  assert.equal(refused.json().error, 'This comes from a routine. Change the routine or the day instead.');
+  assert.equal((await parent.device.delete(`/api/v1/routines/${routine.id}`)).statusCode, 204);
+  assert.deepEqual((await tasksOf(admin)).tasks, []);
+  const gone = await parent.device.delete(`/api/v1/routines/${routine.id}`);
+  assert.equal(gone.statusCode, 404);
+  assert.equal(gone.json().error, 'No such routine.');
+});
+
 test('bad input and other families are refused', async () => {
   const clock = fakeClock();
   const { app, db, admin, kid } = await (async () => {

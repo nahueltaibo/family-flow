@@ -5,6 +5,31 @@ test.beforeEach(async ({ admin }) => {
   milo = await ensureMember(admin, { name: 'Milo', pin: '1593' });
 });
 
+/**
+ * Milo's lane on Today at phone width, where one kid's lane fills the screen: a lane under
+ * 300 px drops the ✕, and how wide lanes are depends on how many kids the run has made.
+ */
+async function miloLane(page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible();
+  // The rings only show when more than one kid has tasks today.
+  const rings = page.getByRole('group', { name: 'Whose tasks' });
+  if (await rings.count()) {
+    // Picking redraws the page, so wait until that's done before anything else changes.
+    const ring = rings.getByRole('button', { name: /^Milo · / });
+    if ((await ring.getAttribute('aria-pressed')) !== 'true') await ring.click();
+    await expect(ring).toHaveAttribute('aria-pressed', 'true');
+  }
+  return page.locator('.kidc', { hasText: 'Milo' });
+}
+
+/** Back to the laptop layout and its side menu, on a fresh load. */
+async function laptop(page) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+}
+
 /** A kid's done task card. Done cards start folded away. */
 async function doneCard(kid, title) {
   await expect(kid.getByRole('button', { name: `Done: ${title}` })).toHaveCount(0);
@@ -279,4 +304,55 @@ test('a parent marks a missed task done, today or yesterday, and the kid gets it
   // Today's stars stay paid; yesterday's were paid, then taken back by the undo.
   const { ledger } = await call(admin, 'GET', `/rewards/members/${tansy.id}`);
   expect(ledger.filter((e) => e.reason === 'task').reduce((n, e) => n + e.amount, 0)).toBe(4);
+});
+
+test('a parent deletes a task from Today and from the task form', async ({ page, admin }) => {
+  await addTask(admin, milo, 'Sort the spoons');
+  const { routine } = await call(admin, 'POST', '/routines', {
+    title: 'Rake the gravel', icon: '🍂', kind: 'required', memberIds: [milo.id], date: await today(admin),
+    showAt: '00:00', expiresAt: '23:59', reward: { amount: 2 },
+  });
+  const card = await miloLane(page);
+  const asked = page.waitForEvent('dialog').then((d) => d.message());
+  await card.getByRole('button', { name: 'Delete Sort the spoons' }).click();
+  expect(await asked).toBe('Delete “Sort the spoons”?');
+  await expect(card).not.toContainText('Sort the spoons');
+  // A routine's task has no ✕ on Today: it goes from its form.
+  await expect(card).toContainText('Rake the gravel');
+  await expect(card.getByRole('button', { name: 'Delete Rake the gravel' })).toHaveCount(0);
+
+  await laptop(page);
+  await openSection(page, 'Routines');
+  await page.getByRole('button', { name: 'Edit Rake the gravel' }).click();
+  const form = page.locator('form.subform');
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit Rake the gravel' })).toHaveCount(0);
+  expect((await call(admin, 'GET', '/routines')).routines.some((r) => r.id === routine.id)).toBe(false);
+});
+
+test('a delete that is refused says why instead of doing nothing', async ({ page, admin }) => {
+  const task = await addTask(admin, milo, 'Wipe the window');
+  const { routine } = await call(admin, 'POST', '/routines', {
+    title: 'Fold the napkins', icon: '🧺', kind: 'required', memberIds: [milo.id], date: await today(admin),
+    showAt: '00:00', expiresAt: '23:59', reward: { amount: 2 },
+  });
+  // No live updates, so the page still shows what another device already deleted.
+  await page.route('**/api/v1/stream', (route) => route.abort());
+  const card = await miloLane(page);
+  await expect(card).toContainText('Wipe the window');
+  await call(admin, 'DELETE', `/tasks/${task.id}`);
+  await card.getByRole('button', { name: 'Delete Wipe the window' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No such task.' })).toBeVisible();
+
+  await laptop(page);
+  await openSection(page, 'Routines');
+  await page.getByRole('button', { name: 'Edit Fold the napkins' }).click();
+  const form = page.locator('form.subform');
+  await expect(form.getByRole('button', { name: 'Delete' })).toBeVisible();
+  await call(admin, 'DELETE', `/routines/${routine.id}`);
+  await form.getByRole('button', { name: 'Delete' }).click();
+  // The form stays open with the server's reason.
+  await expect(form.getByRole('alert')).toHaveText('No such routine.');
+  await expect(form).toBeVisible();
 });
