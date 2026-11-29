@@ -325,6 +325,13 @@ test('a parent deletes a task from Today and from the task form', async ({ page,
   await openSection(page, 'Routines');
   await page.getByRole('button', { name: 'Edit Rake the gravel' }).click();
   const form = page.locator('form.subform');
+  // Saying no to the confirm leaves the form as it was.
+  page.removeAllListeners('dialog');
+  page.once('dialog', (d) => d.dismiss());
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('alert')).toBeHidden();
+  page.on('dialog', (d) => d.accept());
   await form.getByRole('button', { name: 'Delete' }).click();
   await expect(form).toBeHidden();
   await expect(page.getByRole('button', { name: 'Edit Rake the gravel' })).toHaveCount(0);
