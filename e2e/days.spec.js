@@ -1,4 +1,4 @@
-import { expect, openSection, test, today } from './fixtures.js';
+import { call, expect, openSection, test, today } from './fixtures.js';
 
 const monthName = (ym) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const nextMonth = (ym) => {
@@ -42,4 +42,24 @@ test('the Days calendar moves between months, and a day changes and goes back to
 
   await days.getByRole('button', { name: 'Previous month' }).click();
   await expect(month).toHaveText(monthName(thisMonth));
+});
+
+test('Back to normal in the day form says why when another device already undid the change', async ({ page, admin }) => {
+  const next = nextMonth((await today(admin)).slice(0, 7));
+  const date = `${next}-20`;
+  await call(admin, 'PUT', `/days/${date}`, { memberId: null, types: ['holiday'], note: 'Trip' });
+  // No live updates, so the page still shows the change.
+  await page.route('**/api/v1/stream', (route) => route.abort());
+  await page.goto('/');
+  await openSection(page, 'Routines');
+  const days = page.locator('section.days-cal');
+  await days.getByRole('button', { name: 'Next month' }).click();
+  await days.getByRole('button', { name: new RegExp(`^${date}: `) }).click();
+  await days.getByRole('button', { name: 'Change' }).click();
+  const form = days.locator('form.subform');
+  await expect(form.getByLabel('Note')).toHaveValue('Trip');
+  await call(admin, 'DELETE', `/days/${date}`);
+  await form.getByRole('button', { name: 'Back to normal' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Nothing changed on that day.');
+  await expect(form).toBeVisible();
 });
