@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { senderOf } from '../src/mail/agent.js';
+import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, client, fakeClock, invite as sendInvite, inviteCode, joinDevice, lastMail, mailingApp, setUpFamily } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
@@ -305,4 +307,102 @@ test('a joined device is that family’s only', async () => {
   const session = (await device.get('/api/v1/session')).json();
   assert.equal(session.household.name, 'The Okafors');
   assert.deepEqual(session.members.map((m) => m.name).sort(), ['Ari', 'Kim']);
+});
+
+/** Rows anywhere that still point at these households, members or devices. */
+function leftovers(db, { householdIds, memberIds, deviceIds }) {
+  const found = [];
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
+  for (const table of tables) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    const checks = [['household_id', householdIds], ['member_id', memberIds], ['device_id', deviceIds]];
+    if (table === 'households') checks.push(['id', householdIds]);
+    for (const [column, ids] of checks) {
+      if (!columns.includes(column) || !ids.length) continue;
+      const n = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} IN (${ids.map(() => '?').join(',')})`).get(...ids).n;
+      if (n) found.push(`${table}.${column}: ${n}`);
+    }
+  }
+  return found;
+}
+
+test('the server owner lists every family, and deletes one with everything tied to it', async () => {
+  const { app, db, admin, hostKid, guest, guestHouseholdId, guestKid } = await twoFamilies();
+  await guest.post('/api/v1/tasks', { memberId: guestKid.id, date: '2026-11-23', title: 'Water the cactus', showAt: '06:30', expiresAt: '09:00', reward: { amount: 2 } });
+  await guest.post('/api/v1/routines', { title: 'Feed the fish', memberIds: [guestKid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:00', reward: { amount: 1 } });
+  await guest.post('/api/v1/events', { title: 'Swim', allDay: false, startDate: '2026-11-24', startTime: '16:00', endDate: '2026-11-24', endTime: '17:00', memberIds: [guestKid.id] });
+  const memberIds = db.prepare('SELECT id FROM members WHERE household_id = ?').all(guestHouseholdId).map((r) => r.id);
+  const deviceIds = db.prepare('SELECT id FROM devices WHERE household_id = ?').all(guestHouseholdId).map((r) => r.id);
+  db.prepare('INSERT INTO fcm_tokens (id, member_id, device_id, token, created_at) VALUES (?, ?, ?, ?, ?)').run('fcm-1', memberIds[0], deviceIds[0], 'tok-1', app.nowIso());
+  const ids = { householdIds: [guestHouseholdId], memberIds, deviceIds };
+  assert.ok(leftovers(db, ids).length > 5);
+
+  const { families } = (await admin.get('/api/v1/families')).json();
+  assert.deepEqual(families.map((f) => [f.name, f.members, f.yours, f.hasOwner]), [['The Taibos', 2, true, true], ['The Okafors', 2, false, false]]);
+
+  const res = await admin.delete(`/api/v1/families/${guestHouseholdId}`, { name: '  The Okafors ' });
+  assert.equal(res.statusCode, 204, res.body);
+  assert.deepEqual(leftovers(db, ids), []);
+  assert.deepEqual((await admin.get('/api/v1/families')).json().families.map((f) => f.name), ['The Taibos']);
+
+  // Their devices are strangers now, and see no family.
+  for (const c of [guest, guestKid.device]) {
+    assert.equal((await c.get('/api/v1/session')).json().household, null);
+    assert.equal((await c.get('/api/v1/tasks')).statusCode, 401);
+  }
+  // The invite that made it stays, pointing at nothing.
+  assert.equal((await admin.get('/api/v1/invites')).json().invites[0].family, null);
+  const entry = (await admin.get('/api/v1/audit')).json().entries[0];
+  assert.equal(entry.action, 'household.deleted');
+  assert.equal(entry.target.name, 'The Okafors');
+  assert.equal(entry.actor.name, 'Nahuel');
+  // The owner's family is untouched.
+  assert.equal((await admin.get('/api/v1/members')).json().members.find((m) => m.id === hostKid.id).name, 'Robin');
+  assert.equal((await hostKid.device.get('/api/v1/tasks')).statusCode, 200);
+});
+
+test('a deleted family gets no evening summary, and its mail is ignored', async () => {
+  // Without a delete, the evening pass mails Kim and her mail is hers.
+  const kept = await twoFamilies();
+  kept.clock.set('2026-11-23T20:00:00Z');
+  tick(kept.app, kept.clock.now() - 60_000);
+  assert.ok(kept.outbox.some((m) => m.to === KIM && !m.text.includes('code')));
+  assert.ok(senderOf(kept.db, { authenticated: true, from: KIM }).member);
+
+  const gone = await twoFamilies();
+  assert.equal((await gone.admin.delete(`/api/v1/families/${gone.guestHouseholdId}`, { name: 'The Okafors' })).statusCode, 204);
+  const before = gone.outbox.length;
+  gone.clock.set('2026-11-23T20:00:00Z');
+  tick(gone.app, gone.clock.now() - 60_000);
+  assert.deepEqual(gone.outbox.slice(before).filter((m) => m.to === KIM), []);
+  assert.deepEqual(senderOf(gone.db, { authenticated: true, from: KIM }), { member: null });
+});
+
+test('only the server owner may delete a family, with its exact name, and never their own', async () => {
+  const { app, db, adminId, admin, hostKid, guest, guestHouseholdId, guestKid } = await twoFamilies();
+  const otherAdmin = await addMemberWithDevice(app, admin, { name: 'Morgan', role: 'admin', color: '#6ca8ff', pin: '3141' });
+  const parent = await addMemberWithDevice(app, admin, { name: 'Jo', role: 'parent', color: '#f4e3a1', pin: '5151' });
+  const url = `/api/v1/families/${guestHouseholdId}`;
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM households').get().n;
+
+  for (const [who, c] of [['admin', otherAdmin.device], ['parent', parent.device], ['kid', hostKid.device], ['guest admin', guest], ['guest kid', guestKid.device]]) {
+    assert.equal((await c.get('/api/v1/families')).statusCode, 403, who);
+    assert.equal((await c.delete(url, { name: 'The Okafors' })).statusCode, 403, who);
+  }
+  assert.equal((await client(app).delete(url, { name: 'The Okafors' })).statusCode, 401);
+
+  assert.equal((await admin.delete('/api/v1/families/not-a-family', { name: 'The Okafors' })).statusCode, 404);
+  const wrong = await admin.delete(url, { name: 'the okafors' });
+  assert.equal(wrong.statusCode, 400);
+  assert.equal(wrong.json().error, 'Type the family’s name exactly to delete it.');
+  assert.equal((await admin.delete(url)).statusCode, 400);
+  assert.equal((await admin.delete(url, { name: 'The Okafors', extra: 1 })).statusCode, 400);
+  const hostId = db.prepare('SELECT household_id FROM members WHERE id = ?').get(adminId).household_id;
+  assert.equal((await admin.delete(`/api/v1/families/${hostId}`, { name: 'The Taibos' })).statusCode, 409);
+  assert.equal(count(), 2);
+
+  // A family holding the server owner stays, even when it isn't the caller's.
+  db.prepare('UPDATE members SET super_admin = 1 WHERE household_id = ?').run(guestHouseholdId);
+  assert.equal((await admin.delete(url, { name: 'The Okafors' })).statusCode, 409);
+  assert.equal(count(), 2);
 });

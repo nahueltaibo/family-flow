@@ -116,7 +116,7 @@ function phoneIndex(ctx, devices) {
     devices: `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${stale.length ? ` · ${stale.length} not seen for ${STALE_DAYS} days` : ''}`,
     home: `Night ${ctx.state.nightStart ?? '20:30'}–${ctx.state.nightEnd ?? '06:30'} · town, holidays, evening summary`,
     claude: 'Use, monthly limit, and your own email',
-    families: 'Invite another family onto this server',
+    families: 'The families on this server, and invites',
   };
   return h('div', { class: 'settings' },
     backLink(ctx, 'More', 'more'),
@@ -481,6 +481,9 @@ async function claudeTab(ctx) {
 
 // The address the last invite from this page went to, to say it was sent.
 let lastSent = null;
+// The family whose delete form is open, and the name of the last one deleted.
+let confirming = null;
+let lastDeleted = null;
 
 const INVITE_STATUS = {
   waiting: ['Waiting', 'chip-warn'],
@@ -492,14 +495,63 @@ const INVITE_STATUS = {
 function inviteLine(invite) {
   switch (invite.status) {
     case 'waiting': return `Sent ${shortDate(invite.createdAt)} · works until ${shortDate(invite.expiresAt)}`;
-    case 'used': return `${invite.family?.name ?? 'A family'} set up ${shortDate(invite.usedAt)}`;
+    case 'used': return invite.family ? `${invite.family.name} set up ${shortDate(invite.usedAt)}` : `Set up ${shortDate(invite.usedAt)} · family since deleted`;
     case 'expired': return `Not used by ${shortDate(invite.expiresAt)}`;
     default: return `Revoked ${shortDate(invite.revokedAt)}`;
   }
 }
 
+function familyRow(ctx, family) {
+  const since = `Since ${shortDate(family.createdAt)} · ${family.members} ${family.members === 1 ? 'person' : 'people'}`;
+  const info = h('div', { class: 'grow' }, h('b', {}, family.name), h('span', { class: 'muted small block' }, family.yours ? `${since} · yours` : since));
+  if (family.yours || family.hasOwner) return h('div', { class: 'item' }, info);
+  if (confirming !== family.id) {
+    return h('div', { class: 'item' }, info,
+      h('button', { class: 'btn btn-danger', type: 'button', onclick: () => { confirming = family.id; ctx.refresh(); } }, 'Delete'));
+  }
+
+  // Typing the name proves which family is meant: there's no undo.
+  const typed = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 120 });
+  const error = errorLine();
+  const button = h('button', { class: 'btn btn-critical', type: 'submit', disabled: true }, 'Delete family');
+  typed.addEventListener('input', () => { button.disabled = typed.value.trim() !== family.name; });
+  const form = h('form', {
+    class: 'grow stack',
+    style: '--gap: var(--s3)',
+    'aria-label': `Delete ${family.name}`,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      error.hidden = true;
+      button.disabled = true;
+      try {
+        await api(`/families/${family.id}`, { method: 'DELETE', body: { name: typed.value.trim() } });
+        confirming = null;
+        lastDeleted = family.name;
+        await ctx.refresh();
+      } catch (err) {
+        fail(error, err);
+        button.disabled = false;
+      }
+    },
+  },
+  h('p', { class: 'small' }, `This deletes ${family.name} for good: its people, devices, tasks, routines, rewards, calendar and mail. Their devices are signed out and they get no more emails. There’s no undo.`),
+  field(`Type “${family.name}” to confirm`, typed),
+  error,
+  h('div', { class: 'row' }, button,
+    h('button', { class: 'btn', type: 'button', onclick: () => { confirming = null; ctx.refresh(); } }, 'Cancel')));
+  queueMicrotask(() => typed.focus());
+  return h('div', { class: 'item' }, h('div', { class: 'grow' }, info, form));
+}
+
 async function familiesTab(ctx) {
-  const { invites } = await api('/invites');
+  const [{ invites }, { families }] = await Promise.all([api('/invites'), api('/families')]);
+  if (!families.some((f) => f.id === confirming)) confirming = null;
+  const familiesPanel = h('section', { class: 'panel', 'aria-label': 'Families on this server' },
+    h('h2', {}, `Families · ${families.length}`),
+    h('p', { class: 'muted small' }, 'Every family on this server. You see only their names, never what’s inside.'),
+    h('p', { class: 'muted small', role: 'status' }, lastDeleted ? `${lastDeleted} was deleted.` : ''),
+    families.map((family) => familyRow(ctx, family)));
+
   const email = h('input', { type: 'email', required: true, maxLength: 120, autocomplete: 'off', placeholder: 'friend@example.com' });
   const error = errorLine();
   const sent = h('p', { class: 'muted small', role: 'status' }, lastSent ? `Invite sent to ${lastSent}.` : '');
@@ -544,5 +596,5 @@ async function familiesTab(ctx) {
         invite.status === 'waiting' ? h('button', { class: 'btn', type: 'button', onclick: revoke(invite) }, 'Revoke') : null);
     }));
 
-  return h('div', { class: 'settings-grid' }, createPanel, listPanel);
+  return h('div', { class: 'settings-grid' }, familiesPanel, createPanel, listPanel);
 }

@@ -16,6 +16,7 @@ import dayRoutes from './routes/days.js';
 import eventRoutes from './routes/events.js';
 import deviceRoutes from './routes/devices.js';
 import healthRoutes from './routes/health.js';
+import familyRoutes from './routes/families.js';
 import inviteRoutes from './routes/invites.js';
 import jobRoutes from './routes/jobs.js';
 import mailRoutes from './routes/mail.js';
@@ -105,6 +106,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(memberRoutes);
   app.register(deviceRoutes);
   app.register(inviteRoutes);
+  app.register(familyRoutes);
   app.register(auditRoutes);
   app.register(taskRoutes);
   app.register(screenRoutes);

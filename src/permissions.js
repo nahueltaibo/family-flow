@@ -34,10 +34,11 @@ export const ACTIONS = {
   'ai.manage': ['admin'],
   // Also needs members.super_admin: see allowed(). Server-wide, never another family's records.
   'server.invites': ['admin'],
+  'server.families': ['admin'],
 };
 
 // The server owner's actions. Never through Claude.
-const SUPER_ADMIN_ACTIONS = new Set(['server.invites']);
+const SUPER_ADMIN_ACTIONS = new Set(['server.invites', 'server.families']);
 
 // Acting for a member, Claude gets that member's permissions, limited to these.
 // Never ticking tasks, approving, rewards, people, devices or calendar links.

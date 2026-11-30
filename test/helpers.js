@@ -29,7 +29,7 @@ export function client(app, { remoteAddress = '127.0.0.1', headers = {} } = {}) 
     post: (url, payload) => call('POST', url, payload),
     patch: (url, payload) => call('PATCH', url, payload),
     put: (url, payload) => call('PUT', url, payload),
-    delete: (url) => call('DELETE', url),
+    delete: (url, payload) => call('DELETE', url, payload),
   };
 }
 
