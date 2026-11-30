@@ -34,8 +34,11 @@ test('the server owner deletes another family after typing its name', async ({ p
   const form = page.getByRole('form', { name: `Delete ${GUEST.family}` });
   const confirm = form.getByRole('button', { name: 'Delete family' });
   await expect(confirm).toBeDisabled();
-  await form.getByLabel(`Type “${GUEST.family}” to confirm`).fill('the lindqvists');
-  await expect(confirm).toBeDisabled();
+  await expect(form).toContainText('There’s no undo.');
+  for (const wrong of ['the lindqvists', 'The Lind']) {
+    await form.getByLabel(`Type “${GUEST.family}” to confirm`).fill(wrong);
+    await expect(confirm).toBeDisabled();
+  }
 
   // Cancel keeps it.
   await form.getByRole('button', { name: 'Cancel' }).click();

@@ -41,6 +41,8 @@ test('another admin sees no Families tab, and the API refuses them', async ({ ad
   const res = await page.request.fetch('/api/v1/invites');
   expect(res.status()).toBe(403);
   expect((await page.request.fetch('/api/v1/families')).status()).toBe(403);
+  const [owners] = (await call(admin, 'GET', '/families')).families;
+  expect((await page.request.fetch(`/api/v1/families/${owners.id}`, { method: 'DELETE', data: { name: owners.name } })).status()).toBe(403);
   // The owner still can.
   await call(admin, 'GET', '/invites');
 });

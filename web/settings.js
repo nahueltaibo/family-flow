@@ -513,7 +513,7 @@ function familyRow(ctx, family) {
   // Typing the name proves which family is meant: there's no undo.
   const typed = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 120 });
   const error = errorLine();
-  const button = h('button', { class: 'btn btn-primary btn-danger', type: 'submit', disabled: true }, 'Delete family');
+  const button = h('button', { class: 'btn btn-critical', type: 'submit', disabled: true }, 'Delete family');
   typed.addEventListener('input', () => { button.disabled = typed.value.trim() !== family.name; });
   const form = h('form', {
     class: 'grow',
