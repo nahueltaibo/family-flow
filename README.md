@@ -104,6 +104,8 @@ flowchart TD
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
 | `GET`, `POST /api/v1/invites` | super admin | List invites with their status, or email one to an address; a new one to the same address replaces the waiting one |
 | `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite |
+| `GET /api/v1/families` | super admin | Every family's name, start date and number of people |
+| `DELETE /api/v1/families/:id` | super admin | Delete another family and everything in it; `{ name }` must match its name exactly |
 | `GET /api/v1/invites/:token` | open | Whether an invite link still works, and its address masked (`k•••@example.net`). Nothing else |
 | `POST /api/v1/invites/:token/code` | open, from a device with no family | Email a 6-digit code to the invited address, at most once a minute |
 | `POST /api/v1/invites/:token/verify` | open | Check the code, and say who sent the invite |
@@ -172,6 +174,7 @@ flowchart TD
 - **Mail must be set up** (`FF_MAIL_*`). Without it, the owner can't send invites.
 - **A dead link says so.** A used, expired or revoked link shows a plain message and no form. A device that already has a family can't accept one.
 - **A join code joins the family whose admin types it in,** and nobody else's.
+- **The owner can delete a hosted family** from Settings › Families, after typing its name. Everything it had goes with it, its devices become strangers, and it gets no more summaries, pushes or replies to mail. Never their own family.
 
 Two things to know:
 
