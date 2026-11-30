@@ -516,7 +516,8 @@ function familyRow(ctx, family) {
   const button = h('button', { class: 'btn btn-critical', type: 'submit', disabled: true }, 'Delete family');
   typed.addEventListener('input', () => { button.disabled = typed.value.trim() !== family.name; });
   const form = h('form', {
-    class: 'grow',
+    class: 'grow stack',
+    style: '--gap: var(--s3)',
     'aria-label': `Delete ${family.name}`,
     onsubmit: async (e) => {
       e.preventDefault();
