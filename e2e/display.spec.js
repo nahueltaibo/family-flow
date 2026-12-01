@@ -158,6 +158,25 @@ test('five wrong PINs lock that kid for 30 s, with a countdown on the pad', asyn
   await expect(pad).toBeHidden();
 });
 
+test('a PIN pad or “Who’s taking it?” left untouched closes after the idle time', async ({ admin, devices }) => {
+  const clover = await ensureMember(admin, { name: 'Clover', pin: '5826' });
+  await addJob(admin, [clover], 'Shake the rugs', { stars: 3, requiredFirst: false });
+  const wall = await devices.wall({ ...FRAME, kids: [clover], jobs: ['Shake the rugs'], clock: true });
+  await wall.getByRole('button', { name: 'Clover: open your screen' }).click();
+  const pad = wall.getByRole('dialog', { name: 'Clover’s PIN' });
+  await enterPin(pad, '58');
+  await wall.clock.fastForward(10_000);
+  await expect(pad).toBeVisible();
+  await wall.clock.fastForward(6_000);
+  await expect(pad).toBeHidden();
+
+  await wall.getByRole('button', { name: 'Shake the rugs, ★ 3. Choose who takes it.' }).click();
+  const who = wall.getByRole('dialog', { name: 'Who’s taking Shake the rugs?' });
+  await expect(who).toBeVisible();
+  await wall.clock.fastForward(16_000);
+  await expect(who).toBeHidden();
+});
+
 test('a job asks who’s taking it, greys out who can’t yet, then the PIN opens their job board with it taken', async ({ admin, devices }) => {
   const oakley = await ensureMember(admin, { name: 'Oakley', pin: '5173' });
   const thistle = await ensureMember(admin, { name: 'Thistle', pin: '7319' });
@@ -190,6 +209,15 @@ test('the calendar opens with no PIN, in week and month, and goes back by itself
   await expect(day).toContainText('Heather’s field trip');
   await expect(wall.locator('.drow')).toHaveCount(7);
   await expect(wall.locator('[data-left]')).toHaveText(/^Back in \d+ s$/);
+
+  // A minute passing doesn't redraw the open calendar, so a swipe stays where it was.
+  const cards = day.locator('.evs');
+  await cards.evaluate((el) => { el.dataset.kept = 'yes'; });
+  for (let i = 0; i < 7; i += 1) {
+    await wall.clock.fastForward(10_000);
+    await wall.mouse.click(5, 300);
+  }
+  await expect(day.locator('.evs[data-kept="yes"]')).toHaveCount(1);
 
   await wall.getByRole('navigation', { name: 'View' }).getByRole('button', { name: 'Month' }).click();
   await expect(wall.locator('.cell')).toHaveCount(42);
@@ -233,7 +261,9 @@ test('offline, a tap says it can’t sign in, and the warnings come in stages', 
   const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
   await expect(todayPanel).toContainText('Tarragon’s swim meet');
 
-  // The server goes away, and the next fetch finds out. Under 5 minutes nothing shows, but a tap gets no PIN pad.
+  // A quiet household: nothing changes for 10 minutes, so the last good read is old before the outage starts.
+  await wall.clock.fastForward('10:00');
+  // The server goes away, and the next fetch finds out. Under 5 minutes of outage nothing shows, but a tap gets no PIN pad.
   let failed = false;
   wall.on('requestfailed', (r) => { if (r.url().endsWith('/api/v1/display')) failed = true; });
   await wall.route('**/api/v1/display', (route) => route.abort());
@@ -286,7 +316,12 @@ test('night shows each kid’s bedtime list, and screens off go black until a to
     await expect(wall.getByRole('region', { name: 'Tomorrow' })).toHaveCount(0);
     await wall.mouse.click(640, 400);
     await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
-    await wall.clock.fastForward(16_000);
+    // A second touch keeps it lit for 15 s from then, not from the first.
+    await wall.clock.fastForward(10_000);
+    await wall.mouse.click(640, 400);
+    await wall.clock.fastForward(10_000);
+    await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
+    await wall.clock.fastForward(6_000);
     await expect(wall.locator('.off')).toBeVisible();
   } finally {
     await call(admin, 'PUT', '/household/screens', { offStart: '00:00', offEnd: '06:00', idleSeconds: 15 });

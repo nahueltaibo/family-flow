@@ -29,13 +29,16 @@ const SHEET_MS = 15_000;
 
 const stage = document.getElementById('stage');
 const view = {
-  mode: 'boot', session: null, data: null, lastOk: null, down: false,
+  // lastOk dates what's shown; downSince says how long the outage has lasted.
+  mode: 'boot', session: null, data: null, lastOk: null, down: false, downSince: null,
   stream: null, refreshTimer: null, waitTimer: null, settleTimer: null,
   // What sits over the dashboard: a PIN pad, "Who's taking it?", or the offline sheet.
   overlay: null,
   // The calendar, when open: { kind: 'week' | 'month', anchor, picked }.
   calendar: null,
-  idleUntil: 0, idleTimer: null, wokeUntil: 0,
+  idleUntil: 0, idleTimer: null, wokeUntil: 0, wakeTimer: null,
+  // The open calendar is drawn again only when what it shows changes, so a swipe or scroll stays put.
+  calendarDirty: false,
 };
 
 const readOnly = () => Boolean(view.session?.device?.readOnly);
@@ -96,11 +99,18 @@ function applyTheme(night) {
   document.documentElement.dataset.theme = pick === 'light' || pick === 'dark' ? pick : night ? 'dark' : 'light';
 }
 
-/** Where the offline warning stands: nothing for 5 minutes, 'stale' up to 3 hours, then 'long', or once the day has turned. */
+/**
+ * Where the offline warning stands, timed from when the outage began: nothing for 5 minutes,
+ * then 'stale', then 'long' after 3 hours or once the day has turned since the last good read.
+ */
 function offlineStage(now = Date.now()) {
-  if (!view.down || !view.lastOk) return null;
-  if (now - view.lastOk >= LONG_MS || dateIn(now) !== dateIn(view.lastOk)) return 'long';
-  return now - view.lastOk >= STALE_MS ? 'stale' : null;
+  if (!view.down || !view.lastOk || !view.downSince || now - view.downSince < STALE_MS) return null;
+  return now - view.downSince >= LONG_MS || dateIn(now) !== dateIn(view.lastOk) ? 'long' : 'stale';
+}
+
+function wentDown() {
+  view.down = true;
+  view.downSince ??= Date.now();
 }
 
 /** The 10-minute block `now` is in: it picks the drift and where the tap cue sits. */
@@ -497,6 +507,7 @@ function askWho(job) {
     }, avatar(m, 'avatar-lg'), m.name, h('small', {}, reason ?? 'Can take it now')))),
     h('button', { class: 'btn btn-ghost wide', type: 'button', onclick: closeOverlay }, 'Cancel'));
   view.overlay = { kind: 'who', node };
+  touchIdle();
   draw();
 }
 
@@ -544,7 +555,7 @@ function askPin(member, job = null) {
       paint();
       busy = false;
       if (err.offline) {
-        view.down = true;
+        wentDown();
         return offlineSheet();
       }
       if (err.status === 429 && err.data?.retryAfter) return lock(err.data.retryAfter);
@@ -574,6 +585,7 @@ function askPin(member, job = null) {
     else if (e.key === 'Escape') closeOverlay();
   });
   view.overlay = { kind: 'pin', node, memberId: member.id };
+  touchIdle();
   draw();
   node.querySelector('.sheet').tabIndex = -1;
   node.querySelector('.sheet').focus();
@@ -583,6 +595,7 @@ function askPin(member, job = null) {
 
 async function openCalendar(kind = 'week', anchor = view.data.today) {
   view.calendar = { kind, anchor, picked: view.calendar?.picked ?? view.data.today, events: null, failed: false };
+  view.calendarDirty = true;
   touchIdle();
   draw();
   const { from, to } = rangeOf(kind, anchor);
@@ -590,6 +603,7 @@ async function openCalendar(kind = 'week', anchor = view.data.today) {
   // A tap meanwhile may have moved on to another range.
   if (view.calendar?.anchor !== anchor || view.calendar?.kind !== kind) return;
   Object.assign(view.calendar, result);
+  view.calendarDirty = true;
   draw();
 }
 
@@ -605,7 +619,11 @@ function calendarView() {
     onBack: closeCalendar,
     onKind: (kind) => openCalendar(kind, view.calendar.anchor),
     onMove: (anchor) => openCalendar(view.calendar.kind, anchor),
-    onPick: (date) => { view.calendar.picked = date; draw(); },
+    onPick: (date) => {
+      view.calendar.picked = date;
+      view.calendarDirty = true;
+      draw();
+    },
   });
 }
 
@@ -636,17 +654,24 @@ function touchIdle() {
   }, 1000);
 }
 
+/** Keeps a woken screen lit for another 15 s, and goes dark again when they're up. */
+function wake(now) {
+  const asleep = view.wokeUntil <= now;
+  view.wokeUntil = now + WAKE_MS;
+  clearTimeout(view.wakeTimer);
+  view.wakeTimer = setTimeout(draw, WAKE_MS + 50);
+  if (asleep) draw();
+}
+
 // Any touch restarts the idle time, and wakes a touch screen that's off.
 window.addEventListener('pointerdown', () => {
   if (view.mode !== 'display' || !view.data || readOnly()) return;
   const now = Date.now();
-  if (inHours(settings().offStart, settings().offEnd, now) && view.wokeUntil <= now) {
-    view.wokeUntil = now + WAKE_MS;
-    draw();
-    setTimeout(draw, WAKE_MS + 50);
-    return;
+  if (inHours(settings().offStart, settings().offEnd, now)) {
+    const asleep = view.wokeUntil <= now;
+    wake(now);
+    if (asleep) return;
   }
-  if (view.wokeUntil > now) view.wokeUntil = now + WAKE_MS;
   if (busyOnTop()) touchIdle();
 }, { capture: true, passive: true });
 
@@ -697,7 +722,11 @@ function draw() {
       view.calendar = null;
       return stage.replaceChildren(h('div', { class: 'off', 'aria-label': 'Screen off' }));
     }
-    if (view.calendar) return stage.replaceChildren(calendarView());
+    if (view.calendar) {
+      if (view.calendarDirty || !stage.querySelector('.cal')) stage.replaceChildren(calendarView());
+      view.calendarDirty = false;
+      return;
+    }
     const stage2 = offlineStage(now);
     let content;
     if (stage2 === 'long') {
@@ -779,6 +808,7 @@ async function load() {
     useMembers(view.data.members);
     view.lastOk = Date.now();
     view.down = false;
+    view.downSince = null;
   } catch (err) {
     // Revoked or turned into something else: start over, which shows a new code.
     if (err.status === 401 || err.status === 403) {
@@ -786,7 +816,7 @@ async function load() {
       view.data = null;
       return start();
     }
-    view.down = true;
+    wentDown();
     wait(load, RETRY_MS);
   }
   draw();

@@ -76,6 +76,14 @@ test('parents don’t sign in on a shared screen, and nobody from another family
   assert.equal((await wall.post('/api/v1/session', { memberId: 'm2', pin: '1234' })).statusCode, 403);
 });
 
+test('a phone approved for a person can’t read a shared screen’s calendar or summary', async () => {
+  const { robin: r, admin } = await family();
+  for (const who of [r.device, admin]) {
+    assert.equal((await who.get('/api/v1/display/events?from=2026-11-23&to=2026-11-29')).statusCode, 403);
+    assert.equal((await who.get('/api/v1/display')).statusCode, 403);
+  }
+});
+
 test('an unknown device can’t sign anyone in or read a shared screen’s data', async () => {
   const { app, robin: r } = await family();
   const stranger = client(app);

@@ -4,6 +4,8 @@ import { api, avatar, h } from './dom.js';
 const WARN_S = 5;
 // Touches reach the server at most this often; it gives the session that much slack.
 const TOUCH_EVERY_MS = 5_000;
+// Done goes back to the dashboard this soon even if the sign-out hangs; the server's idle end covers it.
+const END_WAIT_MS = 2_000;
 const RING = 53.4;
 
 const hhmmIn = (tz) => new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -43,7 +45,7 @@ export function startWallSession(idleSeconds) {
   };
   const end = async () => {
     clearInterval(timer);
-    await api('/session', { method: 'DELETE' }).catch(() => {});
+    await Promise.race([api('/session', { method: 'DELETE' }).catch(() => {}), new Promise((resolve) => { setTimeout(resolve, END_WAIT_MS); })]);
     location.replace('/display');
   };
   const paint = () => {
