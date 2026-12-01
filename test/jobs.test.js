@@ -181,20 +181,24 @@ test('a job is only for the kids picked, on its days or its one date', async () 
   assert.deepEqual((await admin.get('/api/v1/tasks')).json().tasks.map((t) => t.title), ['Dentist forms']);
 });
 
-test('the family screen takes a job with the kid’s PIN', async () => {
-  const { app, admin, milo: m } = await family();
+test('on a shared screen a kid takes a job in their own short session', async () => {
+  const { app, admin, milo: m, ivy: i } = await family();
   const car = await addJob(admin);
-  const { device: screen } = await joinDevice(app, admin, 'Kitchen', { shared: true });
+  const { device: wall } = await joinDevice(app, admin, 'Kitchen', { display: true });
 
-  assert.equal((await board(screen, m.id)).jobs[0].status, 'open');
-  assert.equal((await screen.post(`/api/v1/screen/jobs/${car.id}`, { memberId: m.id })).statusCode, 401);
-  assert.equal((await screen.post(`/api/v1/screen/jobs/${car.id}`, { memberId: m.id, pin: '0000' })).statusCode, 401);
-  const ok = await screen.post(`/api/v1/screen/jobs/${car.id}`, { memberId: m.id, pin: '2468' });
+  // Signed out, the screen can't take one for anybody.
+  assert.equal((await wall.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 403);
+  assert.equal((await wall.post('/api/v1/session', { memberId: m.id, pin: '0000' })).statusCode, 401);
+  assert.equal((await wall.post('/api/v1/session', { memberId: m.id, pin: milo.pin })).statusCode, 200);
+  const ok = await wall.post(`/api/v1/jobs/${car.id}/take`);
   assert.equal(ok.statusCode, 201);
   assert.equal(ok.json().task.memberId, m.id);
-  // Only the family screen can, and only its own family's jobs.
-  assert.equal((await admin.post(`/api/v1/screen/jobs/${car.id}`, { memberId: m.id, pin: '2468' })).statusCode, 403);
-  assert.equal((await screen.post('/api/v1/screen/jobs/nope', { memberId: m.id, pin: '2468' })).statusCode, 404);
+  // The session is Milo's own: he sees only his board, and only this family's jobs.
+  assert.equal((await wall.get(`/api/v1/jobs?memberId=${i.id}`)).statusCode, 404);
+  assert.equal((await wall.post('/api/v1/jobs/nope/take')).statusCode, 404);
+  // Done: the screen is signed out again.
+  assert.equal((await wall.delete('/api/v1/session')).statusCode, 204);
+  assert.equal((await wall.post(`/api/v1/tasks/${ok.json().task.id}/give-back`)).statusCode, 403);
 });
 
 test('jobs refuse kids, bad input and other families', async () => {

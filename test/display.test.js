@@ -4,29 +4,31 @@ import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testAp
 
 const kid = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468', birthday: '2018-11-28' };
 
-/** A family with a kid, and a wall display the admin approved with its code. Monday 2026-11-23, 09:00 in Toronto. */
+/** A family with a kid, and a read-only shared screen the admin approved with its code. Monday 2026-11-23, 09:00 in Toronto. */
 async function family() {
   const clock = fakeClock('2026-11-23T14:00:00Z');
   const { app, db } = testApp({ now: clock.now });
   const { admin, adminId } = await setUpFamily(app);
   const robin = await addMemberWithDevice(app, admin, kid);
-  const { device: wall, deviceId } = await joinDevice(app, admin, 'Hall display', { display: true });
+  const { device: wall, deviceId } = await joinDevice(app, admin, 'Hall display', { display: true, readOnly: true });
   return { app, db, clock, admin, adminId, robin, wall, wallId: deviceId };
 }
 
-test('a wall display joins with a code, stays approved, and reads the family’s day with no PIN', async () => {
+test('a shared screen joins with a code, stays approved, and reads the family’s day with no PIN', async () => {
   const { app, admin, wall } = await family();
   const session = (await wall.get('/api/v1/session')).json();
   assert.equal(session.device.display, true);
-  assert.equal(session.device.shared, false);
+  assert.equal(session.device.readOnly, true);
   assert.equal(session.member, null);
-  assert.equal(session.screen, null);
+  assert.deepEqual(session.wall, { nightStart: '20:30', nightEnd: '06:30', offStart: '00:00', offEnd: '06:00', idleSeconds: 15, timezone: 'America/Toronto' });
 
   const res = await wall.get('/api/v1/display');
   assert.equal(res.statusCode, 200, res.body);
   const day = res.json();
   assert.equal(day.today, '2026-11-23');
-  assert.deepEqual(day.household, { name: 'The Taibos', timezone: 'America/Toronto', nightStart: '20:30', nightEnd: '06:30' });
+  assert.deepEqual(day.household, {
+    name: 'The Taibos', timezone: 'America/Toronto', nightStart: '20:30', nightEnd: '06:30', offStart: '00:00', offEnd: '06:00', idleSeconds: 15,
+  });
   assert.deepEqual(day.dayTypes, ['school', 'work']);
   assert.deepEqual(day.members.map((m) => m.name), ['Nahuel', 'Robin']);
   assert.ok(day.members.every((m) => !('pin_hash' in m)));
@@ -37,9 +39,9 @@ test('a wall display joins with a code, stays approved, and reads the family’s
   assert.equal((await after.get('/api/v1/display')).statusCode, 200);
 
   const logged = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'device.paired');
-  assert.deepEqual([logged.target.name, logged.detail.for], ['Hall display', 'a wall display']);
+  assert.deepEqual([logged.target.name, logged.detail.for], ['Hall display', 'a read-only shared screen']);
   const listed = (await admin.get('/api/v1/devices')).json().devices.find((d) => d.name === 'Hall display');
-  assert.equal(listed.display, true);
+  assert.deepEqual([listed.display, listed.readOnly], [true, true]);
 });
 
 test('the device cookie a display gets when it asks to join lasts two years', async () => {
@@ -65,13 +67,13 @@ test('the summary has today’s events, the next days, kids’ progress and star
   assert.deepEqual(day.events.map((e) => [e.startDate, e.title]), [['2026-11-23', 'Dentist'], ['2026-11-24', 'Piano']]);
   const dentist = day.events[0];
   assert.deepEqual([dentist.location, dentist.memberIds, dentist.allDay], ['Oak Street Dental', [robin.id], false]);
-  assert.ok(!('notes' in dentist));
+  assert.equal(dentist.notes, null);
 
   const { tasks, ...counts } = day.kids[0];
   assert.deepEqual(counts, { memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5 });
   // Each task for the kid's lane, with only what a wall shows.
   assert.deepEqual(tasks.map((t) => [t.title, t.state, t.waiting]), [['Brush teeth', 'done', false], ['Get dressed', 'open', false], ['Practise piano', 'upcoming', false]]);
-  assert.deepEqual(Object.keys(tasks[0]).sort(), ['expiresAt', 'kind', 'showAt', 'state', 'title', 'waiting']);
+  assert.deepEqual(Object.keys(tasks[0]).sort(), ['expiresAt', 'icon', 'id', 'kind', 'showAt', 'state', 'title', 'waiting']);
   assert.ok(!('shopping' in day));
   assert.deepEqual(day.countdowns, [{ title: 'Robin’s birthday', kind: 'birthday', daysAway: 5 }]);
   assert.equal(day.weather, null);
@@ -162,38 +164,40 @@ test('another family’s events and people never show', async () => {
   assert.ok(!jobs[0].takerIds.includes('m2'));
 });
 
-test('a display only reads its summary: no PIN, no tasks, no people', async () => {
+test('a shared screen with nobody signed in only reads its summary: no tasks, no people', async () => {
   const { admin, adminId, robin, wall, wallId } = await family();
   for (const url of ['/api/v1/tasks', '/api/v1/members', '/api/v1/weather', '/api/v1/events?from=2026-11-23&to=2026-11-24', '/api/v1/upcoming', `/api/v1/rewards/members/${robin.id}`, '/api/v1/devices']) {
     assert.equal((await wall.get(url)).statusCode, 403, url);
   }
-  // Nobody signs in on it, asks for a person on it, or turns it into the family screen.
+  // Nobody signs in on a read-only one or asks for a person on it, and the family screen's routes are gone.
   assert.equal((await wall.post('/api/v1/session', { memberId: robin.id, pin: kid.pin })).statusCode, 403);
   assert.equal((await wall.post('/api/v1/devices/request', { memberId: robin.id })).statusCode, 409);
-  assert.equal((await wall.post('/api/v1/devices/request-shared', { deviceName: 'Hall' })).statusCode, 409);
-  assert.equal((await wall.post('/api/v1/screen/jobs/x', { memberId: robin.id, pin: kid.pin })).statusCode, 403);
+  assert.equal((await wall.post('/api/v1/devices/request-shared', { deviceName: 'Hall' })).statusCode, 404);
+  assert.equal((await wall.post('/api/v1/screen/jobs/x', { memberId: robin.id, pin: kid.pin })).statusCode, 404);
   // An admin can't put a person on it either.
   const allow = await admin.post(`/api/v1/devices/${wallId}/members/${adminId}`, { decision: 'approve' });
   assert.equal(allow.statusCode, 409);
-  assert.equal(allow.json().error, 'That’s a wall display. Nobody signs in there.');
+  assert.equal(allow.json().error, 'That’s a shared screen. Nobody is added to it: kids sign in there with their PIN.');
 });
 
-test('only a display reads the display summary', async () => {
+test('only a shared screen reads the display summary and its calendar', async () => {
   const { app, admin, robin } = await family();
-  const { device: kitchen } = await joinDevice(app, admin, 'Kitchen', { shared: true });
-  assert.equal((await admin.get('/api/v1/display')).statusCode, 403);
-  assert.equal((await robin.device.get('/api/v1/display')).statusCode, 403);
-  assert.equal((await kitchen.get('/api/v1/display')).statusCode, 403);
-  assert.equal((await client(app).get('/api/v1/display')).statusCode, 401);
+  for (const url of ['/api/v1/display', '/api/v1/display/events?from=2026-11-23&to=2026-11-29']) {
+    assert.equal((await admin.get(url)).statusCode, 403, url);
+    assert.equal((await robin.device.get(url)).statusCode, 403, url);
+    assert.equal((await client(app).get(url)).statusCode, 401, url);
+  }
 });
 
-test('pairing asks for exactly one of people, the family screen or a display', async () => {
+test('pairing asks for exactly one of people or a shared screen', async () => {
   const { app, admin, robin } = await family();
   const wants = async (body) => {
     const { join } = (await client(app).post('/api/v1/devices/join', { deviceName: 'Wall display' })).json();
     return admin.post('/api/v1/devices/pair', { code: join.code, ...body });
   };
   assert.equal((await wants({ display: true, shared: true })).statusCode, 400);
+  assert.equal((await wants({ readOnly: true, memberIds: [robin.id] })).statusCode, 400);
+  assert.equal((await wants({ display: true, readOnly: 'yes' })).statusCode, 400);
   assert.equal((await wants({ display: true, memberIds: [robin.id] })).statusCode, 400);
   assert.equal((await wants({ display: false })).statusCode, 400);
   assert.equal((await wants({ display: 'yes' })).statusCode, 400);

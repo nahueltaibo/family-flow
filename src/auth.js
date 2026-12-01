@@ -9,11 +9,13 @@ const DEVICE_MAX_AGE_S = 2 * 365 * 24 * 3600;
 const SESSION_MAX_AGE_S = 30 * 24 * 3600;
 const TOUCH_EVERY_MS = 60_000;
 
-/** On a shared screen, a member's session ends after this long without a touch. */
-export const SCREEN_IDLE_S = 20;
-
 export const MAX_PIN_ATTEMPTS = 5;
 export const LOCK_MS = 60_000;
+/** On a shared screen, 5 wrong PINs lock that kid for less, so the next try comes soon. */
+export const WALL_LOCK_MS = 30_000;
+/** The touch screen counts the idle time itself; the server only adds this much slack for touches it throttles. */
+export const WALL_SLACK_S = 15;
+export const WALL_IDLE_CHOICES = [10, 15, 30, 60];
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export const hashToken = (token) => createHash('sha256').update(token).digest('hex');
@@ -73,12 +75,12 @@ export function startSession(app, request, reply, deviceId, memberId, { idleSeco
   setCookie(request, reply, SESSION_COOKIE, token, SESSION_MAX_AGE_S);
 }
 
-export const isSharedScreen = (device) => device?.shared_status === 'approved' && !device.display;
+/** A shared screen: it shows the family's dashboard, and a kid opens their own view there with a PIN. */
 export const isDisplay = (device) => Boolean(device?.display);
+/** A shared screen nobody touches: no PIN, no session. */
+export const isReadOnly = (device) => isDisplay(device) && Boolean(device.read_only);
 
-/** Anyone at an approved shared screen, with no PIN: they see the family. */
-const screenIdentity = (device) => ({ id: `screen:${device.id}`, household_id: device.household_id, name: device.name, role: 'screen', screen: true });
-/** A wall display: reads the family's day and nothing else. */
+/** A shared screen with nobody signed in: reads the family's day and nothing else. */
 const displayIdentity = (device) => ({ id: `display:${device.id}`, household_id: device.household_id, name: device.name, role: 'display', display: true });
 
 export function endSession(app, request, reply) {
@@ -90,7 +92,7 @@ export function endSession(app, request, reply) {
  * Checks a PIN and keeps the lockout count. Returns { ok: true }, or
  * { ok: false, status, body } ready to send.
  */
-export async function checkPin(app, member, pin) {
+export async function checkPin(app, member, pin, { lockMs = LOCK_MS } = {}) {
   const now = app.now();
   if (member.locked_until && Date.parse(member.locked_until) > now) {
     const retryAfter = Math.ceil((Date.parse(member.locked_until) - now) / 1000);
@@ -103,8 +105,8 @@ export async function checkPin(app, member, pin) {
   const attempts = member.failed_pin_attempts + 1;
   if (attempts >= MAX_PIN_ATTEMPTS) {
     app.db.prepare('UPDATE members SET failed_pin_attempts = 0, locked_until = ? WHERE id = ?')
-      .run(new Date(now + LOCK_MS).toISOString(), member.id);
-    return { ok: false, locked: true, status: 429, body: { error: 'Too many wrong PINs. Try again in 60 s.', retryAfter: LOCK_MS / 1000 } };
+      .run(new Date(now + lockMs).toISOString(), member.id);
+    return { ok: false, locked: true, status: 429, body: { error: `Too many wrong PINs. Try again in ${lockMs / 1000} s.`, retryAfter: lockMs / 1000 } };
   }
   app.db.prepare('UPDATE members SET failed_pin_attempts = ? WHERE id = ?').run(attempts, member.id);
   return { ok: false, status: 401, body: { error: 'Wrong PIN.', attemptsLeft: MAX_PIN_ATTEMPTS - attempts } };
@@ -130,24 +132,24 @@ function resolveIdentity(app, request) {
     app.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(app.nowIso(), device.id);
   }
 
-  // Nobody signs in on a display, so its cookie never carries a person's session.
-  if (isDisplay(device)) {
+  // On a shared screen only a kid signs in, with a PIN, and never on a read-only one.
+  const shared = isDisplay(device);
+  if (isReadOnly(device)) {
     request.member = displayIdentity(device);
     return;
   }
-  const shared = isSharedScreen(device);
   const sessionToken = cookies[SESSION_COOKIE];
   // The approval is re-checked on every call, so rejecting a device signs it out at once.
-  // On a shared screen the family approval covers everyone, and the PIN is the check.
+  // On a shared screen the family approval covers its kids, and the PIN is the check.
   const row = sessionToken && app.db.prepare(`
     SELECT s.id AS session_id, s.idle_seconds, m.*
     FROM sessions s
     JOIN members m ON m.id = s.member_id AND m.household_id = ?
     LEFT JOIN device_members dm ON dm.device_id = s.device_id AND dm.member_id = s.member_id AND dm.status = 'approved'
-    WHERE s.token_hash = ? AND s.device_id = ? AND s.expires_at > ? AND (dm.member_id IS NOT NULL OR ?)`)
+    WHERE s.token_hash = ? AND s.device_id = ? AND s.expires_at > ? AND (dm.member_id IS NOT NULL OR (? AND m.role = 'kid'))`)
     .get(device.household_id, hashToken(sessionToken), device.id, app.nowIso(), shared ? 1 : 0);
   if (!row) {
-    if (shared) request.member = screenIdentity(device);
+    if (shared) request.member = displayIdentity(device);
     return;
   }
   // On a shared screen a change or a touch pushes the idle end out; background reads don't,

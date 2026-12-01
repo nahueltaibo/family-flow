@@ -171,7 +171,7 @@ test('a device that already belongs to a family can’t ask for a code or accept
   // A device showing a join code may still accept, and its code goes away.
   const { join } = (await guest.post('/api/v1/devices/join', { deviceName: 'Tablet' })).json();
   assert.equal((await guest.post(`/api/v1/invites/${token}/accept`, { ...guestForm, code })).statusCode, 201);
-  assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, shared: true })).statusCode, 404);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, display: true })).statusCode, 404);
 });
 
 test('two people racing one invite: only one family is made', async () => {
@@ -224,13 +224,13 @@ test('a join code paired by one family’s admin joins that family only', async 
   // The owner can't pair it for someone in the other family.
   assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, memberIds: [guestKid.id] })).statusCode, 404);
 
-  assert.equal((await guest.post('/api/v1/devices/pair', { code: join.code, shared: true })).statusCode, 201);
+  assert.equal((await guest.post('/api/v1/devices/pair', { code: join.code, memberIds: [guestKid.id] })).statusCode, 201);
   const session = (await tablet.get('/api/v1/session')).json();
   assert.equal(session.household.id, guestHouseholdId);
   assert.ok(!session.members.some((m) => m.id === hostKid.id));
 
   // The code is spent: the other family's admin can't take the device over.
-  assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, shared: true })).statusCode, 404);
+  assert.equal((await admin.post('/api/v1/devices/pair', { code: join.code, display: true })).statusCode, 404);
   // Nor ask on it for one of their people.
   assert.equal((await tablet.post('/api/v1/devices/request', { memberId: hostKid.id })).statusCode, 404);
 });

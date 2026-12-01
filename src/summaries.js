@@ -24,9 +24,6 @@ function needsFor(db, householdId, member, yesterday) {
         JOIN devices d ON d.id = dm.device_id JOIN members m ON m.id = dm.member_id
         WHERE d.household_id = ? AND d.revoked_at IS NULL AND dm.status = 'pending'`).all(householdId)
         .map((d) => ({ id: `device:${d.id}:${d.member_id}`, at: d.at, line: `“${d.device}” asks for access for ${d.name}` })),
-      ...db.prepare(`SELECT id, name, shared_requested_at AS at FROM devices
-        WHERE household_id = ? AND revoked_at IS NULL AND shared_status = 'pending'`).all(householdId)
-        .map((d) => ({ id: `screen:${d.id}`, at: d.at, line: `“${d.name}” wants to be the family screen` })),
     );
   }
   return items.sort((a, b) => String(a.at).localeCompare(String(b.at)));

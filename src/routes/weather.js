@@ -1,4 +1,5 @@
 import { recordAudit } from '../audit.js';
+import { WALL_IDLE_CHOICES } from '../auth.js';
 import { refreshWeather, setHolidayRegion } from '../calendar.js';
 import { regionFor, regionFromPlaceName } from '../holidays.js';
 import { todayFor } from '../tasks.js';
@@ -17,6 +18,14 @@ const locationBody = {
 const nightBody = {
   type: 'object', required: ['nightStart', 'nightEnd'], additionalProperties: false,
   properties: { nightStart: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, nightEnd: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' } },
+};
+const screensBody = {
+  type: 'object', required: ['offStart', 'offEnd', 'idleSeconds'], additionalProperties: false,
+  properties: {
+    offStart: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
+    offEnd: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
+    idleSeconds: { enum: WALL_IDLE_CHOICES },
+  },
 };
 const searchQuery = { type: 'object', required: ['q'], additionalProperties: false, properties: { q: { type: 'string', minLength: 2, maxLength: 80 } } };
 
@@ -45,6 +54,16 @@ export default async function weatherRoutes(app) {
     recordAudit(app, request.member.household_id, { member: request.member, action: 'household.night', target: null, detail: { nightStart, nightEnd } });
     app.events.publish('device.changed', { householdId: request.member.household_id });
     return { nightStart, nightEnd };
+  });
+
+  // When shared screens go black, and how long a kid's session there lasts without a touch.
+  app.put('/api/v1/household/screens', { config: { access: 'household.manage' }, schema: { body: screensBody } }, async (request) => {
+    const { offStart, offEnd, idleSeconds } = request.body;
+    const householdId = request.member.household_id;
+    db.prepare('UPDATE households SET screens_off_start = ?, screens_off_end = ?, wall_idle_seconds = ? WHERE id = ?').run(offStart, offEnd, idleSeconds, householdId);
+    recordAudit(app, householdId, { member: request.member, action: 'household.screens', target: null, detail: { offStart, offEnd, idleSeconds } });
+    app.events.publish('device.changed', { householdId });
+    return { offStart, offEnd, idleSeconds };
   });
 
   app.put('/api/v1/household/location', { config: { access: 'household.manage' }, schema: { body: locationBody } }, async (request) => {
