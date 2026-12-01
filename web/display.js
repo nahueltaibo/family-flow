@@ -113,6 +113,11 @@ function wentDown() {
   view.downSince ??= Date.now();
 }
 
+function wentUp() {
+  view.down = false;
+  view.downSince = null;
+}
+
 /** The 10-minute block `now` is in: it picks the drift and where the tap cue sits. */
 const block = (now) => Math.floor(now / MOVE_EVERY_MS);
 const drift = (now) => {
@@ -556,6 +561,8 @@ function askPin(member, job = null) {
       busy = false;
       if (err.offline) {
         wentDown();
+        // One failed sign-in may be a blip: the next fetch says whether the server is really away.
+        wait(load, RETRY_MS);
         return offlineSheet();
       }
       if (err.status === 429 && err.data?.retryAfter) return lock(err.data.retryAfter);
@@ -643,8 +650,8 @@ function touchIdle() {
     if (!busyOnTop()) return clearInterval(view.idleTimer);
     if (Date.now() >= view.idleUntil) {
       clearInterval(view.idleTimer);
-      clearTimeout(view.overlay?.timer);
-      view.overlay = null;
+      // The offline sheet keeps its own 15 s, as it says.
+      if (view.overlay?.kind !== 'offline') view.overlay = null;
       view.calendar = null;
       draw();
       return;
@@ -759,9 +766,9 @@ async function start() {
   const wasDown = view.down;
   try {
     view.session = await getJson('/session');
-    view.down = false;
+    wentUp();
   } catch {
-    view.down = true;
+    wentDown();
     draw();
     return wait(start, RETRY_MS);
   }
@@ -776,7 +783,7 @@ async function start() {
       try {
         session.join = (await getJson('/devices/join', { method: 'POST', body: { deviceName: DEVICE_NAME } })).join;
       } catch {
-        view.down = true;
+        wentDown();
         draw();
         return wait(start, RETRY_MS);
       }
@@ -807,8 +814,7 @@ async function load() {
     view.data = await getJson('/display');
     useMembers(view.data.members);
     view.lastOk = Date.now();
-    view.down = false;
-    view.downSince = null;
+    wentUp();
   } catch (err) {
     // Revoked or turned into something else: start over, which shows a new code.
     if (err.status === 401 || err.status === 403) {

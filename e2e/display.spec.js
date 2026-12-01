@@ -4,6 +4,12 @@ const FULL_HD = { viewport: { width: 1920, height: 1080 } };
 // The DP101 frame: 1280×800, so the 1422-wide stage grows to 889 tall at 0.9.
 const FRAME = { viewport: { width: 1280, height: 800 } };
 
+// Night and screens-off are the run's shared family settings: every test leaves them at their defaults.
+test.afterEach(async ({ admin }) => {
+  await call(admin, 'PUT', '/household/screens', { offStart: '00:00', offEnd: '06:00', idleSeconds: 15 });
+  await call(admin, 'PUT', '/household/night', { nightStart: '20:30', nightEnd: '06:30' });
+});
+
 /** A shared screen's code, read off its pairing page. */
 const codeOf = async (wall) => (await wall.locator('.code').textContent()).replace(/\s/g, '');
 
