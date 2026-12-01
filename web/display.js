@@ -723,7 +723,7 @@ function draw() {
     const woke = view.wokeUntil > now;
     const night = off || woke || isNight(now);
     applyTheme(night);
-    document.documentElement.classList.toggle('night', night);
+    document.documentElement.classList.toggle('theme-night', night);
     if (off) {
       view.overlay = null;
       view.calendar = null;

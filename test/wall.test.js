@@ -56,6 +56,14 @@ test('a session on a touch screen ends by itself when nobody touches it, and a t
   assert.equal((await wall.post('/api/v1/session/touch')).statusCode, 403);
 });
 
+test('a kid signed in on a shared screen can’t reach admin routes', async () => {
+  const { robin: r, wall, wallId } = await family();
+  await signIn(wall, r, robin.pin);
+  assert.equal((await wall.put('/api/v1/household/screens', { offStart: '22:00', offEnd: '06:00', idleSeconds: 10 })).statusCode, 403);
+  assert.equal((await wall.patch(`/api/v1/devices/${wallId}`, { readOnly: true })).statusCode, 403);
+  assert.equal((await wall.get('/api/v1/devices')).statusCode, 403);
+});
+
 test('a second kid signing in on the screen signs the first one out', async () => {
   const { app, robin: r, sky: s, wall } = await family();
   await signIn(wall, r, robin.pin);

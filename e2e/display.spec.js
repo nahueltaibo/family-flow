@@ -10,6 +10,17 @@ test.afterEach(async ({ admin }) => {
   await call(admin, 'PUT', '/household/night', { nightStart: '20:30', nightEnd: '06:30' });
 });
 
+/** Night lays out inside the screen: Tonight and Tomorrow in view, and nothing scrolls. */
+async function nightFits(wall) {
+  for (const name of ['Tonight', 'Tomorrow']) {
+    const box = await wall.getByRole('region', { name }).boundingBox();
+    expect(box && box.width > 0 && box.height > 0, name).toBe(true);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(1280);
+    expect(box.y + box.height, name).toBeLessThanOrEqual(800);
+  }
+  expect(await wall.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
 /** A shared screen's code, read off its pairing page. */
 const codeOf = async (wall) => (await wall.locator('.code').textContent()).replace(/\s/g, '');
 
@@ -206,6 +217,10 @@ test('a job asks who’s taking it, greys out who can’t yet, then the PIN open
 test('the calendar opens with no PIN, in week and month, and goes back by itself', async ({ admin, devices }) => {
   const heather = await ensureMember(admin, { name: 'Heather', pin: '2753' });
   const date = await today(admin);
+  // A busy day: more cards than the row has room for, so they swipe sideways.
+  for (let i = 1; i <= 7; i += 1) {
+    await call(admin, 'POST', '/events', { title: `Heather’s errand ${i}`, allDay: false, startDate: date, startTime: '23:00', endDate: date, endTime: '23:30', memberIds: [heather.id] });
+  }
   await call(admin, 'POST', '/events', { title: 'Heather’s field trip', allDay: true, startDate: date, endDate: date, memberIds: [heather.id], notes: 'Packed lunch, no nuts.' });
   const wall = await devices.wall({ ...FRAME, kids: [heather], clock: true });
 
@@ -215,6 +230,8 @@ test('the calendar opens with no PIN, in week and month, and goes back by itself
   await expect(day).toContainText('Heather’s field trip');
   await expect(wall.locator('.drow')).toHaveCount(7);
   await expect(wall.locator('[data-left]')).toHaveText(/^Back in \d+ s$/);
+  await expect(day).toContainText(/\d+ events · swipe ›/);
+  expect(await day.locator('.evs').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 
   // A minute passing doesn't redraw the open calendar, so a swipe stays where it was.
   const cards = day.locator('.evs');
@@ -309,6 +326,7 @@ test('night shows each kid’s bedtime list, and screens off go black until a to
     await call(admin, 'PUT', '/household/night', { nightStart: '00:00', nightEnd: '23:59' });
     await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
     await expect(wall.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await nightFits(wall);
     await expect(wall.getByRole('region', { name: 'Tonight' }).getByRole('button', { name: /Calendar/ })).toBeVisible();
     const kid = wall.getByRole('region', { name: 'Fernando' });
     await expect(kid.getByRole('button', { name: /^Fernando, before bed, 0 of 1 done/ })).toBeVisible();
@@ -322,6 +340,7 @@ test('night shows each kid’s bedtime list, and screens off go black until a to
     await expect(wall.getByRole('region', { name: 'Tomorrow' })).toHaveCount(0);
     await wall.mouse.click(640, 400);
     await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
+    await nightFits(wall);
     // A second touch keeps it lit for 15 s from then, not from the first.
     await wall.clock.fastForward(10_000);
     await wall.mouse.click(640, 400);
