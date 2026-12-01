@@ -111,12 +111,12 @@ test('one shell for every role: bars are rows and columns of a grid, never fixed
   assert.doesNotMatch(css, /with-tabbar|with-kid-tabs|kid-rail-on|kid-shell/);
 });
 
-test('the wall display shows a lane per kid, up to three across, and a lane never scrolls', () => {
+test('the shared screen stacks one or two kids, puts more up to three across, and a block never scrolls', () => {
   const lanes = block('.tasks .lanes {', display);
   assert.match(lanes, /grid-template-columns: repeat\(var\(--cols, 1\), minmax\(0, 1fr\)\)/);
   assert.match(lanes, /grid-auto-rows: minmax\(0, 1fr\)/);
   assert.match(block('.lane {', display), /overflow: hidden/);
-  assert.match(read('display.js'), /const laneCols = \(n\) => \(n <= 3 \? Math.max\(n, 1\) : Math.min\(3, Math.ceil\(n \/ 2\)\)\);/);
+  assert.match(read('display.js'), /const laneCols = \(n\) => \(n <= 2 \? 1 : n === 4 \? 2 : 3\);/);
   // The Pi's browser may lack container units and clamp(), so the display keeps px sizes.
   assert.doesNotMatch(display, /clamp\(|cqi|var\(--step-/);
 });

@@ -26,8 +26,9 @@ test('a parent gets emoji tabs under 600 px and the 88 px emoji rail at every wi
     // No labelled menu to show, so no toggle for it.
     await expect(page.getByRole('button', { name: /menu/ })).toHaveCount(0);
     // Every label on one line, whole words only.
-    const lines = await page.locator('.side-nav .side-label').evaluateAll((labels) => labels.map((l) => Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight))));
-    expect(lines.every((n) => n === 1), `${w} px: ${lines}`).toBe(true);
+    // A change notice can redraw the rail between finding the labels and measuring them, so measure until it settles.
+    await expect.poll(() => page.locator('.side-nav .side-label').evaluateAll((labels) => labels.length > 0
+      && labels.every((l) => Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight)) === 1)), { message: `${w} px` }).toBe(true);
     expect(await fitsWindow(page), `${w} px`).toBe(true);
   }
 

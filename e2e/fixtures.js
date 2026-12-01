@@ -95,6 +95,23 @@ export async function addJob(request, members, title, { claim = 'one', stars = 2
   return routine;
 }
 
+/**
+ * Keeps a shared screen's dashboard to these kids and jobs, since the run's family has many.
+ * Call before the screen loads its data.
+ */
+export async function onlyOnWall(wallPage, kids, jobTitles = []) {
+  await wallPage.route('**/api/v1/display', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (json.kids) {
+      const ids = new Set(kids.map((k) => k.id));
+      json.kids = json.kids.filter((k) => ids.has(k.memberId));
+      json.jobs = json.jobs.filter((j) => jobTitles.includes(j.title));
+    }
+    await route.fulfill({ response: res, json });
+  });
+}
+
 /** Types a PIN on the keypad in `scope`, a page or a dialog. */
 export async function enterPin(scope, pin) {
   for (const digit of pin) await scope.getByRole('button', { name: digit, exact: true }).click();
@@ -148,14 +165,19 @@ export const test = base.extend({
       await devicePage.goto('/');
       return devicePage;
     };
-    /** A device the admin approved as the family screen. */
-    const screen = async (name, options = {}) => {
+    /** A shared screen the admin approved, touch unless `readOnly`, showing its dashboard. */
+    const wall = async ({ readOnly = false, kids, jobs, clock = false, ...options } = {}) => {
       const devicePage = await blank(options);
-      await pair(devicePage, name, { shared: true });
-      await devicePage.goto('/');
+      // The page's own clock, so a test moves time instead of waiting for it.
+      if (clock) await devicePage.clock.install();
+      if (kids) await onlyOnWall(devicePage, kids, jobs);
+      await devicePage.goto('/display');
+      const code = (await devicePage.locator('.code').textContent()).replace(/\s/g, '');
+      await call(page.request, 'POST', '/devices/pair', { code, display: true, readOnly });
+      await expect(devicePage.getByRole('region', { name: 'Tasks' })).toBeVisible();
       return devicePage;
     };
-    await use({ blank, as, screen });
+    await use({ blank, as, wall });
     for (const context of opened) await context.close();
   },
 });

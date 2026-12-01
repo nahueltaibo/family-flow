@@ -28,7 +28,6 @@ import meRoutes from './routes/me.js';
 import memberRoutes from './routes/members.js';
 import rewardRoutes from './routes/rewards.js';
 import routineRoutes from './routes/routines.js';
-import screenRoutes from './routes/screen.js';
 import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import inviteAcceptRoutes from './routes/invites-accept.js';
@@ -109,7 +108,6 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(familyRoutes);
   app.register(auditRoutes);
   app.register(taskRoutes);
-  app.register(screenRoutes);
   app.register(jobRoutes);
   app.register(routineRoutes);
   app.register(dayRoutes);

@@ -1,4 +1,4 @@
-import { addJob, addTask, call, enterPin, ensureMember, expect, openSection, pickOnly, test } from './fixtures.js';
+import { addJob, addTask, ensureMember, expect, openSection, pickOnly, test } from './fixtures.js';
 
 // Kids of their own, with jobs only for them, so other specs never see these jobs.
 let ezra;
@@ -105,27 +105,6 @@ test('one kid takes a job, the other sees it taken, and "each" jobs are taken th
   await expect(board(other).getByRole('button', { name: 'I’ll do it: Make your bed' })).toBeEnabled();
 });
 
-test('the family screen takes a job with the kid’s PIN', async ({ page, admin, devices }) => {
-  const bea = await ensureMember(admin, { name: 'Bea', pin: '5173' });
-  await addJob(admin, [bea], 'Water the plants', { stars: 10 });
-
-  const screen = await devices.screen('Hall screen');
-
-  const card = screen.locator('.fkid', { hasText: 'Bea' });
-  // Only Bea can take it, so the tap goes straight to her PIN.
-  await screen.getByRole('region', { name: 'Job board' }).getByRole('button', { name: 'Take Water the plants, ★ 10' }).click();
-  const pad = screen.getByRole('dialog', { name: 'Bea, your PIN to take “Water the plants”' });
-  await enterPin(pad, '0000');
-  await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
-  await enterPin(pad, '5173');
-  await expect(pad).toBeHidden();
-
-  // The taken job is one of Bea's rows now, ticked the same way.
-  const row = card.getByRole('button', { name: /^Water the plants, Closes in / });
-  await row.click();
-  await expect(card.getByRole('button', { name: '✓ 1 completed · show' })).toBeVisible();
-});
-
 test('a kid with no jobs today still sees where the job board is', async ({ admin, devices }) => {
   const cora = await ensureMember(admin, { name: 'Cora', pin: '6284' });
   const kid = await devices.as(cora);
@@ -133,16 +112,4 @@ test('a kid with no jobs today still sees where the job board is', async ({ admi
   await expect(entry).toContainText('No jobs today');
   await entry.getByRole('button', { name: /Job board/ }).click();
   await expect(board(kid)).toContainText('No jobs today.');
-});
-
-test('a kid’s own view on the family screen shows their job board', async ({ page, admin, devices }) => {
-  const otto = await ensureMember(admin, { name: 'Otto', pin: '4917' });
-  await addJob(admin, [otto], 'Feed the cat', { stars: 15 });
-
-  const screen = await devices.screen('Porch screen');
-
-  await screen.getByRole('button', { name: 'Otto: open your own page with your PIN' }).click();
-  await enterPin(screen, '4917');
-  await board(screen).getByRole('button', { name: 'I’ll do it: Feed the cat' }).click();
-  await expect(board(screen).locator('.job-held')).toContainText('Feed the cat');
 });

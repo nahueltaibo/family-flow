@@ -22,7 +22,7 @@ test('the greeting follows the clock', () => {
   assert.deepEqual(['07:00', '13:00', '18:00'].map((t) => greeting(at(t), 'UTC')), ['Good morning', 'Good afternoon', 'Good evening']);
 });
 
-test('Needs you lists task approvals, reward requests, then people and screens asking to join', () => {
+test('Needs you lists task approvals, reward requests, then people asking to join a device', () => {
   const members = [{ id: 'k1', name: 'Ivy' }, { id: 'k2', name: 'Milo' }];
   const tasks = [
     { id: 't1', memberId: 'k1', review: 'pending' },
@@ -31,16 +31,14 @@ test('Needs you lists task approvals, reward requests, then people and screens a
   ];
   const requests = [{ id: 'r1', memberId: 'k2' }];
   const devices = [
-    { id: 'd1', shared: null, members: [{ memberId: 'k1', status: 'pending' }, { memberId: 'k2', status: 'approved' }] },
-    { id: 'd2', shared: 'pending', members: [] },
-    { id: 'd3', shared: 'approved', members: [{ memberId: 'k2', status: 'rejected' }] },
+    { id: 'd1', display: false, members: [{ memberId: 'k1', status: 'pending' }, { memberId: 'k2', status: 'approved' }] },
+    { id: 'd3', display: true, members: [{ memberId: 'k2', status: 'rejected' }] },
   ];
   const list = needsList({ tasks, requests, devices, members });
   assert.deepEqual(list.map((n) => [n.kind, n.id, n.who]), [
     ['task', 't1', 'Ivy'],
     ['reward', 'r1', 'Milo'],
     ['device', 'd1:k1', 'Ivy'],
-    ['screen', 'd2', undefined],
   ]);
   // A parent who isn't an admin gets no devices, so nothing to join shows.
   assert.deepEqual(needsList({ tasks, requests, devices: [], members }).map((n) => n.kind), ['task', 'reward']);

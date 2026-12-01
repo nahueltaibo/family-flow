@@ -37,7 +37,7 @@ export function greeting(now, tz) {
 
 /**
  * Everything waiting on a parent, oldest first within each kind: tasks to approve,
- * rewards asked for, then people and screens asking to join (admins only get devices).
+ * rewards asked for, then people asking to join a device (admins only get devices).
  */
 export function needsList({ tasks, requests, devices, members }) {
   const name = (id) => members.find((m) => m.id === id)?.name ?? 'Someone';
@@ -45,7 +45,6 @@ export function needsList({ tasks, requests, devices, members }) {
     ...tasks.filter((t) => t.review === 'pending').map((t) => ({ kind: 'task', id: t.id, task: t, who: name(t.memberId) })),
     ...requests.map((r) => ({ kind: 'reward', id: r.id, request: r, who: name(r.memberId) })),
     ...devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ kind: 'device', id: `${d.id}:${l.memberId}`, device: d, link: l, who: name(l.memberId) }))),
-    ...devices.filter((d) => d.shared === 'pending').map((d) => ({ kind: 'screen', id: d.id, device: d })),
   ];
 }
 
@@ -84,9 +83,7 @@ export async function load(ctx, { night: nightHours = null } = {}) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
-    // The shared screen has no one signed in, so it reads its own stars.
-    me.id == null ? { members: [], requests: [] }
-      : kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
+    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
         : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
     ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
@@ -182,13 +179,9 @@ function needRow(d, n, error) {
     parts = { icon: r.icon || '🎁', label: 'Reward', title: `${n.who} asked: ${r.title}`, detail: [`★ ${r.cost}`, has != null && `has ★ ${has}`, `asked ${timeAgo(r.requestedAt)}`].filter(Boolean).join(' · ') };
     const decide = (decision) => post(`/rewards/requests/${r.id}/decision`, { decision });
     buttons = () => pair(['Approve', decide('approve')], ['Not now', decide('reject')]);
-  } else if (n.kind === 'device') {
+  } else {
     parts = { icon: '📱', label: 'Device', title: `${n.who} on “${n.device.name}”`, detail: `Wants to join · asked ${timeAgo(n.link.requestedAt)}` };
     const decide = (decision) => post(`/devices/${n.device.id}/members/${n.link.memberId}`, { decision });
-    buttons = () => pair(['Approve', decide('approve')], ['Reject', decide('reject')]);
-  } else {
-    parts = { icon: '🖥️', label: 'Screen', title: `“${n.device.name}” wants to be the family screen`, detail: `Anyone there sees the family’s day · asked ${timeAgo(n.device.sharedRequestedAt)}` };
-    const decide = (decision) => post(`/devices/${n.device.id}/shared`, { decision });
     buttons = () => pair(['Approve', decide('approve')], ['Reject', decide('reject')]);
   }
   return h('div', { class: 'need', 'data-kind': n.kind },
@@ -222,7 +215,7 @@ export function countdowns(d, cls) {
 
 // --- Events ----------------------------------------------------------------------
 
-function eventRow(d, o, date, { compact = false, plain = false } = {}) {
+function eventRow(d, o, date, { compact = false } = {}) {
   const past = !o.allDay && Date.parse(o.end) <= d.now;
   const who = o.memberIds.map((id) => d.ctx.state.members.find((m) => m.id === id)?.name).filter(Boolean);
   const soon = !o.allDay && !past && Math.round((Date.parse(o.start) - d.now) / 60_000);
@@ -232,14 +225,14 @@ function eventRow(d, o, date, { compact = false, plain = false } = {}) {
     h('span', { class: 'ev-body' },
       // Compact rows name nobody, so the dots go beside the title instead of on a line of their own.
       h('b', { class: 'ev-title' }, compact && dots(d, o), o.title),
-      (!compact || o.location) && h('span', { class: 'ev-meta' }, !compact && dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { plain, cls: 'ev-where' }))),
+      (!compact || o.location) && h('span', { class: 'ev-meta' }, !compact && dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { cls: 'ev-where' }))),
     next && soon > 0 && soon <= SOON_MIN
       ? h('span', { class: 'chip chip-accent nowrap' }, soon < 60 ? `In ${soon} min` : `In ${Math.floor(soon / 60)} h${soon % 60 ? ` ${soon % 60} min` : ''}`)
       : h('span'));
 }
 
-/** The day's events. `kid` titles it My day; `screen` keeps places as text. Neither gets + Add. */
-export function eventsPanel(d, { phone = false, kid = false, screen = false } = {}) {
+/** The day's events. `kid` titles it My day, with no + Add. */
+export function eventsPanel(d, { phone = false, kid = false } = {}) {
   const todays = d.onDay(d.today);
   const tomorrow = addDays(d.today, 1);
   const isPast = (o) => !o.allDay && Date.parse(o.end) <= d.now;
@@ -250,7 +243,7 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
     shown = [...past.slice(-PAST_AT_NIGHT), ...todays.filter((o) => !isPast(o))];
   }
   const title = d.night ? 'Tonight' : kid ? 'My day' : 'Today';
-  const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone || screen, plain: screen }));
+  const rows = shown.map((o) => eventRow(d, o, d.today, { compact: phone }));
   const pastRows = shown.map((o, i) => isPast(o) && rows[i]).filter(Boolean);
   const fold = h('button', {
     class: 'fold', type: 'button', 'aria-expanded': 'false', hidden: true,
@@ -261,13 +254,13 @@ export function eventsPanel(d, { phone = false, kid = false, screen = false } = 
     rows,
     !shown.length && h('p', { class: 'muted small' }, d.night ? 'Nothing else tonight.' : 'Nothing on the calendar today.'),
     d.night && h('div', { class: 'eyebrow dash-sub' }, `Tomorrow · ${shortDay(tomorrow)}`),
-    d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone || screen, plain: screen })),
+    d.night && d.onDay(tomorrow).map((o) => eventRow(d, o, tomorrow, { compact: phone })),
     d.night && !d.onDay(tomorrow).length && h('p', { class: 'muted small' }, 'Nothing planned tomorrow.'));
   foldOnOverflow(scroll, pastRows, fold);
   return h('section', { class: 'dash-card dash-panel dash-events', 'aria-label': title },
     cluster({ class: 'dash-panel-head' },
       h('h2', { class: 'dash-h2' }, title),
-      !kid && !screen && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
+      !kid && h('button', { class: 'btn btn-mini', type: 'button', onclick: () => d.ctx.openForm('event:new', 'calendar') }, phone ? '+ Event' : '+ Add an event')),
     scroll);
 }
 

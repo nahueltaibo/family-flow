@@ -276,7 +276,7 @@ async function devicesStep(ctx) {
   const others = devices.filter((d) => !d.current);
   const people = ctx.state.members.filter((m) => m.id !== ctx.state.member.id);
   const code = h('input', { inputMode: 'numeric', autocomplete: 'off', pattern: '\\d{3} ?\\d{3}', maxLength: 7, placeholder: '123 456' });
-  const who = chips([...people.map((m) => [m.id, avatar(m, 'avatar-sm'), m.name]), ['screen', 'The family screen']], people[0] ? [people[0].id] : ['screen'], { label: 'Who uses it' });
+  const who = chips([...people.map((m) => [m.id, avatar(m, 'avatar-sm'), m.name]), ['screen', 'A shared screen']], people[0] ? [people[0].id] : ['screen'], { label: 'Who uses it' });
   const addError = errorLine();
   const nameOf = (id) => ctx.state.members.find((m) => m.id === id)?.name;
   const add = async () => {
@@ -285,7 +285,7 @@ async function devicesStep(ctx) {
     if (!/^\d{6}$/.test(digits)) return fail(addError, new Error('The code is the 6 digits the device shows.'));
     const [pick] = who.values();
     try {
-      await api('/devices/pair', { method: 'POST', body: pick === 'screen' ? { code: digits, shared: true } : { code: digits, memberIds: [pick] } });
+      await api('/devices/pair', { method: 'POST', body: pick === 'screen' ? { code: digits, display: true } : { code: digits, memberIds: [pick] } });
       await ctx.refresh();
     } catch (err) {
       fail(addError, err);
@@ -295,7 +295,7 @@ async function devicesStep(ctx) {
   const how = (n, ...text) => h('li', {}, h('span', { class: 'wizard-n', 'aria-hidden': 'true' }, String(n)), h('span', {}, ...text));
   return frame(ctx, 5, {
     title: 'Add the kids’ devices',
-    intro: 'A phone or tablet each, or one family screen in the kitchen.',
+    intro: 'A phone or tablet each, or one shared screen in the kitchen.',
     onSubmit: () => go(ctx, 6),
   },
   h('ol', { class: 'wizard-how' },
@@ -309,7 +309,7 @@ async function devicesStep(ctx) {
     h('button', { class: 'btn', type: 'button', onclick: add }, 'Add this device')),
   others.length > 0 && h('div', { class: 'list', role: 'list', 'aria-label': 'Devices added' }, others.map((d) => h('div', { class: 'row-link', role: 'listitem' },
     h('span', { class: 'em', 'aria-hidden': 'true' }, d.shared === 'approved' ? '🖥️' : '📱'),
-    h('span', { class: 't' }, h('b', {}, d.name), h('span', { class: 'meta' }, d.shared === 'approved' ? 'The family screen' : d.members.map((l) => nameOf(l.memberId)).filter(Boolean).join(', '))),
+    h('span', { class: 't' }, h('b', {}, d.name), h('span', { class: 'meta' }, d.display ? 'A shared screen' : d.members.map((l) => nameOf(l.memberId)).filter(Boolean).join(', '))),
     h('span', { class: 'wizard-check', 'aria-label': 'Added' }, '✓')))),
   footer(primary('Finish')));
 }

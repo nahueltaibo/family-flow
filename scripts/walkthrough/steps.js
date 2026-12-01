@@ -12,7 +12,7 @@ const MASON = { name: 'Mason', pin: '3917' };
 
 const LAPTOP = 'Parent’s laptop';
 const TABLET = 'Maya’s tablet';
-const SCREEN = 'Family screen';
+const SCREEN = 'Shared screen';
 
 async function done(panes, state, keep) {
   for (const [key, pane] of Object.entries(keep ?? {})) state[key] = await pane.context.storageState();
@@ -174,15 +174,15 @@ export const STEPS = [
   },
   {
     id: 'pair-screen',
-    title: 'Pair the family screen',
+    title: 'Pair the shared screen',
     async run({ browser, base, state }) {
       const laptop = { ...(await device(browser, base, 'laptop', state.admin)), label: LAPTOP };
       const screen = { ...(await device(browser, base, 'screen')), label: SCREEN };
       await laptop.page.goto('/');
-      await caption(laptop.page, 'A shared tablet in the kitchen becomes the family screen.', LAPTOP);
-      await pairInWizard(laptop, screen, 'Kitchen screen', 'Pick “The family screen” instead of a person.', 'The family screen');
-      await expect(screen.page.locator('.fkid', { hasText: MAYA.name })).toBeVisible();
-      await caption(screen.page, 'Everyone’s day on one screen. Kids tick here with their PIN.');
+      await caption(laptop.page, 'A screen in the kitchen becomes the shared screen.', LAPTOP);
+      await pairInWizard(laptop, screen, 'Kitchen screen', 'Pick “A shared screen” instead of a person.', 'A shared screen');
+      await expect(screen.page.getByRole('region', { name: 'Tasks' }).getByRole('region', { name: MAYA.name })).toBeVisible();
+      await caption(screen.page, 'Everyone’s day on one screen. Kids tap their name and type their PIN for their own.');
 
       const { page } = laptop;
       await tap(page.getByRole('button', { name: 'Finish' }));
@@ -336,8 +336,8 @@ export const STEPS = [
       const laptop = await device(browser, base, 'laptop', state.admin);
       const screen = await device(browser, base, 'screen', state.screen);
       const { page } = laptop;
-      await screen.page.goto('/');
-      await caption(screen.page, 'The family screen shows the same progress.', SCREEN);
+      await screen.page.goto('/display');
+      await caption(screen.page, 'The shared screen shows the same progress.', SCREEN);
       await page.goto('/');
       await caption(page, '7 · Today shows each kid’s progress.', LAPTOP);
       await expect(page.locator('.kidc', { hasText: MAYA.name })).toBeVisible();

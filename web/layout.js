@@ -113,9 +113,9 @@ export function parseSection(hash = '') {
   return { section, sub: rest.join('/') };
 }
 
-/** People and screens asking to join, which an admin decides. */
+/** People asking to join a device, which an admin decides. */
 export function waitingCount(devices) {
-  return devices.reduce((n, d) => n + d.members.filter((l) => l.status === 'pending').length + (d.shared === 'pending' ? 1 : 0), 0);
+  return devices.reduce((n, d) => n + d.members.filter((l) => l.status === 'pending').length, 0);
 }
 
 export const STALE_DAYS = 30;
@@ -123,7 +123,7 @@ export const STALE_DAYS = 30;
 /** Shared screens first, then devices in use, then ones not seen for 30 days; each last seen first. */
 export function groupDevices(devices, now = Date.now()) {
   const recent = (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt);
-  const shared = (d) => d.shared === 'approved' || d.display;
+  const shared = (d) => d.display;
   const stale = (d) => now - Date.parse(d.lastSeenAt) > STALE_DAYS * 86_400_000;
   return {
     shared: devices.filter(shared).sort(recent),
@@ -157,7 +157,7 @@ export function kidTabBar({ current, onPick, badges = {} }) {
     KID_SECTIONS.filter((s) => s.key !== 'notifications' && s.key !== 'help').map((s) => kidItem(s, current, onPick, badges)));
 }
 
-/** A kid's menu from 600 px: a labelled rail that never folds. `me` is the kid's avatar and name. */
+/** A kid's menu from 600 px: a labelled rail that never folds. `me` is the kid's avatar and name; no `onDone`, no Done. */
 export function kidRail({ me, current, onPick, onDone, badges = {} }) {
   const [top, bottom] = [KID_SECTIONS.slice(0, 5), KID_SECTIONS.slice(5)];
   return h('nav', { class: 'kid-rail', 'aria-label': 'Sections' },
@@ -165,7 +165,7 @@ export function kidRail({ me, current, onPick, onDone, badges = {} }) {
     top.map((s) => kidItem(s, current, onPick, badges)),
     h('div', { class: 'kid-rail-end' },
       bottom.map((s) => kidItem(s, current, onPick, badges)),
-      h('button', { class: 'kid-item', type: 'button', 'aria-label': 'Done, sign out', onclick: onDone },
+      onDone && h('button', { class: 'kid-item', type: 'button', 'aria-label': 'Done, sign out', onclick: onDone },
         h('span', { class: 'kid-emoji', 'aria-hidden': 'true' }, '👋'), h('span', { class: 'kid-label' }, 'Done'))));
 }
 

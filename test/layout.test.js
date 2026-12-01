@@ -45,10 +45,10 @@ test('the address names the section and the part of it', () => {
 test('devices group into shared screens, in use and not seen for 30 days, last seen first', () => {
   const now = Date.parse('2026-11-23T12:00:00Z');
   const ago = (days) => new Date(now - days * 86_400_000).toISOString();
-  const d = (id, days, extra = {}) => ({ id, lastSeenAt: ago(days), shared: null, display: false, members: [], ...extra });
+  const d = (id, days, extra = {}) => ({ id, lastSeenAt: ago(days), display: false, members: [], ...extra });
   const devices = [
     d('old-phone', 41), d('laptop', 2), d('phone', 0.01), d('guest', 63),
-    d('kitchen', 0, { shared: 'approved' }), d('hall', 0.5, { display: true }), d('asking', 1, { shared: 'pending' }),
+    d('kitchen', 0, { display: true }), d('hall', 0.5, { display: true, readOnly: true }), d('asking', 1),
   ];
   const ids = (list) => list.map((x) => x.id);
   const groups = groupDevices(devices, now);
@@ -56,16 +56,16 @@ test('devices group into shared screens, in use and not seen for 30 days, last s
   assert.deepEqual(ids(groups.inUse), ['phone', 'asking', 'laptop']);
   assert.deepEqual(ids(groups.stale), ['old-phone', 'guest']);
   // A screen not seen for months is still a shared screen.
-  assert.deepEqual(ids(groupDevices([d('kitchen', 90, { shared: 'approved' })], now).shared), ['kitchen']);
+  assert.deepEqual(ids(groupDevices([d('kitchen', 90, { display: true })], now).shared), ['kitchen']);
 });
 
-test('the waiting count adds people asking and screens asking', () => {
+test('the waiting count adds the people asking on every device', () => {
   const devices = [
-    { members: [{ status: 'pending' }, { status: 'approved' }], shared: null },
-    { members: [{ status: 'pending' }], shared: 'pending' },
-    { members: [{ status: 'rejected' }], shared: 'approved' },
+    { members: [{ status: 'pending' }, { status: 'approved' }] },
+    { members: [{ status: 'pending' }] },
+    { members: [{ status: 'rejected' }], display: true },
   ];
-  assert.equal(waitingCount(devices), 3);
+  assert.equal(waitingCount(devices), 2);
   assert.equal(waitingCount([]), 0);
 });
 
