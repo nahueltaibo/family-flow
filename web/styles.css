@@ -302,13 +302,17 @@ code { font: 13px/18px ui-monospace, Consolas, monospace; }
 .state-later { color: var(--ink-muted); }
 .state-line.is-missed { color: var(--critical); }
 
-/* At night the screen is dimmer, so it isn't a lamp in the kitchen. */
-:root.screen-night body.on-screen { filter: brightness(0.7); }
-
-body.on-screen .page { max-width: none; padding: var(--gutter); }
-body.on-screen .brand { display: none; }
-.focus-bar { position: sticky; top: 0; z-index: 2; }
-.offline { position: fixed; top: 8px; left: 16px; right: 16px; z-index: 3; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); padding: 10px 14px; border-radius: var(--radius-md); background: var(--critical); color: var(--on-accent); font-weight: 600; }
+/* A kid's own screen on a shared screen: the session bar on top, and the page under it. */
+body.on-wall .page { max-width: none; padding: 0; }
+body.on-wall .brand { display: none; }
+.sbar { position: sticky; top: 0; z-index: 3; height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--surface-raised); border-bottom: 1px solid var(--line); }
+.sbar .avatar { width: 44px; height: 44px; font-size: 18px; }
+.sbar .who b { display: block; font: 600 18px/22px var(--font-display); }
+.sbar .who small { display: block; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sbar .left { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 14px 0 10px; border-radius: 999px; background: var(--surface-sunken); color: var(--ink-muted); font: 600 15px/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sbar .done { min-height: 48px; padding: 0 22px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); font: 600 16px/1 var(--font-sans); cursor: pointer; }
+.sbar[data-warn="true"] { background: var(--warning-soft); }
+.sbar[data-warn="true"] .left { background: var(--surface-raised); color: var(--warning); }
 .night-form { align-items: flex-end; }
 
 .bell { position: relative; }
@@ -321,15 +325,6 @@ body.on-screen .brand { display: none; }
 .home-header { flex-wrap: wrap; }
 .home-header > .grow { min-width: 140px; }
 
-.live-dot { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); font-size: 14px; }
-.live-dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
-/* Room for the error line from the start, so the pad doesn't jump under a finger. */
-.pin-sheet .error { min-height: 24px; }
-.kitchen-flash { position: fixed; z-index: 4; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 10px 16px; border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
-.sheet-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
-.pin-sheet, .parent-sheet { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
-.parent-sheet .btn { min-height: 52px; }
-.who { display: inline-flex; align-items: center; gap: 8px; }
 
 /* --- Bigger screens: tablet from 640 px, laptop from 1024, wide from 1600 (web/layout.js) --- */
 .icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -776,7 +771,7 @@ body.framed .brand { display: none; }
 .ev-time { white-space: nowrap; }
 /* With the pill pair, the pill already names the kid. */
 /* With the switcher above, the ring there already shows the kid's progress. */
-body:not(.on-screen) .switch ~ .kid-lanes .kidc-head .kid-ring { display: none; }
+.switch ~ .kid-lanes .kidc-head .kid-ring { display: none; }
 .days-strip .dash-day header { flex-direction: column; gap: 0; }
 .days-strip > .dash-day { width: 140px; }
 /* Under 1440 px the laptop's days stay one row and scroll sideways, instead of two rows of three. */
@@ -867,76 +862,6 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
   .dash, .kid-dash { grid-template-columns: 360px minmax(0, 1fr); }
 }
 
-/* --- The Family Screen in the parent grid: the job board in the well, everyone's tasks to tick --- */
-.live-dot { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); font-size: 14px; }
-.live-dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
-.fscreen .dash-tasks .dash-h2 { flex: 1 1 auto; }
-.fjobs { margin-top: auto; padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); }
-.fjob { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 12px; background: var(--surface-sunken); color: var(--ink); font: inherit; text-align: left; }
-button.fjob { cursor: pointer; }
-button.fjob:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fjob[data-taken="true"] { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
-.fjob .job-ic { font-size: 22px; line-height: 1; text-align: center; }
-.job-text { min-width: 0; }
-.job-text b, .job-text small { display: block; overflow-wrap: anywhere; }
-.job-text b { font-size: 14px; line-height: 18px; }
-.job-text small { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.fwho { flex: none; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
-.fwho:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fwho .avatar { width: var(--tap); height: var(--tap); }
-.ftk { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--tap); gap: 10px; align-items: center; width: 100%; min-height: var(--row-tick); padding: 4px 4px 4px 12px; border: 0; border-radius: 12px; background: var(--surface-raised); color: var(--ink); font: 500 var(--step-0)/20px var(--font-sans); text-align: left; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-.ftk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ftk-title { min-width: 0; overflow-wrap: anywhere; }
-.ftk-when { color: var(--ink-muted); font-weight: 600; white-space: nowrap; }
-/* A narrow kid card puts the time under the task, so the name keeps its line. */
-@container (max-width: 360px) {
-  .ftk { grid-template-columns: minmax(0, 1fr) var(--tap); padding-block: 6px; }
-  .ftk-title { grid-column: 1; grid-row: 1; }
-  .ftk-when { grid-column: 1; grid-row: 2; }
-  .ftk .ring { grid-column: 2; grid-row: 1 / 3; }
-}
-.ftk .ring { width: var(--tap); height: var(--tap); box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 3px solid var(--line); border-radius: 50%; color: transparent; font-style: normal; font-size: 20px; }
-.ftk[data-s="wait"] { background: var(--warning-soft); }
-.ftk[data-s="wait"] .ftk-when { color: var(--warning); }
-.ftk[data-s="wait"] .ring { border-style: dashed; border-color: var(--warning); }
-.ftk[data-s="later"] { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
-.ftk[data-s="later"] .ring, .ftk[data-s="missed"] .ring { visibility: hidden; }
-.ftk[data-s="missed"] { background: var(--critical-soft); }
-.ftk[data-s="done"] { opacity: 0.7; }
-.ftk[data-s="done"] .ring { border-color: var(--good); background: var(--good); color: var(--on-accent); }
-body.on-screen .fscreen .kidc { padding: var(--lane-pad); background: var(--surface-sunken); }
-/* The family screen on a phone shows the picked kid's lane; from 640 px every lane, and no switcher. */
-@media (max-width: 639px) {
-  .fscreen .switch ~ .kid-lanes { grid-template-columns: minmax(0, 1fr); }
-  .fscreen .switch ~ .kid-lanes > .lane:not([data-picked]) { display: none; }
-}
-@media (min-width: 640px) {
-  .fscreen .switch { display: none; }
-}
-@media (min-width: 1024px) {
-  .fscreen { grid-template-columns: 250px minmax(0, 1fr); }
-}
-/* A landscape screen fills the window like the wall display, and each panel scrolls inside. */
-@media (min-width: 1024px) and (min-height: 700px) {
-  body.on-screen .page { height: 100vh; box-sizing: border-box; }
-  body.on-screen .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .fscreen { flex: 1; min-height: 0; align-items: stretch; }
-  .fscreen .dash-well { min-height: 0; overflow-y: auto; }
-  .fscreen .dash-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1.8fr) minmax(0, 1fr); }
-  .fscreen .dash-head { flex-wrap: nowrap; }
-  .fscreen .dash-counts { flex: 1 1 auto; justify-content: safe flex-end; }
-  .fscreen .dash-mid { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-  .fscreen .dash-panel { min-height: 0; overflow: hidden; }
-  .fscreen .dash-scroll { flex: 1; overflow-y: auto; }
-  .fscreen .dash-panel.dash-tasks { overflow-y: auto; }
-  /* The lanes keep their height and the panel scrolls, so a tall lane never runs under the next row. */
-  .fscreen .dash-tasks > * { flex-shrink: 0; }
-  .fscreen .dash-days { min-height: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
-@media (min-width: 1440px) {
-  .fscreen { grid-template-columns: 360px minmax(0, 1fr); }
-}
-.fscreen .live-dot { margin-left: auto; }
 
 /* --- Rewards: a title bar, kids as cards, the shop beside This week. Laid out by the page's own
    width (container rewards), not the window's, so an open side panel folds it like a narrower screen. --- */

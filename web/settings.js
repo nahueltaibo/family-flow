@@ -45,23 +45,17 @@ function act(ctx, fn, { close = true } = {}) {
 const memberOf = (ctx, id) => ctx.state.members.find((m) => m.id === id);
 const nameOf = (ctx, id) => memberOf(ctx, id)?.name ?? 'Someone';
 
-/** People and screens asking to join. It leads an admin's Today and Settings › Devices. */
+/** People asking to join a device. It leads an admin's Today and Settings › Devices. */
 export function requestsPanel(ctx, devices) {
   const waiting = devices.flatMap((d) => d.members.filter((l) => l.status === 'pending').map((l) => ({ device: d, link: l })));
-  const screens = devices.filter((d) => d.shared === 'pending');
-  if (!waiting.length && !screens.length) return null;
-  const decideScreen = (d, decision) => act(ctx, () => api(`/devices/${d.id}/shared`, { method: 'POST', body: { decision } }), { close: false });
+  if (!waiting.length) return null;
   const decide = (w, decision) => act(ctx, () => api(`/devices/${w.device.id}/members/${w.link.memberId}`, { method: 'POST', body: { decision } }), { close: false });
   return h('section', { class: 'panel accent' },
     h('h2', {}, 'Waiting for you'),
     waiting.map((w) => h('div', { class: 'item' },
       h('div', { class: 'grow' }, h('b', {}, `${nameOf(ctx, w.link.memberId)} on “${w.device.name}”`), h('span', { class: 'muted small block' }, `Asked ${timeAgo(w.link.requestedAt)}`)),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: decide(w, 'approve') }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))),
-    screens.map((d) => h('div', { class: 'item' },
-      h('div', { class: 'grow' }, h('b', {}, `“${d.name}” wants to be the family screen`), h('span', { class: 'muted small block' }, `Anyone there will see the family’s day. Asked ${timeAgo(d.sharedRequestedAt)}`)),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: decideScreen(d, 'approve') }, 'Approve'),
-      h('button', { class: 'btn', type: 'button', onclick: decideScreen(d, 'reject') }, 'Reject'))));
+      h('button', { class: 'btn', type: 'button', onclick: decide(w, 'reject') }, 'Reject'))));
 }
 
 function backLink(ctx, label, to) {
@@ -114,7 +108,7 @@ function phoneIndex(ctx, devices) {
   const lines = {
     family: `${people} ${people === 1 ? 'person' : 'people'} · ${admins.join(', ')} ${admins.length === 1 ? 'is the admin' : 'are admins'}`,
     devices: `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${stale.length ? ` · ${stale.length} not seen for ${STALE_DAYS} days` : ''}`,
-    home: `Night ${ctx.state.nightStart ?? '20:30'}–${ctx.state.nightEnd ?? '06:30'} · town, holidays, evening summary`,
+    home: `Night ${ctx.state.nightStart ?? '20:30'}–${ctx.state.nightEnd ?? '06:30'} · screens, town, holidays, evening summary`,
     claude: 'Use, monthly limit, and your own email',
     families: 'The families on this server, and invites',
   };
@@ -136,11 +130,11 @@ function phoneIndex(ctx, devices) {
 
 function familyTab(ctx, devices) {
   const { members } = ctx.state;
-  const screens = devices.some((d) => d.shared === 'approved');
+  const screens = devices.some((d) => d.display && !d.readOnly);
   const signedIn = (m) => {
     const n = devices.filter((d) => d.members.some((l) => l.memberId === m.id && l.status === 'approved')).length;
     const own = n ? `${n} ${n === 1 ? 'device' : 'devices'}` : 'No device of their own';
-    return screens ? `${own}, and the family screen` : own;
+    return screens && m.role === 'kid' ? `${own}, and the shared screen` : own;
   };
   const birthday = (m) => (m.birthday ? new Date(`${m.birthday}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Not set');
   const open = (form) => () => ctx.openForm(form);
@@ -218,13 +212,11 @@ function memberForm(ctx, member) {
 
 // --- Devices ------------------------------------------------------------------
 
-const isScreen = (d) => d.shared === 'approved' && !d.display;
-const iconOf = (d) => (d.display ? 'display' : isScreen(d) ? 'screen' : d.kind ?? 'tablet');
-const kindLine = (d) => (d.display ? 'Wall display · read-only'
-  : isScreen(d) ? 'Family screen · ticks with each person’s PIN'
-    : `${KIND_LABEL[d.kind] ?? 'Device'} · added ${shortDate(d.createdAt)}`);
+const iconOf = (d) => (d.display ? (d.readOnly ? 'display' : 'screen') : d.kind ?? 'tablet');
+const kindLine = (d) => (d.display ? (d.readOnly ? 'Shared screen · read-only' : 'Shared screen · kids sign in with their PIN')
+  : `${KIND_LABEL[d.kind] ?? 'Device'} · added ${shortDate(d.createdAt)}`);
 const themeLabel = (d) => THEMES.find(([v]) => v === (d.theme ?? 'system'))[1];
-const deviceIcon = (d) => h('span', { class: `dev-ic${d.display || isScreen(d) ? ' shared' : ''}` }, icon(iconOf(d)));
+const deviceIcon = (d) => h('span', { class: `dev-ic${d.display ? ' shared' : ''}` }, icon(iconOf(d)));
 
 function seen(d, stale) {
   const minutes = (Date.now() - Date.parse(d.lastSeenAt)) / 60000;
@@ -233,8 +225,7 @@ function seen(d, stale) {
 }
 
 function whoUses(ctx, d) {
-  if (d.display) return h('span', { class: 'dev-who' }, h('span', { class: 't' }, 'Nobody uses it'));
-  if (isScreen(d)) return h('span', { class: 'dev-who' }, h('span', { class: 't' }, 'Everyone, with their PIN'));
+  if (d.display) return h('span', { class: 'dev-who' }, h('span', { class: 't' }, d.readOnly ? 'Nobody signs in' : 'Kids, with their PIN'));
   const links = d.members.filter((l) => memberOf(ctx, l.memberId));
   const using = links.filter((l) => l.status === 'approved');
   const asking = links.filter((l) => l.status === 'pending');
@@ -282,7 +273,7 @@ function devicesTab(ctx, devices) {
     ctx.form === 'pair' && pairForm(ctx),
     h('section', { class: 'panel dev-list', 'aria-label': 'Devices' },
       h('div', { class: 'dev-cols dev-th lbl', 'aria-hidden': 'true' }, h('span', {}, 'Device'), h('span', {}, 'Who uses it'), h('span', {}, 'Last seen'), h('span', {}, 'Theme'), h('span', {})),
-      group('Shared screens', groups.shared, 'Nobody signs in; anyone there sees the family’s day'),
+      group('Shared screens', groups.shared, 'Anyone there sees the family’s day; kids open their own with a PIN'),
       group('In use', groups.inUse),
       group(`Not seen for ${STALE_DAYS} days`, groups.stale, 'Revoke one you no longer have, so nobody can sign in on it', true)),
     open && devicePanel(ctx, open),
@@ -304,9 +295,16 @@ function devicePanel(ctx, d, { page = false } = {}) {
 
   let people;
   if (d.display) {
-    people = h('p', { class: 'muted small' }, 'A wall display shows the family’s day by itself. Nobody signs in there.');
-  } else if (isScreen(d)) {
-    people = h('p', { class: 'muted small' }, 'The family screen: anyone there sees the family’s day, and each person opens their own view with their PIN.');
+    const readOnly = h('input', {
+      type: 'checkbox', checked: d.readOnly,
+      onchange: (event) => keep(() => api(`/devices/${d.id}`, { method: 'PATCH', body: { readOnly: event.currentTarget.checked } }))(event),
+    });
+    people = h('div', { class: 'field' },
+      h('label', { class: 'check' }, readOnly, h('span', {}, h('b', { class: 'block' }, 'Read-only'),
+        h('span', { class: 'muted small' }, 'For a screen nobody touches. It shows the family’s day, and no PIN opens anything.'))),
+      h('p', { class: 'muted small' }, d.readOnly
+        ? 'Nobody signs in here.'
+        : 'Anyone there sees the family’s day. A kid taps their name and types their PIN for their own screen, which closes by itself.'));
   } else {
     const links = d.members.filter((l) => memberOf(ctx, l.memberId))
       .sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0));
@@ -316,10 +314,6 @@ function devicePanel(ctx, d, { page = false } = {}) {
     const pick = h('select', { 'aria-label': `Who else may use ${d.name}` }, others.map((m) => h('option', { value: m.id }, m.name)));
     people = h('div', { class: 'field' },
       h('span', {}, `Who uses it · ${using}${asking ? `, and ${asking} asking` : ''}`),
-      d.shared === 'pending' && h('div', { class: 'person-row' },
-        h('span', { class: 'grow' }, h('b', { class: 'block' }, 'The family screen'), h('span', { class: 'muted small' }, `Asked ${timeAgo(d.sharedRequestedAt)}`)),
-        h('button', { class: 'btn btn-primary', type: 'button', onclick: keep(() => api(`/devices/${d.id}/shared`, { method: 'POST', body: { decision: 'approve' } })) }, 'Approve'),
-        h('button', { class: 'btn', type: 'button', onclick: keep(() => api(`/devices/${d.id}/shared`, { method: 'POST', body: { decision: 'reject' } })) }, 'Reject')),
       links.map((l) => {
         const me = d.current && l.memberId === ctx.state.member.id;
         const who = memberOf(ctx, l.memberId);
@@ -373,19 +367,18 @@ function devicePanel(ctx, d, { page = false } = {}) {
       h('p', { class: 'muted small' }, 'Everyone is signed out of it, and it has to ask again with a new code.')]));
 }
 
-/** Approves a new device by the code it shows, for chosen people, as the family screen or as a wall display. */
+/** Approves a new device by the code it shows, for chosen people or as a shared screen, touch or read-only. */
 function pairForm(ctx) {
   const { state } = ctx;
   const code = h('input', { required: true, inputMode: 'numeric', autocomplete: 'off', pattern: '\\d{3} ?\\d{3}', maxLength: 7, placeholder: '123 456' });
-  const shared = h('input', { type: 'checkbox' });
   const display = h('input', { type: 'checkbox' });
+  const readOnly = h('input', { type: 'checkbox', disabled: true });
   const people = state.members.map((m) => ({ m, box: h('input', { type: 'checkbox' }) }));
   const sync = () => {
-    people.forEach(({ box }) => { box.disabled = shared.checked || display.checked; });
-    shared.disabled = display.checked;
-    display.disabled = shared.checked;
+    people.forEach(({ box }) => { box.disabled = display.checked; });
+    readOnly.disabled = !display.checked;
+    if (!display.checked) readOnly.checked = false;
   };
-  shared.addEventListener('change', sync);
   display.addEventListener('change', sync);
   const error = errorLine();
   const close = () => { ctx.closeForm(); return ctx.refresh(); };
@@ -397,8 +390,7 @@ function pairForm(ctx) {
       event.preventDefault();
       error.hidden = true;
       const body = { code: code.value.replace(/\s/g, '') };
-      if (shared.checked) body.shared = true;
-      else if (display.checked) body.display = true;
+      if (display.checked) Object.assign(body, { display: true, readOnly: readOnly.checked });
       else body.memberIds = people.filter(({ box }) => box.checked).map(({ m }) => m.id);
       try {
         await api('/devices/pair', { method: 'POST', body });
@@ -409,12 +401,12 @@ function pairForm(ctx) {
     },
   },
   h('b', {}, 'Add a device'),
-  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. A wall display shows its code by itself. Type the code here.'),
+  h('p', { class: 'muted small' }, 'Open Family Flow on the new device and choose Ask to join. A shared screen opens /display and shows its code by itself. Type the code here.'),
   field('Code on the new device', code),
   h('fieldset', { class: 'field' }, h('legend', {}, 'Who uses it'), h('div', { class: 'checks' },
     people.map(({ m, box }) => check(box, avatar(m), m.name)),
-    check(shared, 'The family screen: anyone there sees the family’s day'),
-    check(display, 'A wall display: shows the family’s day, and nobody uses it'))),
+    check(display, 'A shared screen: anyone there sees the family’s day'),
+    check(readOnly, 'Read-only: nobody touches it, and no PIN opens anything'))),
   error,
   h('div', { class: 'row' },
     h('button', { class: 'btn btn-primary', type: 'submit' }, 'Approve'),
@@ -453,10 +445,25 @@ async function homeTab(ctx) {
   const nightError = errorLine();
   const nightPanel = h('section', { class: 'panel' },
     h('h2', {}, 'Night for screens'),
-    h('p', { class: 'muted small' }, 'The family screen and wall displays go dark and quiet between these times.'),
+    h('p', { class: 'muted small' }, 'Shared screens go dark and show bedtime lists and tomorrow between these times.'),
     h('form', { class: 'row night-form', onsubmit: save(() => api('/household/night', { method: 'PUT', body: { nightStart: start.value, nightEnd: end.value } }), nightError) },
       h('div', { class: 'grow' }, field('Night from', start)), h('div', { class: 'grow' }, field('until', end)), h('button', { class: 'btn', type: 'submit' }, 'Save')),
     nightError);
+
+  const offStart = h('input', { type: 'time', required: true, value: ctx.state.offStart ?? '00:00' });
+  const offEnd = h('input', { type: 'time', required: true, value: ctx.state.offEnd ?? '06:00' });
+  const idle = h('select', {}, [10, 15, 30, 60].map((n) => h('option', { value: String(n), selected: n === (ctx.state.wallIdleSeconds ?? 15) }, `${n} s`)));
+  const screensError = errorLine();
+  const screensPanel = h('section', { class: 'panel' },
+    h('h2', {}, 'Shared screens'),
+    h('p', { class: 'muted small' }, 'Screens go black while they’re off, and a touch wakes a touch screen for 15 s. A kid’s own screen there closes after this long with no touch.'),
+    h('form', {
+      class: 'row night-form wrap', 'aria-label': 'Shared screens',
+      onsubmit: save(() => api('/household/screens', { method: 'PUT', body: { offStart: offStart.value, offEnd: offEnd.value, idleSeconds: Number(idle.value) } }), screensError),
+    },
+    h('div', { class: 'grow' }, field('Screens off from', offStart)), h('div', { class: 'grow' }, field('until', offEnd)),
+    h('div', { class: 'grow' }, field('Sign kids out after', idle)), h('button', { class: 'btn', type: 'submit' }, 'Save')),
+    screensError);
 
   const time = h('input', { type: 'time', required: true, value: notices.summaryTime });
   const summaryError = errorLine();
@@ -467,7 +474,7 @@ async function homeTab(ctx) {
       h('div', { class: 'grow' }, field('Send it at', time)), h('button', { class: 'btn', type: 'submit' }, 'Save')),
     summaryError);
 
-  return h('div', { class: 'settings-grid' }, weather, holidayPanel, nightPanel, summaryPanel);
+  return h('div', { class: 'settings-grid' }, weather, holidayPanel, nightPanel, screensPanel, summaryPanel);
 }
 
 // --- Claude and email ---------------------------------------------------------

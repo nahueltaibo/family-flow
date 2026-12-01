@@ -12,8 +12,8 @@ test('an admin opens Help from the menu, follows a page, and a link opens it dir
   const article = page.getByRole('article', { name: /Add a tablet or phone/ });
   await expect(article.locator('.help-steps li')).toHaveCount(5);
   await expect(article.locator('.help-steps li').nth(3)).toHaveText('Type the code, tick who uses the device, and tap Approve.');
-  await article.getByRole('link', { name: 'Next: Set up the family screen ›' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /Set up the family screen/ })).toBeVisible();
+  await article.getByRole('link', { name: 'Next: Set up a shared screen ›' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /Set up a shared screen/ })).toBeVisible();
   await page.getByRole('link', { name: '‹ Help' }).click();
   await expect(page).toHaveURL(/#help$/);
 

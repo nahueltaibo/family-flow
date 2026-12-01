@@ -7,12 +7,12 @@ test('the app and the wall display read the same colours and fonts from one toke
   await page.goto('/');
   const wall = await devices.blank({ viewport: { width: 1920, height: 1080 } });
   await wall.goto('/display');
-  await expect(wall.getByRole('heading', { name: 'Set up this display' })).toBeVisible();
+  await expect(wall.getByRole('heading', { name: 'Set up this screen' })).toBeVisible();
   for (const name of ['--surface', '--accent', '--points', '--font-display']) {
     expect(await cssVar(wall, name), name).toBe(await cssVar(page, name));
   }
   expect(await cssVar(page, '--accent')).toBe('#23707f');
-  await expect(wall.getByRole('heading', { name: 'Set up this display' })).toHaveCSS('font-family', /^Outfit/);
+  await expect(wall.getByRole('heading', { name: 'Set up this screen' })).toHaveCSS('font-family', /^Outfit/);
 });
 
 test('the well’s clock grows with the well: 80 px in a 360 px well, smaller in a 250 px one, always on one line', async ({ page, admin, devices }) => {

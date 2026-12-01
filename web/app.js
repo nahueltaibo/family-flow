@@ -2,14 +2,14 @@ import { api, avatar, guessDeviceName, h, timeAgo, useMembers } from './dom.js';
 import { calendarPanel } from './calendar.js';
 import { KID_SECTIONS, columnCount, dealColumns, kidRail, menuEmoji, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
-import { applyScreenTheme, familyView, focusBar, offlineBanner } from './screen.js';
 import { helpPage } from './help.js';
+import { applyWallTheme, sessionBar } from './wall-session.js';
 import { emailPanel } from './me.js';
 import { COLORS, settingsPage } from './settings.js';
 import { jobBoardPage, jobsEntry, loadBoard } from './jobs.js';
 import { bell, notificationsPage, syncAppPush } from './notifications.js';
 import { myRewardsPanel, rewardsActions, rewardsPage } from './rewards.js';
-import { daysPanel, daysRange, loadTasks, myTasksPanel, routinesPanel } from './tasks.js';
+import { daysPanel, daysRange, loadTasks, routinesPanel } from './tasks.js';
 import { greeting, kidGreeting, kidToday, parentToday, parentTodayPhone } from './today.js';
 import { wizardHead, wizardView } from './wizard.js';
 
@@ -21,7 +21,7 @@ let stream = null;
 
 function show(...nodes) {
   const key = document.activeElement?.dataset?.focusKey;
-  view.replaceChildren(...nodes);
+  view.replaceChildren(...nodes.filter(Boolean));
   if (key) view.querySelector(`[data-focus-key="${CSS.escape(key)}"]`)?.focus();
   // A form that just opened as a side panel takes the keyboard.
   if (drawerOpened) {
@@ -87,22 +87,24 @@ function pinOpen() {
   return screen.name === 'pin' && !state?.member;
 }
 
-let focus = null;
+/** The admin's per-device theme, or the device's own. */
+function applyDeviceTheme(theme = 'system') {
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  else document.documentElement.removeAttribute('data-theme');
+}
 
 async function render() {
-  focus?.stop();
-  focus = null;
   clearTimeout(joinTimer);
-  applyScreenTheme(state.screen, state.device?.theme);
-  document.body.classList.toggle('on-screen', Boolean(state.screen && !state.member));
-  if (!state.member || state.screen) document.body.classList.remove('shell', 'framed');
-  document.body.classList.toggle('signed-out', !state.member && !state.screen);
+  if (state.wall) applyWallTheme(state.wall, state.device.theme);
+  else applyDeviceTheme(state.device?.theme);
+  document.body.classList.toggle('on-wall', Boolean(state.wall && state.member));
+  if (!state.member) document.body.classList.remove('shell', 'framed');
+  document.body.classList.toggle('signed-out', !state.member);
   const invite = inviteToken();
   if (invite) return show(await inviteView(invite));
   if (state.setupNeeded) return show(setupView());
-  // A wall display has its own page; the app has nothing for it.
-  if (state.device?.display) return location.replace('/display');
-  if (state.screen && state.member) return show(...await focusView());
+  // A shared screen shows the dashboard; the app only opens there for a kid's short session.
+  if (state.device?.display && !state.member) return location.replace('/display');
   // A new admin finishes the setup wizard before the app; it sits narrow, like setup, with no menu.
   if (state.member && state.setupStep) {
     document.body.classList.remove('shell', 'framed');
@@ -112,14 +114,6 @@ async function render() {
   if (state.member) return show(...await homeView());
   if (!state.household) return show(joinView());
   const member = state.members.find((m) => m.id === screen.memberId);
-  if (state.screen) {
-    if (member && screen.name === 'pin') return show(pinView(member));
-    const ctx = { state, refresh, rerender: () => render().catch(() => {}) };
-    return show(await familyView(ctx, (m) => { screen = { name: 'pin', memberId: m.id }; render(); }));
-  }
-  if (state.device?.sharedStatus === 'pending') {
-    return show(h('section', { class: 'panel' }, h('h2', {}, 'Waiting for an admin'), h('p', { class: 'muted' }, `“${state.device.name}” asked to be the family screen. An admin approves it from their own device.`)));
-  }
   if (member && screen.name === 'pin' && member.access === 'approved') return show(pinView(member));
   if (member && screen.name === 'request' && member.access !== 'approved') return show(requestView(member));
   return show(pickerView());
@@ -310,49 +304,6 @@ async function inviteView(token) {
 
 const ACCESS_HINT = { approved: 'Enter PIN', pending: 'Waiting for an admin', rejected: 'Ask again', none: 'Ask for access' };
 
-/** A member's own view on the shared screen: their tasks and rewards, closing when left idle. */
-async function focusView() {
-  const close = async () => {
-    await api('/session', { method: 'DELETE' }).catch(() => {});
-    screen = { name: 'picker' };
-    await refresh();
-  };
-  const ctx = {
-    state,
-    tasks: await loadTasks(),
-    form: screen.form,
-    openForm: (form) => { screen = { name: 'picker', form }; render(); },
-    closeForm: () => { screen = { name: 'picker' }; },
-    rerender: () => { if (!screen.form) render().catch(() => {}); },
-    refresh,
-  };
-  focus = focusBar(ctx, state.screen.idleSeconds, close);
-  // No sections here, so the board sits on the page itself.
-  return [focus.node, myTasksPanel(ctx), ...await jobBoardPage(ctx), await myRewardsPanel(ctx)];
-}
-
-function sharedOffer() {
-  const name = h('input', { required: true, maxLength: 40, value: 'Kitchen screen' });
-  const error = errorLine();
-  return h('details', { class: 'history' },
-    h('summary', {}, 'Use this as the family screen'),
-    h('form', {
-      class: 'subform',
-      onsubmit: async (e) => {
-        e.preventDefault();
-        try {
-          await api('/devices/request-shared', { method: 'POST', body: { deviceName: name.value } });
-          await refresh();
-        } catch (err) {
-          fail(error, err);
-        }
-      },
-    },
-    h('p', { class: 'muted small' }, 'For a screen everyone shares, like a kitchen frame. Anyone there sees the family’s day; each person opens their own view with their PIN. An admin approves it once.'),
-    field('Name for this screen', name), error,
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Ask an admin')));
-}
-
 // A waiting device has no stream, so it checks every few seconds whether an admin typed its code in.
 const JOIN_POLL_MS = 3000;
 let joinTimer = null;
@@ -406,8 +357,7 @@ function pickerView() {
         screen = { name: m.access === 'approved' ? 'pin' : 'request', memberId: m.id };
         render();
       },
-    }, avatar(m, 'avatar-lg'), h('span', { class: 'person-name' }, m.name), h('span', { class: 'muted small' }, ACCESS_HINT[m.access])))),
-    sharedOffer());
+    }, avatar(m, 'avatar-lg'), h('span', { class: 'person-name' }, m.name), h('span', { class: 'muted small' }, ACCESS_HINT[m.access])))));
 }
 
 function backButton() {
@@ -653,6 +603,8 @@ function moreMenu(role, signOut, badges) {
 async function narrowView(ctx, notices, signOut, layout, nav) {
   const me = ctx.state.member;
   const kid = me.role === 'kid';
+  // On a shared screen the session bar carries Done, so the kid's own menu drops it.
+  const wall = kid && Boolean(ctx.state.wall);
   const allowed = kid ? KID_SECTIONS.map((s) => s.key) : [...sectionsFor(me.role).map((s) => s.key), 'more'];
   if (!allowed.includes(section)) fallBackToToday();
   // Fixed for this render: a tap may change the section while it awaits.
@@ -671,7 +623,7 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
     kid && !rail && avatar(me, 'avatar-lg'),
     h('h1', {}, 'Rewards'),
     !(kid && rail) && notices.button,
-    kid ? !rail && signOut : rewardsActions(ctx))
+    kid ? !rail && !wall && signOut : rewardsActions(ctx))
     : !(rail && onKidToday && wide) && h('header', { class: `narrow-head${kid ? ' kid-head' : ''}` },
     kid && !rail && avatar(me, 'avatar-lg'),
     h('div', { class: 'grow' },
@@ -681,7 +633,7 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
       h('h1', { class: 'hello' }, onKidToday ? kidGreeting(Date.parse(ctx.tasks.now) || Date.now(), ctx.state.household.timezone, me.name) : `Hi, ${me.name}`)),
     stars,
     !(kid && rail) && notices.button,
-    kid && !rail && signOut);
+    kid && !rail && !wall && signOut);
 
   let body;
   if (onKidToday) {
@@ -712,16 +664,17 @@ async function narrowView(ctx, notices, signOut, layout, nav) {
 
   const flow = (...parts) => h('div', { class: 'frame-flow' }, ...parts.filter(Boolean));
   if (kid) {
+    const bar = wall ? sessionBar(me, ctx.state.wall.idleSeconds) : null;
     const badges = { jobs: board.jobs.filter((j) => j.status === 'open').length, notifications: notices.data.unread };
     if (rail) {
       const menu = kidRail({
         me: [avatar(me, 'avatar-lg'), h('b', {}, me.name), h('span', { class: 'rail-stars' }, stars.textContent)],
-        current, onPick: goSection, badges, onDone: () => signOut.click(),
+        current, onPick: goSection, badges, onDone: wall ? null : () => signOut.click(),
       });
-      return [h('div', { class: 'frame with-nav kid-frame' }, menu,
+      return [bar, h('div', { class: 'frame with-nav kid-frame' }, menu,
         wide ? h('div', { class: `kid-main${onKidToday ? ' kid-today' : ''}` }, head, ...body) : flow(head, ...body))];
     }
-    return [h('div', { class: 'frame' }, flow(head, ...body), kidTabBar({ current, onPick: goSection, badges }))];
+    return [bar, h('div', { class: 'frame' }, flow(head, ...body), kidTabBar({ current, onPick: goSection, badges }))];
   }
   if (rail) {
     const menu = sideNav({
@@ -770,7 +723,7 @@ function describe(entry) {
     case 'member.created': return `${actor} added ${target}`;
     case 'member.updated': return `${actor} changed ${target}’s ${Object.keys(entry.detail ?? {}).join(', ') || 'details'}`;
     case 'member.removed': return `${actor} removed ${target}`;
-    case 'member.locked': return `${target} was locked for a minute after 5 wrong PINs on “${actor}”`;
+    case 'member.locked': return `${target} was locked after 5 wrong PINs on “${actor}”`;
     case 'device.requested': return `“${actor}” asked for access for ${target}`;
     case 'device.claimed': return `${target} set up “${actor}” as the first admin device`;
     case 'device.paired': return `${actor} approved “${target}” with its code, for ${entry.detail?.for}`;
@@ -780,6 +733,7 @@ function describe(entry) {
     case 'invite.created': return `${actor} made an invite link for “${target}”`;
     case 'invite.revoked': return `${actor} revoked the invite link for “${target}”`;
     case 'device.theme': return `${actor} set “${target}” to ${{ system: 'follow the device’s theme', light: 'light', dark: 'dark' }[entry.detail?.theme] ?? entry.detail?.theme}`;
+    case 'device.read_only': return `${actor} made “${target}” ${entry.detail?.readOnly ? 'read-only' : 'a touch screen'}`;
     case 'device.renamed': return `${actor} renamed “${entry.detail?.from}” to “${target}”`;
     case 'task.created': return `${actor} gave ${entry.detail?.for} “${target}” for ${dayName(entry.detail?.date)}`;
     case 'task.deleted': return `${actor} deleted “${target}”`;
@@ -829,6 +783,7 @@ function describe(entry) {
     case 'screen.requested': return `“${target}” asked to be the family screen`;
     case 'screen.approved': return `${actor} made “${target}” the family screen`;
     case 'screen.rejected': return `${actor} turned down “${target}” as the family screen`;
+    case 'household.screens': return `${actor} set screens off ${entry.detail?.offStart}–${entry.detail?.offEnd}, and touch sessions to ${entry.detail?.idleSeconds} s`;
     case 'household.night': return `${actor} set the screen’s night to ${entry.detail?.nightStart}–${entry.detail?.nightEnd}`;
     case 'agent.disconnected': return `${actor} disconnected Claude “${target}”`;
     case 'household.summary': return `${actor} set the evening summary to ${entry.detail?.time}`;
@@ -870,14 +825,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 
 // Countdowns and the undo window move with the clock, so a signed-in page redraws
 // every 15 s, unless a form is open.
-let lastOk = Date.now();
 setInterval(() => {
   if (screen.form || typing() || inWizard() || pinOpen() || document.visibilityState !== 'visible') return;
-  if (state?.screen && !state.member) {
-    refresh().then(() => { lastOk = Date.now(); }).catch((err) => {
-      if (err.offline && !view.querySelector('.offline')) view.prepend(offlineBanner(lastOk));
-    });
-    return;
-  }
-  if (state?.member && !state.screen) render().catch(() => {});
+  if (state?.member) render().catch(() => {});
 }, 15_000);

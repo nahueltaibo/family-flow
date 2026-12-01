@@ -67,8 +67,8 @@ Nobody needs an email address or a password. An admin creates each person with a
 flowchart TD
     A[New device asks to join<br/>and shows a 6-digit code] --> B{Admin types the code in<br/>on their own device}
     B -->|for people| C[The device sees the family<br/>and signs in with a PIN]
-    B -->|as the family screen| S[The family view,<br/>no PIN]
-    B -->|as a wall display| W[The day at a glance,<br/>read-only, no PIN]
+    B -->|as a shared screen| S[The family's dashboard;<br/>kids open their own with a PIN]
+    B -->|read-only| W[The same dashboard,<br/>no PIN, nothing to tap]
     A -->|15 minutes pass| X[Code runs out,<br/>ask again]
     C --> E[Session for 30 days,<br/>or until sign-out]
 ```
@@ -77,8 +77,8 @@ flowchart TD
 - **A known device can ask for one more person**, and an admin approves that with a click.
 - **A PIN only works on an approved device.** An unapproved device never gets a PIN checked, so it can't guess one or lock anyone out.
 - **Tries are limited per address:** setup and joining 10 per 15 minutes, pairing 30 per 15 minutes, sending invites 20 per 15 minutes, opening one, asking for its code, checking it or accepting 20 per 15 minutes, sign-in 30 a minute, `/mcp` 120 a minute. Past that, a 429 says when to try again.
-- **Five wrong PINs lock that person for a minute.**
-- **A wall display only reads.** It opens `/display`, asks to join by itself and shows its code. Once approved it reads `GET /api/v1/display` and nothing else: no PIN, no ticks. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk. It lays the day out like the family screen, the kids in lanes, but nothing on it can be tapped, and a lane too full for the wall shows "+N more" instead of scrolling.
+- **Five wrong PINs lock that person for a minute,** or for 30 s on a shared screen.
+- **A shared screen opens `/display`,** asks to join by itself and shows its code. Its cookie lasts two years, so it stays approved across reboots as long as the browser keeps cookies on disk. [The shared screen](#the-shared-screen) covers what it shows.
 - **Roles:** an admin manages people and devices, a parent also sees the activity log, and a kid sees their own things.
 - **The super admin runs the server.** That's the first family's first admin, set at setup or on upgrade. Only they see Settings › Families, where they invite another family by email. It never shows them another family's people, tasks or events, and Claude can't act for them there.
 - **An invite link** is `<origin>/#/invite/<token>`, emailed to the invited address and never shown in the app. It works once, for 7 days, until revoked. The server keeps only the token's hash.
@@ -95,12 +95,13 @@ flowchart TD
 | `POST /api/v1/session` | known device | Sign in with a PIN |
 | `DELETE /api/v1/session` | signed in | Sign out |
 | `POST /api/v1/devices/join` | open | A new device asks to join and gets a code |
-| `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people, as the family screen or as a wall display |
+| `POST /api/v1/devices/pair` | admin | Approve a new device by its code, for people or as a shared screen (`display`, optionally `readOnly`) |
 | `POST /api/v1/devices/request` | known device, or open for the claim | Ask for one more person, or claim the first admin device from home |
-| `GET /api/v1/display` | wall display | Everything the display shows: today's events and the next five days with their labels, each kid's tasks, progress and stars, the job board, countdowns, weather |
+| `GET /api/v1/display` | shared screen | Everything the dashboard shows: today's events and the next five days with their labels, each kid's tasks, progress and stars, the job board with why a kid can't take a job yet, countdowns, weather, and the screens' times |
+| `GET /api/v1/display/events?from=&to=` | shared screen | The calendar for up to 62 days, opened with no PIN |
 | `GET /api/v1/devices` | admin | Devices and who's approved on each |
 | `POST /api/v1/devices/:id/members/:memberId` | admin | Let one person use a device, or turn them off it |
-| `PATCH /api/v1/devices/:id` | admin | Rename a device, or set its theme: `system` (the default), `light` or `dark` |
+| `PATCH /api/v1/devices/:id` | admin | Rename a device, set its theme: `system` (the default), `light` or `dark`, or make a shared screen `readOnly` |
 | `DELETE /api/v1/devices/:id` | admin | Revoke a device |
 | `GET`, `POST /api/v1/invites` | super admin | List invites with their status, or email one to an address; a new one to the same address replaces the waiting one |
 | `DELETE /api/v1/invites/:id` | super admin | Revoke a waiting invite |
@@ -119,10 +120,9 @@ flowchart TD
 | `POST /api/v1/tasks/:id/undo` | owner for 10 s, parent any time | Take a tick back |
 | `POST /api/v1/tasks/:id/review` | parent | Approve or send back |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/routines` | parent | Tasks that repeat or run once, required or optional |
-| `GET /api/v1/jobs?memberId=` | own, parent or the family screen | One kid's job board for today |
+| `GET /api/v1/jobs?memberId=` | own or parent | One kid's job board for today |
 | `POST /api/v1/jobs/:id/take` | signed in | Take an optional task; it goes on the kid's list to tick |
 | `POST /api/v1/tasks/:id/give-back` | its taker, or a parent | Put a taken job back on the board |
-| `POST /api/v1/screen/jobs/:id` | family screen, with the kid's PIN | Take a job from the kitchen screen |
 | `GET /api/v1/days?from=&to=` | signed in | Day types for up to 62 days |
 | `PUT`, `DELETE /api/v1/days/:date` | parent | Change a day, or every weekday through `until`, for everyone or one person |
 | `GET /api/v1/rewards/members/:id` | own, or parent | Stars, streak, history and requests |
@@ -149,9 +149,8 @@ flowchart TD
 | `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
 | `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
 | `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
-| `POST /api/v1/devices/request-shared` | known device | Ask to be the family screen |
-| `POST /api/v1/devices/:id/shared` | admin | Approve or turn down a family screen |
-| `PUT /api/v1/household/night` | admin | The screen's night hours |
+| `PUT /api/v1/household/night` | admin | The screens' night hours |
+| `PUT /api/v1/household/screens` | admin | Screens off hours, and how long a kid's session on a shared screen lasts: 10, 15, 30 or 60 s |
 | `GET /api/v1/stream` | known device | Server-sent change notices for its family |
 
 ### Hosting more families
@@ -211,7 +210,7 @@ An optional task makes nothing up front. Every job has an "I'll do it" button. T
 - **Required tasks first.** On by default, a job stays locked while any of the kid's required tasks is open. Ones not shown yet, or already missed, don't hold it.
 - **A hold lasts until the job's Gone at.** A job not done by then is gone for the day, and it never costs stars.
 - **Any kid** means every kid, including ones added later. Parents only get jobs they're picked for.
-- **On the kitchen screen** a kid opens their board from their column and takes a job with their PIN, like ticking.
+- **On a shared screen** a kid taps a job, picks their name and types their PIN. Their own job board opens with the job taken.
 
 ## Rewards
 
@@ -287,12 +286,25 @@ flowchart TD
 
 ## The shared screen
 
-A shared screen, like the kitchen frame, is a device approved for the whole family rather than for one person. A new device asks to join, and the admin ticks "The family screen" when typing in its code. A device already in use can ask from the "Who are you?" screen.
+Every shared screen runs one touch dashboard at `/display`, like the kitchen frame. A screen nobody touches, like a Pi on the wall, gets the same page with **Read-only** ticked, when it's approved or later in Settings › Devices.
 
-- **The family view needs no PIN:** the time, the weather and what to wear, today's and tomorrow's events, each person's progress, and the job board, so kids see the extra stars they can earn.
-- **Your own view needs your PIN.** It shows your tasks to tick and your rewards. It closes after 20 seconds without a touch, or with Done. The server ends the session too, so nobody inherits it.
-- **Night mode:** between the night hours an admin sets (20:30 to 06:30 by default), the screen goes dark, dims, and shows tomorrow. By day it's light, whatever the device prefers.
-- **Offline:** when the server can't be reached, a banner says so and how old the view is; ticks can't be saved until it's back.
+```mermaid
+flowchart TD
+    D[Dashboard: the day, kids' tasks,<br/>job board, calendar link] -->|tap a kid or their task| P[That kid's PIN pad]
+    D -->|tap a job| W[Who's taking it?] --> P
+    P -->|right PIN| K[Their own kid screen,<br/>with the session bar]
+    P -->|5 wrong| L[That kid locked 30 s]
+    K -->|Done, or no touch| D
+    D -->|📅 Calendar, no PIN| C[Week or month] -->|‹ Dashboard, or no touch| D
+```
+
+- **Kids only.** No parent avatars or tasks; parents use their phones.
+- **A session is short.** Any touch restarts it; the bar warns in the last 5 s. The timeout is 10, 15, 30 or 60 s in Settings › Home and schedule. The server ends it too, so nobody inherits it.
+- **Read-only hides every way in:** the tap cue, chevrons, the Calendar link and every PIN. The server refuses a PIN there.
+- **Night** (20:30 to 06:30 by default) is dark and shows each kid's bedtime list, tonight and tomorrow.
+- **Screens off** (00:00 to 06:00 by default) goes black. A touch wakes a touch screen to Night for 15 s.
+- **Offline:** nothing for 5 minutes, then a banner and "as of" times, and past 3 hours or midnight only the clock and date. A tap says it can't sign in, since the server checks PINs.
+- **Burn-in:** the layout drifts up to 8 px every 10 minutes, and the tap cue moves between the Tasks and the Job board.
 
 ## Notifications
 

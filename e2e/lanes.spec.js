@@ -80,20 +80,3 @@ test('on a 360 px phone a ring per kid picks whose lane shows', async ({ devices
   await expect.poll(async () => (await ring.boundingBox())?.width).toBe(44);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
-
-test('the family screen shows every kid’s lane on a tablet, and one at a time on a phone', async ({ devices }) => {
-  const screen = await devices.screen('Lanes screen', { viewport: { width: 1280, height: 800 } });
-  const lanes = screen.locator('.kid-lanes');
-  for (const name of NAMES) await expect(lanes.locator('.fkid', { hasText: name })).toHaveCount(1);
-  expect(await columns(lanes)).toBe(3);
-  // A tall lane pushes the next row down; it never runs under it.
-  expect(await apart(lanes.locator('.fkid'))).toBe(true);
-  await expect(screen.getByRole('group', { name: 'Whose tasks' })).toBeHidden();
-
-  await screen.setViewportSize({ width: 390, height: 844 });
-  const rings = screen.getByRole('group', { name: 'Whose tasks' });
-  await rings.getByRole('button', { name: /^Cedar · / }).click();
-  await expect(lanes.locator('.fkid:visible')).toHaveCount(1);
-  await expect(lanes.locator('.fkid:visible')).toContainText('Water Cedar’s plant');
-  expect(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-});

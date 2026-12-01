@@ -36,15 +36,15 @@ export const HELP_PAGES = [
   },
   {
     key: 'family-screen', group: 'start', emoji: '🖥️', roles: ['admin'],
-    title: 'Set up the family screen',
-    line: 'A shared tablet in the kitchen where everyone sees the day.',
+    title: 'Set up a shared screen',
+    line: 'A screen in the kitchen or hall where everyone sees the day.',
     steps: [
-      'On the shared tablet, ask to join the same way as any device. It shows a 6-digit code.',
+      'On the shared screen, open the family’s Family Flow address with /display at the end. It shows a 6-digit code.',
       `On your device, open ${SETTINGS} › Devices › Add a device, and type the code.`,
-      'Tick The family screen instead of a person, and tap Approve.',
-      'The screen shows everyone’s tasks. A kid ticks a task there with their PIN.',
+      'Tick A shared screen instead of a person, and tap Approve.',
+      'A kid taps their name there, types their PIN, and gets their own screen for a short while.',
     ],
-    tips: ['Pick A wall display instead for a screen that only shows the day, where nobody ticks anything.'],
+    tips: ['Tick Read-only too for a screen nobody touches. It shows the day and takes no PIN.'],
   },
   {
     key: 'add-task', group: 'day', emoji: '✅', roles: ['admin', 'parent'],
@@ -139,7 +139,7 @@ export const HELP_PAGES = [
       'Some tasks say “waiting for a parent”. The stars land when a parent says OK.',
       'Tapped the wrong one? Tap Undo straight away.',
     ],
-    tips: ['On the family screen, tap your task, then tap in your PIN.'],
+    tips: ['On the shared screen, tap your name, then tap in your PIN.'],
   },
   {
     key: 'job-board', group: 'kids', emoji: '🧰', roles: ['admin', 'parent', 'kid'],

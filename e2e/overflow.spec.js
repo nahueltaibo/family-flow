@@ -98,12 +98,6 @@ test('at 320 px and 130 % text no kid tab is wider than the phone', async ({ adm
   ]);
 });
 
-test('at 320 px and 130 % text the family screen is no wider than the phone', async ({ admin, devices }) => {
-  await addTask(admin, fennel, LONG, { stars: 150 });
-  const page = await devices.screen('Narrow screen', PHONE);
-  await fitsEveryTab(page, [['', (p) => p.getByText(LONG).first()]]);
-});
-
 test('at 320 px headings keep their words whole, and a kid’s header wraps its buttons only when it must', async ({ devices }) => {
   const parent = await devices.blank({ ...PHONE, storageState: ADMIN_STATE });
   await parent.goto('/#routines');

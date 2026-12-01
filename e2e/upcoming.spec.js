@@ -55,28 +55,3 @@ test('a parent’s lane folds a kid’s later tasks the same way', async ({ page
   await lane.getByRole('button', { name: '⏳ 1 upcoming · hide' }).click();
   await expect(lane.locator('.tk', { hasText: 'Bath time' })).toHaveCount(0);
 });
-
-test('the family screen folds a kid’s later tasks, and shows no link when there are none', async ({ admin, devices }) => {
-  const pim = await ensureMember(admin, { name: 'Pim', pin: '6391' });
-  const tove = await ensureMember(admin, { name: 'Tove', pin: '2753' });
-  await addTask(admin, pim, 'Hang the towels');
-  await addLaterTask(admin, pim, 'Read a chapter');
-  await addTask(admin, tove, 'Tidy the shoes');
-
-  const screen = await devices.screen('Landing screen');
-  const card = screen.locator('.fkid', { hasText: 'Pim' });
-  await expect(card.getByRole('button', { name: /^Hang the towels, Closes in / })).toBeVisible();
-  await expect(card.getByRole('button', { name: /^Read a chapter,/ })).toHaveCount(0);
-  await card.getByRole('button', { name: '⏳ 1 upcoming · show' }).click();
-  const row = card.getByRole('button', { name: /^Read a chapter, from / });
-  await expect(row).toHaveAttribute('data-s', 'later');
-  // Not open yet, so a tap asks nobody for a PIN.
-  await row.click();
-  await expect(screen.getByRole('dialog')).toHaveCount(0);
-  await card.getByRole('button', { name: '⏳ 1 upcoming · hide' }).click();
-  await expect(row).toHaveCount(0);
-
-  const other = screen.locator('.fkid', { hasText: 'Tove' });
-  await expect(other.getByRole('button', { name: /^Tidy the shoes,/ })).toBeVisible();
-  await expect(other.getByRole('button', { name: /upcoming/ })).toHaveCount(0);
-});
