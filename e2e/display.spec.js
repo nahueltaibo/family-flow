@@ -215,17 +215,17 @@ test('a job asks who’s taking it, greys out who can’t yet, then the PIN open
 });
 
 test('the job board title asks who’s looking, then the PIN opens their board with nothing taken', async ({ admin, devices }) => {
-  const juniper = await ensureMember(admin, { name: 'Juniper', pin: '6284' });
+  const bramble = await ensureMember(admin, { name: 'Bramble', pin: '6284' });
   const larkspur = await ensureMember(admin, { name: 'Larkspur', pin: '3917' });
-  await addTask(admin, larkspur, 'Fold the towels');
-  await addJob(admin, [juniper, larkspur], 'Wash the bikes', { stars: 6, requiredFirst: true });
-  const wall = await devices.wall({ ...FRAME, kids: [juniper, larkspur], jobs: ['Wash the bikes'], clock: true });
+  await addTask(admin, larkspur, 'Polish the spoons');
+  await addJob(admin, [bramble, larkspur], 'Wash the bikes', { stars: 6, requiredFirst: true });
+  const wall = await devices.wall({ ...FRAME, kids: [bramble, larkspur], jobs: ['Wash the bikes'], clock: true });
   const title = wall.getByRole('button', { name: 'Job board, 1 open. Choose who’s looking.' });
   expect((await title.boundingBox()).height).toBeGreaterThanOrEqual(44);
 
   await title.click();
   const who = wall.getByRole('dialog', { name: 'Who’s looking at the job board?' });
-  await expect(who.getByRole('button', { name: /^Juniper/ })).toContainText('Board open · 1 job');
+  await expect(who.getByRole('button', { name: /^Bramble/ })).toContainText('Board open · 1 job');
   // Tasks left don't stop a kid looking: their board shows the jobs locked.
   await expect(who.getByRole('button', { name: /^Larkspur/ })).toBeEnabled();
   await expect(who.getByRole('button', { name: /^Larkspur/ })).toContainText('Finish your tasks first · 1 left');
@@ -254,14 +254,14 @@ test('the job board title asks who’s looking, then the PIN opens their board w
 });
 
 test('with one kid on the board, its title goes straight to their PIN', async ({ admin, devices }) => {
-  const wren = await ensureMember(admin, { name: 'Wren', pin: '5048' });
-  await addJob(admin, [wren], 'Dust the shelves', { stars: 2, requiredFirst: false });
-  const wall = await devices.wall({ ...FRAME, kids: [wren], jobs: ['Dust the shelves'] });
+  const quince = await ensureMember(admin, { name: 'Quince', pin: '5048' });
+  await addJob(admin, [quince], 'Dust the shelves', { stars: 2, requiredFirst: false });
+  const wall = await devices.wall({ ...FRAME, kids: [quince], jobs: ['Dust the shelves'] });
   await wall.getByRole('button', { name: 'Job board, 1 open. Choose who’s looking.' }).click();
-  const pad = wall.getByRole('dialog', { name: 'Wren’s PIN' });
+  const pad = wall.getByRole('dialog', { name: 'Quince’s PIN' });
   await expect(pad).toContainText('to open your job board.');
-  await enterPin(pad, wren.pin);
-  await expect(wall.getByRole('region', { name: 'Signed in on the shared screen' })).toContainText('Wren’s screen');
+  await enterPin(pad, quince.pin);
+  await expect(wall.getByRole('region', { name: 'Signed in on the shared screen' })).toContainText('Quince’s screen');
   await expect(wall.locator('.job-held')).toHaveCount(0);
 });
 
@@ -331,8 +331,8 @@ test('offline, a tap says it can’t sign in, and the warnings come in stages', 
   const tarragon = await ensureMember(admin, { name: 'Tarragon', pin: '8462' });
   const date = await today(admin);
   await call(admin, 'POST', '/events', { title: 'Tarragon’s swim meet', allDay: true, startDate: date, endDate: date, memberIds: [tarragon.id] });
-  await addJob(admin, [tarragon], 'Wipe the table', { stars: 2, requiredFirst: false });
-  const wall = await devices.wall({ ...FRAME, kids: [tarragon], jobs: ['Wipe the table'], clock: true });
+  await addJob(admin, [tarragon], 'Rinse the jars', { stars: 2, requiredFirst: false });
+  const wall = await devices.wall({ ...FRAME, kids: [tarragon], jobs: ['Rinse the jars'], clock: true });
   const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
   await expect(todayPanel).toContainText('Tarragon’s swim meet');
 
