@@ -243,7 +243,7 @@ function jobBoard(stale, cue) {
     return tap(() => askWho(j), { class: 'job', 'aria-label': `${j.title}, ★ ${j.reward}. Choose who takes it.` }, ...body, chevron() || h('span'));
   };
   return h('section', { class: 'card jobs', 'aria-label': 'Job board' },
-    h('div', { class: 'jobs-head' }, stale ? title : tap(askBoard, { class: 'jobs-title', 'aria-label': `Job board, ${open.length} open. Choose who’s looking.` }, title, chevron()),
+    h('div', { class: 'jobs-head' }, stale || !jobs.some((j) => j.kids.length) ? h('span', { class: 'jobs-title' }, title) : tap(askBoard, { class: 'jobs-title', 'aria-label': `Job board, ${open.length} open. Choose who’s looking.` }, title, chevron()),
       cue === 'jobs' && tapCue('Tap a job')),
     shown.map(row),
     jobs.length > shown.length && h('div', { class: 'muted small' }, `+${jobs.length - shown.length} more`));
@@ -474,6 +474,7 @@ function longOfflineView(now) {
 
 function closeOverlay() {
   clearTimeout(view.overlay?.timer);
+  view.overlay?.onClose?.();
   view.overlay = null;
   draw();
 }
@@ -530,6 +531,7 @@ function askBoard() {
     const line = open ? `Board open · ${open} ${open === 1 ? 'job' : 'jobs'}` : locked ? locked.reason : 'No jobs to take right now';
     return { m, line };
   });
+  if (!picks.length) return;
   if (picks.length === 1) return askPin(picks[0].m, null, true);
   const node = sheet('Who’s looking at the job board?',
     h('div', { class: 'steps' }, h('b', {}, '1 Who'), h('span', { 'aria-hidden': 'true' }, '›'), h('span', {}, '2 PIN'), h('span', { 'aria-hidden': 'true' }, '›'), h('span', {}, '3 Job board')),
@@ -609,14 +611,14 @@ function askPin(member, job = null, toBoard = Boolean(job)) {
     h('span', { class: 'muted small center' }, job ? `to take “${job.title}”.` : `to open your ${toBoard ? 'job board' : 'screen'}. It closes ${idle} s after your last touch.`),
     dots, error,
     h('div', { class: 'pinkeys' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => key(d)),
-      h('button', { class: 'btn btn-ghost key-cancel', type: 'button', onclick: () => { clearTimeout(lockTimer); closeOverlay(); } }, 'Cancel'),
+      h('button', { class: 'btn btn-ghost key-cancel', type: 'button', onclick: closeOverlay }, 'Cancel'),
       key('0'), key('⌫', 'back')),
     h('span', { class: 'muted small' }, `Not ${member.name}? Cancel, then tap your own name.`));
   node.addEventListener('keydown', (e) => {
     if (/^\d$/.test(e.key)) press(e.key);
     else if (e.key === 'Backspace') press('back');
   });
-  view.overlay = { kind: 'pin', node, memberId: member.id };
+  view.overlay = { kind: 'pin', node, memberId: member.id, onClose: () => clearTimeout(lockTimer) };
   touchIdle();
   draw();
   node.querySelector('.sheet').tabIndex = -1;
@@ -676,7 +678,10 @@ function touchIdle() {
     if (Date.now() >= view.idleUntil) {
       clearInterval(view.idleTimer);
       // The offline sheet keeps its own 15 s, as it says.
-      if (view.overlay?.kind !== 'offline') view.overlay = null;
+      if (view.overlay?.kind !== 'offline') {
+        view.overlay?.onClose?.();
+        view.overlay = null;
+      }
       view.calendar = null;
       draw();
       return;
