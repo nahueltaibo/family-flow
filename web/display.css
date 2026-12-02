@@ -69,6 +69,7 @@ button { font: inherit; color: inherit; }
 .alert-title { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--critical); }
 .jobs { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 10px; }
 .jobs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
+.jobs-title { display: flex; align-items: center; gap: 8px; min-height: 56px; margin: -12px 0 -8px; padding: 0 8px 0 4px; border-radius: 12px; }
 .job { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 18px; gap: 10px; align-items: center; width: 100%; min-height: 64px; padding: 6px 8px 6px 10px; border-radius: 12px; background: var(--surface-sunken); }
 .job[data-taken="true"] { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
 .job .ic, .tk .ic { font-size: 22px; line-height: 1; text-align: center; }
