@@ -229,6 +229,7 @@ function jobBoard(stale, cue) {
   const name = (id) => byId.get(id)?.name ?? 'Someone';
   const open = jobs.filter((j) => !j.holderId);
   const who = (j) => (j.holderId ? `${name(j.holderId)} has it` : j.takerIds.length === 1 ? `For ${name(j.takerIds[0])}` : j.claim === 'each' ? 'Each kid' : 'Any kid');
+  const title = h('span', { class: 'eyebrow' }, `🧰 Job board · ${open.length} open`);
   const shown = jobs.length > JOBS_SHOWN ? jobs.slice(0, JOBS_SHOWN - 1) : jobs;
   const row = (j) => {
     const body = [
@@ -242,7 +243,8 @@ function jobBoard(stale, cue) {
     return tap(() => askWho(j), { class: 'job', 'aria-label': `${j.title}, ★ ${j.reward}. Choose who takes it.` }, ...body, chevron() || h('span'));
   };
   return h('section', { class: 'card jobs', 'aria-label': 'Job board' },
-    h('div', { class: 'jobs-head' }, h('span', { class: 'eyebrow' }, `🧰 Job board · ${open.length} open`), cue === 'jobs' && tapCue('Tap a job')),
+    h('div', { class: 'jobs-head' }, stale ? title : tap(askBoard, { class: 'jobs-title', 'aria-label': `Job board, ${open.length} open. Choose who’s looking.` }, title, chevron()),
+      cue === 'jobs' && tapCue('Tap a job')),
     shown.map(row),
     jobs.length > shown.length && h('div', { class: 'muted small' }, `+${jobs.length - shown.length} more`));
 }
@@ -516,8 +518,32 @@ function askWho(job) {
   draw();
 }
 
-/** The PIN pad, already knowing who. Right: their own screen, or their job board with the job taken. */
-function askPin(member, job = null) {
+/** "Who's looking at the job board?": every kid with jobs on it. Locked ones can still look. */
+function askBoard() {
+  if (view.down) return offlineSheet();
+  const { jobs } = view.data;
+  const ids = new Set(jobs.flatMap((j) => j.kids.map((k) => k.memberId)));
+  const picks = kids().filter(({ m }) => ids.has(m.id)).map(({ m }) => {
+    const theirs = jobs.flatMap((j) => j.kids.filter((k) => k.memberId === m.id));
+    const open = theirs.filter((k) => !k.reason).length;
+    const locked = theirs.find((k) => k.reason?.startsWith('Finish your tasks'));
+    const line = open ? `Board open · ${open} ${open === 1 ? 'job' : 'jobs'}` : locked ? locked.reason : 'No jobs to take right now';
+    return { m, line };
+  });
+  if (picks.length === 1) return askPin(picks[0].m, null, true);
+  const node = sheet('Who’s looking at the job board?',
+    h('div', { class: 'steps' }, h('b', {}, '1 Who'), h('span', { 'aria-hidden': 'true' }, '›'), h('span', {}, '2 PIN'), h('span', { 'aria-hidden': 'true' }, '›'), h('span', {}, '3 Job board')),
+    h('b', { class: 'display-font sheet-title' }, '🧰 Who’s looking at the job board?'),
+    h('div', { class: 'picks' }, picks.map(({ m, line }) => h('button', { class: 'pick', type: 'button', onclick: () => askPin(m, null, true) },
+      avatar(m, 'avatar-lg'), m.name, h('small', {}, line)))),
+    h('button', { class: 'btn btn-ghost wide', type: 'button', onclick: closeOverlay }, 'Cancel'));
+  view.overlay = { kind: 'who', node };
+  touchIdle();
+  draw();
+}
+
+/** The PIN pad, already knowing who. Right: their own screen, or their job board, with `job` taken if given. */
+function askPin(member, job = null, toBoard = Boolean(job)) {
   if (view.down) return offlineSheet();
   let digits = '';
   let busy = false;
@@ -553,7 +579,7 @@ function askPin(member, job = null) {
     try {
       await getJson('/session', { method: 'POST', body: { memberId: member.id, pin: digits } });
       if (job) await getJson(`/jobs/${job.id}/take`, { method: 'POST' }).catch(() => {});
-      location.assign(job ? '/#jobs' : '/#today');
+      location.assign(toBoard ? '/#jobs' : '/#today');
       return;
     } catch (err) {
       digits = '';
@@ -580,7 +606,7 @@ function askPin(member, job = null) {
   const node = sheet(`${member.name}’s PIN`,
     avatar(member, 'avatar-xl'),
     h('b', { class: 'display-font sheet-title' }, `${member.name}, your PIN`),
-    h('span', { class: 'muted small center' }, job ? `to take “${job.title}”.` : `to open your screen. It closes ${idle} s after your last touch.`),
+    h('span', { class: 'muted small center' }, job ? `to take “${job.title}”.` : `to open your ${toBoard ? 'job board' : 'screen'}. It closes ${idle} s after your last touch.`),
     dots, error,
     h('div', { class: 'pinkeys' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => key(d)),
       h('button', { class: 'btn btn-ghost key-cancel', type: 'button', onclick: () => { clearTimeout(lockTimer); closeOverlay(); } }, 'Cancel'),
@@ -589,7 +615,6 @@ function askPin(member, job = null) {
   node.addEventListener('keydown', (e) => {
     if (/^\d$/.test(e.key)) press(e.key);
     else if (e.key === 'Backspace') press('back');
-    else if (e.key === 'Escape') closeOverlay();
   });
   view.overlay = { kind: 'pin', node, memberId: member.id };
   touchIdle();
@@ -882,6 +907,7 @@ function tick() {
 
 fit();
 window.addEventListener('resize', () => { fit(); draw(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.overlay) closeOverlay(); });
 // Blocks are trimmed to fit after layout; a web font arriving later changes that layout.
 document.fonts?.addEventListener('loadingdone', () => draw());
 start();

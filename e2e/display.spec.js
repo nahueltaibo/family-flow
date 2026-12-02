@@ -214,6 +214,57 @@ test('a job asks who’s taking it, greys out who can’t yet, then the PIN open
   await expect(wall.locator('.job-held')).toContainText('Rake the yard');
 });
 
+test('the job board title asks who’s looking, then the PIN opens their board with nothing taken', async ({ admin, devices }) => {
+  const juniper = await ensureMember(admin, { name: 'Juniper', pin: '6284' });
+  const larkspur = await ensureMember(admin, { name: 'Larkspur', pin: '3917' });
+  await addTask(admin, larkspur, 'Fold the towels');
+  await addJob(admin, [juniper, larkspur], 'Wash the bikes', { stars: 6, requiredFirst: true });
+  const wall = await devices.wall({ ...FRAME, kids: [juniper, larkspur], jobs: ['Wash the bikes'], clock: true });
+  const title = wall.getByRole('button', { name: 'Job board, 1 open. Choose who’s looking.' });
+  expect((await title.boundingBox()).height).toBeGreaterThanOrEqual(44);
+
+  await title.click();
+  const who = wall.getByRole('dialog', { name: 'Who’s looking at the job board?' });
+  await expect(who.getByRole('button', { name: /^Juniper/ })).toContainText('Board open · 1 job');
+  // Tasks left don't stop a kid looking: their board shows the jobs locked.
+  await expect(who.getByRole('button', { name: /^Larkspur/ })).toBeEnabled();
+  await expect(who.getByRole('button', { name: /^Larkspur/ })).toContainText('Finish your tasks first · 1 left');
+  await wall.keyboard.press('Escape');
+  await expect(who).toBeHidden();
+  await title.click();
+  await who.getByRole('button', { name: 'Cancel' }).click();
+  await expect(who).toBeHidden();
+
+  await title.click();
+  await who.getByRole('button', { name: /^Larkspur/ }).click();
+  const pad = wall.getByRole('dialog', { name: 'Larkspur’s PIN' });
+  await expect(pad).toContainText('to open your job board.');
+  await enterPin(pad, '0000');
+  await expect(pad.getByRole('alert')).toHaveText('Wrong PIN. 4 tries left.');
+  await expect(wall).toHaveURL(/\/display$/);
+  await enterPin(pad, larkspur.pin);
+
+  await expect(wall.getByRole('region', { name: 'Signed in on the shared screen' })).toContainText('Larkspur’s screen');
+  await expect(wall.getByText('🔒 Finish your task first. Then the board opens.')).toBeVisible();
+  await expect(wall.locator('.job-held')).toHaveCount(0);
+  await wall.clock.fastForward(16_000);
+  await expect(wall).toHaveURL(/\/display$/);
+  await expect(wall.getByRole('region', { name: 'Job board' })).toContainText('Wash the bikes');
+  await expect(wall.getByRole('region', { name: 'Job board' })).not.toContainText('has it');
+});
+
+test('with one kid on the board, its title goes straight to their PIN', async ({ admin, devices }) => {
+  const wren = await ensureMember(admin, { name: 'Wren', pin: '5048' });
+  await addJob(admin, [wren], 'Dust the shelves', { stars: 2, requiredFirst: false });
+  const wall = await devices.wall({ ...FRAME, kids: [wren], jobs: ['Dust the shelves'] });
+  await wall.getByRole('button', { name: 'Job board, 1 open. Choose who’s looking.' }).click();
+  const pad = wall.getByRole('dialog', { name: 'Wren’s PIN' });
+  await expect(pad).toContainText('to open your job board.');
+  await enterPin(pad, wren.pin);
+  await expect(wall.getByRole('region', { name: 'Signed in on the shared screen' })).toContainText('Wren’s screen');
+  await expect(wall.locator('.job-held')).toHaveCount(0);
+});
+
 test('the calendar opens with no PIN, in week and month, and goes back by itself', async ({ admin, devices }) => {
   const heather = await ensureMember(admin, { name: 'Heather', pin: '2753' });
   const date = await today(admin);
@@ -280,7 +331,8 @@ test('offline, a tap says it can’t sign in, and the warnings come in stages', 
   const tarragon = await ensureMember(admin, { name: 'Tarragon', pin: '8462' });
   const date = await today(admin);
   await call(admin, 'POST', '/events', { title: 'Tarragon’s swim meet', allDay: true, startDate: date, endDate: date, memberIds: [tarragon.id] });
-  const wall = await devices.wall({ ...FRAME, kids: [tarragon], clock: true });
+  await addJob(admin, [tarragon], 'Wipe the table', { stars: 2, requiredFirst: false });
+  const wall = await devices.wall({ ...FRAME, kids: [tarragon], jobs: ['Wipe the table'], clock: true });
   const todayPanel = wall.getByRole('region', { name: 'Today', exact: true });
   await expect(todayPanel).toContainText('Tarragon’s swim meet');
 
@@ -309,6 +361,8 @@ test('offline, a tap says it can’t sign in, and the warnings come in stages', 
   await expect(todayPanel).toContainText(/as of \d/);
   await expect(todayPanel).toContainText('Tarragon’s swim meet');
   await expect(todayPanel).not.toContainText('Tarragon’s late event');
+  await expect(wall.getByRole('region', { name: 'Job board' })).toContainText('Job board · 1 open');
+  await expect(wall.getByRole('button', { name: /^Job board/ })).toHaveCount(0);
 
   // Past 3 hours: only the clock, the date and one line.
   await wall.clock.fastForward('03:00:00');
