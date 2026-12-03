@@ -78,11 +78,11 @@ test('the all-done bonus is never paid on the day, only at midnight in the famil
   await kid.device.post(`/api/v1/tasks/${b}/complete`);
   const mine = await rewardsOf(kid.device, kid.id);
   assert.equal(mine.points, 10);
-  assert.deepEqual(mine.today, { required: 2, earned: 2, bonusPoints: 10 });
+  assert.deepEqual(mine.today, { required: 2, earned: 2, bonusPoints: 10, paid: 0 });
 
   // Routines can still add tasks today, and a job never counts.
   const c = await give(admin, kid.id, { title: 'Shoes on' });
-  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 3, earned: 2, bonusPoints: 10 });
+  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 3, earned: 2, bonusPoints: 10, paid: 0 });
   await kid.device.post(`/api/v1/tasks/${c}/complete`);
   pass(app, clock);
   assert.equal((await rewardsOf(kid.device, kid.id)).points, 15);
@@ -98,26 +98,62 @@ test('the all-done bonus is never paid on the day, only at midnight in the famil
   assert.equal((await rewardsOf(kid.device, kid.id)).points, 25);
   assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-23', amount: 10 }]);
   assert.deepEqual(await bonusAudit(admin), [['bonus.earned', 'system', 'Robin', { date: '2026-11-23', amount: 10 }]]);
-  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 0, earned: 0, bonusPoints: 10 });
+  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 0, earned: 0, bonusPoints: 10, paid: 0 });
 });
+
+/** Marks a task done straight in the database and pays its stars, as an older server would have left it. */
+function doneBefore(app, id, date) {
+  app.db.prepare('UPDATE tasks SET done_at = ? WHERE id = ?').run(`${date}T13:00:00.000Z`, id);
+  app.db.prepare("INSERT INTO ledger (household_id, member_id, kind, amount, reason, task_id, created_at) SELECT household_id, member_id, 'points', 5, 'task', id, ? FROM tasks WHERE id = ?")
+    .run(app.nowIso(), id);
+}
 
 test('a missed midnight is caught up on the next pass, at most a week back', async () => {
   const { app, clock, admin, kid } = await family();
-  const done = async (date) => {
-    const id = await give(admin, kid.id, { date });
-    app.db.prepare('UPDATE tasks SET done_at = ? WHERE id = ?').run(`${date}T13:00:00.000Z`, id);
-    app.db.prepare("INSERT INTO ledger (household_id, member_id, kind, amount, reason, task_id, created_at) SELECT household_id, member_id, 'points', 5, 'task', id, ? FROM tasks WHERE id = ?")
-      .run(app.nowIso(), id);
-  };
-  await done('2026-11-15'); // eleven days before the pass: too far back
-  await done('2026-11-20');
-  await done('2026-11-23');
-  // The server was down from Monday until Thursday morning; its first pass starts at now.
+  clock.set('2026-11-14T17:00:00Z');
+  pass(app, clock);
+  for (const date of ['2026-11-15', '2026-11-20', '2026-11-23']) doneBefore(app, await give(admin, kid.id, { date }), date);
+  // The server was down from the 14th until Thursday the 26th; its first pass starts at now.
   clock.set('2026-11-26T14:00:00Z');
   tick(app, clock.now());
   assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-20', amount: 10 }, { date: '2026-11-23', amount: 10 }]);
   pass(app, clock);
   assert.equal(bonusRows(app, kid.id).length, 2);
+});
+
+test('the first pass after the update settles only yesterday, so days from before keep what they had', async () => {
+  const { app, clock, admin, kid } = await family();
+  // All done three days ago while the bonus was off, and yesterday.
+  doneBefore(app, await give(admin, kid.id, { date: '2026-11-20' }), '2026-11-20');
+  doneBefore(app, await give(admin, kid.id, { date: '2026-11-22' }), '2026-11-22');
+  assert.equal(app.db.prepare('SELECT bonus_settled_through AS d FROM households').get().d, null);
+  pass(app, clock);
+  assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-22', amount: 10 }]);
+  assert.equal(app.db.prepare('SELECT bonus_settled_through AS d FROM households').get().d, '2026-11-22');
+});
+
+test('a bonus already paid today under the old rule shows as in', async () => {
+  const { app, admin, kid } = await family();
+  await give(admin, kid.id);
+  app.db.prepare("INSERT INTO ledger (household_id, member_id, kind, amount, reason, bonus_date, created_at) SELECT household_id, id, 'points', 10, 'bonus', '2026-11-23', ? FROM members WHERE id = ?")
+    .run(app.nowIso(), kid.id);
+  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 1, earned: 0, bonusPoints: 10, paid: 10 });
+});
+
+test('deleting a routine re-settles the past days whose missed tasks it takes away', async () => {
+  const { app, clock, admin, kid } = await family();
+  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id)}/complete`);
+  const { routine } = (await admin.post('/api/v1/routines', {
+    title: 'Practise piano', memberIds: [kid.id], dayTypes: ['school'], showAt: '07:00', expiresAt: '08:00', reward: { amount: 5 },
+  })).json();
+  assert.equal((await admin.get('/api/v1/tasks')).json().tasks.filter((t) => t.title === 'Practise piano').length, 1);
+  clock.set('2026-11-24T14:00:00Z'); // Tuesday: Monday's piano was missed
+  pass(app, clock);
+  assert.deepEqual(bonusRows(app, kid.id), []);
+
+  assert.equal((await kid.device.delete(`/api/v1/routines/${routine.id}`)).statusCode, 403);
+  assert.equal((await admin.delete(`/api/v1/routines/${routine.id}`)).statusCode, 204);
+  assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-23', amount: 10 }]);
 });
 
 test('a change to a past day settles its bonus at once: paid, taken back, and paid again', async () => {
@@ -200,7 +236,7 @@ test('only the kid and parents see the kid’s today line', async () => {
   const { app, admin, kid } = await family();
   const sibling = await addMemberWithDevice(app, admin, jo);
   await give(admin, kid.id);
-  assert.deepEqual((await rewardsOf(admin, kid.id)).today, { required: 1, earned: 0, bonusPoints: 10 });
+  assert.deepEqual((await rewardsOf(admin, kid.id)).today, { required: 1, earned: 0, bonusPoints: 10, paid: 0 });
   assert.equal((await sibling.device.get(`/api/v1/rewards/members/${kid.id}`)).statusCode, 404);
   assert.equal((await admin.get('/api/v1/rewards/members/not-a-member')).statusCode, 404);
 });

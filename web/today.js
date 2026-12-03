@@ -467,6 +467,7 @@ export function kidGreeting(now, tz, name) {
 
 /** How today's all-done bonus is going, or null on a day with nothing it could pay for. */
 export function bonusLine(today) {
+  if (today?.paid > 0) return `Today’s bonus is in · ★ ${today.paid}`;
   if (!today?.required || !today.bonusPoints) return null;
   const left = today.required - today.earned;
   return left > 0 ? `${left} left for today’s bonus` : `All done so far · +${today.bonusPoints} at midnight`;

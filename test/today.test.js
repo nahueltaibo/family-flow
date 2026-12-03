@@ -92,4 +92,6 @@ test('the kid’s bonus line counts what’s left today, and hides with nothing 
   assert.equal(bonusLine({ required: 0, earned: 0, bonusPoints: 10 }), null);
   assert.equal(bonusLine({ required: 2, earned: 2, bonusPoints: 0 }), null);
   assert.equal(bonusLine(undefined), null);
+  // Paid on the day by the old rule, before bonuses waited for midnight.
+  assert.equal(bonusLine({ required: 2, earned: 1, bonusPoints: 10, paid: 10 }), 'Today’s bonus is in · ★ 10');
 });

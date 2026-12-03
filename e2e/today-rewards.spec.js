@@ -77,24 +77,27 @@ test('a kid’s Today on a tablet: the grid, their stars in the well, and no Sav
 test('a kid’s My stars shows their streak and counts down to today’s all-done bonus, paid at midnight', async ({ admin, devices }) => {
   const odin = await ensureMember(admin, { name: 'Odin', pin: '3917' });
   const cleanUp = await doneYesterday(admin, odin, 'Feed the hens');
-  await addTask(admin, odin, 'Water the basil');
-  await addTask(admin, odin, 'Pack the lunchbox');
-  await addJob(admin, [odin], 'Fold the towels', { stars: 3, requiredFirst: false });
-  const kid = await devices.as(odin, { viewport: { width: 1280, height: 800 } });
-  const stars = kid.getByRole('complementary', { name: 'Now' }).getByRole('region', { name: 'My stars' });
-  // A job never counts toward the bonus.
-  await expect(stars.locator('.my-bonus')).toHaveText('2 left for today’s bonus');
-  // Yesterday's bonus is paid, so it counts; today can't until midnight.
-  await expect(stars.locator('.my-streak')).toHaveText('🔥 1-day streak');
+  try {
+    await addTask(admin, odin, 'Water the basil');
+    await addTask(admin, odin, 'Pack the lunchbox');
+    await addJob(admin, [odin], 'Fold the towels', { stars: 3, requiredFirst: false });
+    const kid = await devices.as(odin, { viewport: { width: 1280, height: 800 } });
+    const stars = kid.getByRole('complementary', { name: 'Now' }).getByRole('region', { name: 'My stars' });
+    // A job never counts toward the bonus.
+    await expect(stars.locator('.my-bonus')).toHaveText('2 left for today’s bonus');
+    // Yesterday's bonus is paid, so it counts; today can't until midnight.
+    await expect(stars.locator('.my-streak')).toHaveText('🔥 1-day streak');
 
-  await kid.getByRole('button', { name: 'Done: Water the basil' }).click();
-  await expect(stars.locator('.my-bonus')).toHaveText('1 left for today’s bonus');
-  await kid.getByRole('button', { name: 'Done: Pack the lunchbox' }).click();
-  await expect(stars.locator('.my-bonus')).toHaveText('All done so far · +10 at midnight');
-  // Yesterday's task and bonus, and today's two tasks: today's bonus waits.
-  await expect(stars.getByRole('button', { name: '25 stars, open rewards' })).toBeVisible();
-  await expect(stars.locator('.my-streak')).toHaveText('🔥 1-day streak');
-  await cleanUp();
+    await kid.getByRole('button', { name: 'Done: Water the basil' }).click();
+    await expect(stars.locator('.my-bonus')).toHaveText('1 left for today’s bonus');
+    await kid.getByRole('button', { name: 'Done: Pack the lunchbox' }).click();
+    await expect(stars.locator('.my-bonus')).toHaveText('All done so far · +10 at midnight');
+    // Yesterday's task and bonus, and today's two tasks: today's bonus waits.
+    await expect(stars.getByRole('button', { name: '25 stars, open rewards' })).toBeVisible();
+    await expect(stars.locator('.my-streak')).toHaveText('🔥 1-day streak');
+  } finally {
+    await cleanUp();
+  }
 });
 
 test('a kid’s Today on a phone: one column in order, and a taken job tinted as theirs', async ({ admin, devices }) => {

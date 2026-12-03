@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
+import { settleDay } from '../rewards.js';
 import { DAY_TYPES, effectiveSchedules, rematerialize, schedulesOf, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 import { dropDueAt, ICON_ERROR, iconSchema, isIcon, rewardSchema, timeFields, TIMES_ERROR, timesInOrder } from './tasks.js';
@@ -242,7 +243,11 @@ export default async function routineRoutes(app) {
     const routine = find(request);
     if (!routine) return reply.code(404).send({ error: 'No such routine.' });
     // Before the routine goes, or its tasks lose the link that finds them.
+    const today = todayFor(app, routine.household_id);
+    const pastDates = db.prepare('SELECT DISTINCT date FROM tasks WHERE routine_id = ? AND done_at IS NULL AND date < ?').all(routine.id, today).map((r) => r.date);
     db.prepare('DELETE FROM tasks WHERE routine_id = ? AND done_at IS NULL').run(routine.id);
+    // A past day the scheduler already settled may be all done without those tasks.
+    for (const date of pastDates) settleDay(app, routine.household_id, date, request.member.id);
     db.prepare('DELETE FROM routines WHERE id = ?').run(routine.id);
     recordAudit(app, routine.household_id, { member: request.member, action: 'routine.deleted', target: { type: 'routine', id: routine.id, name: routine.title } });
     applyToday(routine.household_id, routine.id);

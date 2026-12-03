@@ -43,14 +43,16 @@ export function tick(app, since) {
 }
 
 export function startScheduler(app, everyMs = 30_000) {
-  let last = tick(app, app.now());
-  const timer = setInterval(() => {
+  let last = app.now();
+  const pass = (since) => {
     try {
-      last = tick(app, last);
+      last = tick(app, since);
     } catch (err) {
       app.log.error(err, 'scheduler pass failed');
     }
-  }, everyMs);
+  };
+  pass(last);
+  const timer = setInterval(() => pass(last), everyMs);
   timer.unref();
   return () => clearInterval(timer);
 }

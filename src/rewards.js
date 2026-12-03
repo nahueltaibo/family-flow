@@ -108,7 +108,9 @@ export function settleEndedDays(app, householdId) {
   const household = db.prepare('SELECT timezone, bonus_settled_through FROM households WHERE id = ?').get(householdId);
   const yesterday = addDays(dateIn(household.timezone, app.now()), -1);
   const floor = addDays(yesterday, 1 - BONUS_LOOKBACK_DAYS);
-  const from = household.bonus_settled_through && household.bonus_settled_through >= floor ? addDays(household.bonus_settled_through, 1) : floor;
+  // With no cursor yet, only yesterday: older days were settled under the old rule, maybe at another value.
+  const cursor = household.bonus_settled_through ?? addDays(yesterday, -1);
+  const from = cursor >= floor ? addDays(cursor, 1) : floor;
   if (from > yesterday) return false;
   let changed = false;
   for (let d = from; d <= yesterday; d = addDays(d, 1)) changed = settleDay(app, householdId, d) || changed;
@@ -116,11 +118,15 @@ export function settleEndedDays(app, householdId) {
   return changed;
 }
 
-/** Today's required tasks for a member, how many earn so far, and the bonus they'd bring at midnight. */
+/**
+ * Today's required tasks for a member, how many earn so far, the bonus they'd bring at
+ * midnight, and what's already paid for today (only before bonuses waited for midnight).
+ */
 export function todayBonus(db, member, today) {
   const tasks = db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(member.id, today);
   const { bonus_points: bonusPoints } = db.prepare('SELECT bonus_points FROM households WHERE id = ?').get(member.household_id);
-  return { required: tasks.length, earned: tasks.filter(earns).length, bonusPoints };
+  const paid = db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND bonus_date = ? AND reason = 'bonus'").get(member.id, today).n;
+  return { required: tasks.length, earned: tasks.filter(earns).length, bonusPoints, paid };
 }
 
 /**
