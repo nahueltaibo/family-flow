@@ -181,7 +181,7 @@ export default async function taskRoutes(app) {
       .run(task.id, householdId, task.member_id, task.date, title, task.icon, task.show_at, task.expires_at, task.expires_at,
         task.reward_kind, task.reward_amount, task.needs_approval, app.nowIso(), request.member.id);
     recordAudit(app, householdId, { member: request.member, action: 'task.created', target: target(task), detail: { for: member.name, date: task.date } });
-    // A new task can take back today's all-done bonus until it's done too.
+    // A task added to a day that has ended takes back that day's bonus.
     settleDay(app, householdId, task.date, request.member.id);
     changed(householdId, task.id);
     // One that shows later is the scheduler's to tell about.

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { notify } from '../notify.js';
-import { availablePoints, balance, memberRewards, settleDay, weekChange, weekStart, weekSummary } from '../rewards.js';
+import { availablePoints, balance, memberRewards, todayBonus, weekChange, weekStart, weekSummary } from '../rewards.js';
 import { todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 import { ICON_ERROR, iconSchema, isIcon } from './tasks.js';
@@ -69,6 +69,7 @@ export default async function rewardRoutes(app) {
     const today = todayFor(app, member.household_id);
     return {
       ...memberRewards(app, member, today),
+      today: todayBonus(db, member, today),
       ledger: db.prepare('SELECT * FROM ledger WHERE member_id = ? ORDER BY id DESC LIMIT 30').all(member.id).map(publicEntry),
       requests: db.prepare("SELECT * FROM redemptions WHERE member_id = ? AND (status = 'pending' OR requested_at >= ?) ORDER BY requested_at DESC, rowid DESC LIMIT 10")
         .all(member.id, new Date(app.now() - 7 * 86_400_000).toISOString()).map(publicRequest),
@@ -95,10 +96,9 @@ export default async function rewardRoutes(app) {
 
   app.patch('/api/v1/rewards/settings', { config: { access: 'rewards.manage' }, schema: { body: settingsBody } }, async (request) => {
     const householdId = request.member.household_id;
+    // Days not yet paid get the new value at their midnight; paid ones keep theirs.
     db.prepare('UPDATE households SET bonus_points = ? WHERE id = ?').run(request.body.bonusPoints, householdId);
     recordAudit(app, householdId, { member: request.member, action: 'rewards.settings', target: null, detail: { bonusPoints: request.body.bonusPoints } });
-    // Today's bonus follows the new value if it isn't earned yet.
-    settleDay(app, householdId, todayFor(app, householdId), request.member.id);
     changed(householdId);
     return { bonusPoints: request.body.bonusPoints };
   });

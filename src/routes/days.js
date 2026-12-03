@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
 import { syncFeedDays } from '../calendar.js';
-import { settleDay } from '../rewards.js';
 import { DAY_TYPES, defaultDayTypes, rematerialize, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 
@@ -52,10 +51,7 @@ export default async function dayRoutes(app) {
   const { db } = app;
   const afterChange = (householdId, dates) => {
     const today = todayFor(app, householdId);
-    if (dates.includes(today)) {
-      rematerialize(app, householdId, today);
-      settleDay(app, householdId, today);
-    }
+    if (dates.includes(today)) rematerialize(app, householdId, today);
     app.events.publish('tasks.changed', { householdId });
   };
   const runName = (date, until) => (until ? `${date} to ${until}` : date);

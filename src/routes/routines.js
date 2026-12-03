@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from '../audit.js';
-import { settleDay } from '../rewards.js';
 import { DAY_TYPES, effectiveSchedules, rematerialize, schedulesOf, todayFor } from '../tasks.js';
 import { DATE_PATTERN, isRealDate } from '../time.js';
 import { dropDueAt, ICON_ERROR, iconSchema, isIcon, rewardSchema, timeFields, TIMES_ERROR, timesInOrder } from './tasks.js';
@@ -176,7 +175,6 @@ export default async function routineRoutes(app) {
   const applyToday = (householdId, id) => {
     const today = todayFor(app, householdId);
     rematerialize(app, householdId, today);
-    settleDay(app, householdId, today);
     app.events.publish('tasks.changed', { householdId, id });
   };
   const show = (r) => publicRoutine(r, r.any_kid ? [] : membersOf(r.id), r.once_date ? [] : schedulesOf(db, r.id));

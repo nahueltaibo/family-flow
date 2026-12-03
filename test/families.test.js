@@ -406,3 +406,23 @@ test('only the server owner may delete a family, with its exact name, and never 
   assert.equal((await admin.delete(url, { name: 'The Okafors' })).statusCode, 409);
   assert.equal(count(), 2);
 });
+
+test('each family’s all-done bonus is paid at its own midnight, and logged only in its own activity', async () => {
+  const { app, clock, admin, hostKid, guest, guestKid } = await twoFamilies();
+  const task = (memberId) => ({ memberId, date: '2026-11-23', title: 'Feed the cat', showAt: '00:00', expiresAt: '23:59', reward: { amount: 5 } });
+  const hostTask = (await admin.post('/api/v1/tasks', task(hostKid.id))).json().task;
+  const guestTask = (await guest.post('/api/v1/tasks', task(guestKid.id))).json().task;
+  await hostKid.device.post(`/api/v1/tasks/${hostTask.id}/complete`);
+  await guestKid.device.post(`/api/v1/tasks/${guestTask.id}/complete`);
+
+  clock.set('2026-11-24T00:01:00Z'); // Tuesday in Lisbon, still Monday evening in Toronto
+  tick(app, clock.now() - 30_000);
+  const stars = async (c, id) => (await c.get(`/api/v1/rewards/members/${id}`)).json().points;
+  assert.deepEqual([await stars(admin, hostKid.id), await stars(guest, guestKid.id)], [5, 15]);
+  const bonuses = async (c) => (await c.get('/api/v1/audit')).json().entries.filter((e) => e.action === 'bonus.earned').map((e) => e.target.name);
+  assert.deepEqual([await bonuses(admin), await bonuses(guest)], [[], ['Ari']]);
+
+  clock.set('2026-11-24T05:01:00Z'); // and now in Toronto
+  tick(app, clock.now() - 30_000);
+  assert.deepEqual([await stars(admin, hostKid.id), await bonuses(admin)], [15, ['Robin']]);
+});

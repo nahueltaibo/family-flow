@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, fakeClock, setUpFamily, testApp } from './helpers.js';
 
 const robin = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468' };
@@ -38,7 +39,7 @@ test('a task earns once whenever it is done before Gone at, and undo takes it ba
   clock.set('2026-11-23T13:59:00Z'); // 08:59, a minute before Gone at
   await kid.device.post(`/api/v1/tasks/${money}/complete`);
   const after = await rewardsOf(kid.device, kid.id);
-  assert.equal(after.points, 5 + 15 + 150 + 10); // all three, and the all-done bonus
+  assert.equal(after.points, 5 + 15 + 150); // all three; the all-done bonus waits for midnight
   assert.deepEqual(after.ledger.filter((e) => e.reason === 'task').map((e) => e.amount), [150, 15, -15, 15, 5]);
 
   // Once it's gone the kid can't tick it, so it can't pay. Only a parent can mark it done.
@@ -57,67 +58,157 @@ test('a task that needs approval pays when approved, not before', async () => {
   await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'reject' });
   await kid.device.post(`/api/v1/tasks/${id}/complete`);
   await admin.post(`/api/v1/tasks/${id}/review`, { decision: 'approve' });
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 5 + 10); // reward plus the all-done bonus
+  assert.equal((await rewardsOf(kid.device, kid.id)).points, 5);
 
   await admin.post(`/api/v1/tasks/${id}/undo`);
   assert.equal((await rewardsOf(kid.device, kid.id)).points, 0);
 });
 
-test('the all-done bonus follows the whole day, and its setting', async () => {
-  const { clock, admin, kid } = await family();
+const bonusRows = (app, memberId) => app.db.prepare("SELECT bonus_date AS date, amount FROM ledger WHERE member_id = ? AND reason = 'bonus' ORDER BY id").all(memberId).map((r) => ({ ...r }));
+const bonusAudit = async (admin) => (await admin.get('/api/v1/audit')).json().entries
+  .filter((e) => e.action.startsWith('bonus.')).map((e) => [e.action, e.actor.type, e.target.name, e.detail]).reverse();
+// One scheduler pass, as the 30 s timer runs it.
+const pass = (app, clock) => tick(app, clock.now() - 30_000);
+
+test('the all-done bonus is never paid on the day, only at midnight in the family’s zone, and once', async () => {
+  const { app, clock, admin, kid } = await family();
   const a = await give(admin, kid.id);
   const b = await give(admin, kid.id, { title: 'Brush teeth' });
   await kid.device.post(`/api/v1/tasks/${a}/complete`);
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 5);
   await kid.device.post(`/api/v1/tasks/${b}/complete`);
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 20);
+  const mine = await rewardsOf(kid.device, kid.id);
+  assert.equal(mine.points, 10);
+  assert.deepEqual(mine.today, { required: 2, earned: 2, bonusPoints: 10 });
 
-  // A task added later takes the bonus back until it's done too.
+  // Routines can still add tasks today, and a job never counts.
   const c = await give(admin, kid.id, { title: 'Shoes on' });
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 10);
+  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 3, earned: 2, bonusPoints: 10 });
   await kid.device.post(`/api/v1/tasks/${c}/complete`);
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 25);
-
-  // An earned bonus keeps its value when the setting changes.
-  assert.equal((await admin.patch('/api/v1/rewards/settings', { bonusPoints: 3 })).statusCode, 200);
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 25);
-
-  // A new task takes the bonus back; done late in its window, it brings it back at today's setting.
-  const d = await give(admin, kid.id, { title: 'Coat on' });
+  pass(app, clock);
   assert.equal((await rewardsOf(kid.device, kid.id)).points, 15);
-  clock.set('2026-11-23T13:30:00Z'); // 08:30
-  await kid.device.post(`/api/v1/tasks/${d}/complete`);
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 15 + 5 + 3);
 
-  // A missed task means no bonus that day.
-  await give(admin, kid.id, { title: 'Hat on' });
-  clock.set('2026-11-23T14:00:00Z'); // 09:00, gone
-  assert.equal((await rewardsOf(kid.device, kid.id)).points, 15 + 5);
-  assert.equal((await kid.device.patch('/api/v1/rewards/settings', { bonusPoints: 99 })).statusCode, 403);
+  // 23:59 in Toronto is already Tuesday in UTC: still not paid.
+  clock.set('2026-11-24T04:59:00Z');
+  pass(app, clock);
+  assert.equal((await rewardsOf(kid.device, kid.id)).points, 15);
+
+  clock.set('2026-11-24T05:00:30Z'); // Tuesday 00:00:30
+  pass(app, clock);
+  pass(app, clock);
+  assert.equal((await rewardsOf(kid.device, kid.id)).points, 25);
+  assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-23', amount: 10 }]);
+  assert.deepEqual(await bonusAudit(admin), [['bonus.earned', 'system', 'Robin', { date: '2026-11-23', amount: 10 }]]);
+  assert.deepEqual((await rewardsOf(kid.device, kid.id)).today, { required: 0, earned: 0, bonusPoints: 10 });
 });
 
-test('the streak counts all-done days, skips days off, and breaks on a miss', async () => {
-  const { clock, admin, kid } = await family('2026-11-20T12:45:00Z'); // Friday
+test('a missed midnight is caught up on the next pass, at most a week back', async () => {
+  const { app, clock, admin, kid } = await family();
+  const done = async (date) => {
+    const id = await give(admin, kid.id, { date });
+    app.db.prepare('UPDATE tasks SET done_at = ? WHERE id = ?').run(`${date}T13:00:00.000Z`, id);
+    app.db.prepare("INSERT INTO ledger (household_id, member_id, kind, amount, reason, task_id, created_at) SELECT household_id, member_id, 'points', 5, 'task', id, ? FROM tasks WHERE id = ?")
+      .run(app.nowIso(), id);
+  };
+  await done('2026-11-15'); // eleven days before the pass: too far back
+  await done('2026-11-20');
+  await done('2026-11-23');
+  // The server was down from Monday until Thursday morning; its first pass starts at now.
+  clock.set('2026-11-26T14:00:00Z');
+  tick(app, clock.now());
+  assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-20', amount: 10 }, { date: '2026-11-23', amount: 10 }]);
+  pass(app, clock);
+  assert.equal(bonusRows(app, kid.id).length, 2);
+});
+
+test('a change to a past day settles its bonus at once: paid, taken back, and paid again', async () => {
+  const { app, clock, admin, kid } = await family();
+  const a = await give(admin, kid.id);
+  const b = await give(admin, kid.id, { title: 'Brush teeth' });
+  await kid.device.post(`/api/v1/tasks/${a}/complete`);
+  clock.set('2026-11-24T14:00:00Z'); // Tuesday 09:00: Brush teeth was missed
+  pass(app, clock);
+  assert.equal((await rewardsOf(admin, kid.id)).points, 5);
+
+  // A parent marks yesterday's missed task done: the bonus comes with it, no midnight needed.
+  await admin.post(`/api/v1/tasks/${b}/complete`);
+  assert.equal((await rewardsOf(admin, kid.id)).points, 5 + 5 + 10);
+  await admin.post(`/api/v1/tasks/${b}/undo`);
+  assert.equal((await rewardsOf(admin, kid.id)).points, 5);
+  await admin.post(`/api/v1/tasks/${b}/complete`);
+  // A task added to yesterday takes it back too.
+  await give(admin, kid.id, { title: 'Coat on' });
+  assert.equal((await rewardsOf(admin, kid.id)).points, 10);
+  pass(app, clock);
+  assert.equal((await rewardsOf(admin, kid.id)).points, 10);
+  assert.deepEqual((await bonusAudit(admin)).map(([action, , , detail]) => [action, detail.amount]), [
+    ['bonus.earned', 10], ['bonus.taken_back', 10], ['bonus.earned', 10], ['bonus.taken_back', 10],
+  ]);
+
+  // Approving a task of a past day settles it too.
+  const c = await give(admin, kid.id, { date: '2026-11-24', title: 'Tidy up', expiresAt: '23:00', needsApproval: true });
+  await kid.device.post(`/api/v1/tasks/${c}/complete`);
+  clock.set('2026-11-25T14:00:00Z'); // Wednesday
+  pass(app, clock);
+  assert.equal(bonusRows(app, kid.id).filter((r) => r.date === '2026-11-24').length, 0);
+  await admin.post(`/api/v1/tasks/${c}/review`, { decision: 'approve' });
+  assert.deepEqual(bonusRows(app, kid.id).filter((r) => r.date === '2026-11-24'), [{ date: '2026-11-24', amount: 10 }]);
+});
+
+test('a paid bonus keeps its value when the setting changes; days not yet paid get the new one', async () => {
+  const { app, clock, admin, kid } = await family();
+  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id)}/complete`);
+  clock.set('2026-11-24T12:45:00Z'); // Tuesday
+  pass(app, clock);
+  await kid.device.post(`/api/v1/tasks/${await give(admin, kid.id, { date: '2026-11-24' })}/complete`);
+
+  assert.equal((await kid.device.patch('/api/v1/rewards/settings', { bonusPoints: 99 })).statusCode, 403);
+  assert.equal((await admin.patch('/api/v1/rewards/settings', { bonusPoints: 3 })).statusCode, 200);
+  assert.equal((await rewardsOf(kid.device, kid.id)).points, 5 + 10 + 5);
+  assert.equal((await rewardsOf(kid.device, kid.id)).today.bonusPoints, 3);
+
+  clock.set('2026-11-25T12:45:00Z'); // Wednesday
+  pass(app, clock);
+  assert.deepEqual(bonusRows(app, kid.id), [{ date: '2026-11-23', amount: 10 }, { date: '2026-11-24', amount: 3 }]);
+});
+
+test('the streak counts paid days, never today, skips days off, and breaks on a miss', async () => {
+  const { app, clock, admin, kid } = await family('2026-11-20T12:45:00Z'); // Friday
   const dayDone = async (date) => {
     clock.set(`${date}T12:45:00Z`);
+    pass(app, clock);
     const id = await give(admin, kid.id, { date });
     await kid.device.post(`/api/v1/tasks/${id}/complete`);
   };
   await dayDone('2026-11-20');
   // Saturday and Sunday have no tasks: they don't break the run.
   await dayDone('2026-11-23');
-  clock.set('2026-11-24T12:00:00Z'); // Tuesday, not done yet
-  await give(admin, kid.id, { date: '2026-11-24' });
+  // Tuesday is all done, but today can't count before midnight.
+  await dayDone('2026-11-24');
   assert.equal((await rewardsOf(kid.device, kid.id)).streak, 2);
 
-  clock.set('2026-11-25T12:00:00Z'); // Wednesday: Tuesday was missed
+  clock.set('2026-11-25T12:00:00Z'); // Wednesday
+  pass(app, clock);
+  assert.equal((await rewardsOf(kid.device, kid.id)).streak, 3);
+  await give(admin, kid.id, { date: '2026-11-25' });
+
+  clock.set('2026-11-26T12:00:00Z'); // Thursday: Wednesday was missed
+  pass(app, clock);
   assert.equal((await rewardsOf(kid.device, kid.id)).streak, 0);
+});
+
+test('only the kid and parents see the kid’s today line', async () => {
+  const { app, admin, kid } = await family();
+  const sibling = await addMemberWithDevice(app, admin, jo);
+  await give(admin, kid.id);
+  assert.deepEqual((await rewardsOf(admin, kid.id)).today, { required: 1, earned: 0, bonusPoints: 10 });
+  assert.equal((await sibling.device.get(`/api/v1/rewards/members/${kid.id}`)).statusCode, 404);
+  assert.equal((await admin.get('/api/v1/rewards/members/not-a-member')).statusCode, 404);
 });
 
 test('spending points: a request holds them, a parent approves or says not now', async () => {
   const { app, admin, kid } = await family();
-  const id = await give(admin, kid.id, { reward: { amount: 40 } });
-  await kid.device.post(`/api/v1/tasks/${id}/complete`); // 40 + 10 bonus = 50
+  const id = await give(admin, kid.id, { reward: { amount: 50 } });
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
 
   assert.equal((await kid.device.post('/api/v1/rewards/catalog', { title: 'Cake', cost: 1 })).statusCode, 403);
   const movie = (await admin.post('/api/v1/rewards/catalog', { title: 'Pick the movie', icon: '🎬', cost: 30 })).json().item;
@@ -157,11 +248,11 @@ test('spending points: a request holds them, a parent approves or says not now',
 test('corrections: parents only, never below zero, stars only', async () => {
   const { app, admin, kid } = await family();
   const sibling = await addMemberWithDevice(app, admin, jo);
-  const id = await give(admin, kid.id, { reward: { amount: 30 } });
+  const id = await give(admin, kid.id, { reward: { amount: 40 } });
   await kid.device.post(`/api/v1/tasks/${id}/complete`);
 
   const adjust = (body) => admin.post('/api/v1/rewards/ledger', { memberId: kid.id, ...body });
-  const over = await adjust({ amount: -45 }); // 30 for the task and 10 for the all-done bonus
+  const over = await adjust({ amount: -45 });
   assert.equal(over.statusCode, 409);
   assert.equal(over.json().error, 'Robin only has 40 stars.');
   assert.equal((await adjust({ amount: -20 })).json().points, 20);
