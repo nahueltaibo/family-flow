@@ -1,4 +1,4 @@
-import { ADMIN, addJob, addLaterTask, addTask, call, enterPin, ensureMember, expect, openSettings, test, today } from './fixtures.js';
+import { ADMIN, addJob, addLaterTask, addTask, call, doneYesterday, enterPin, ensureMember, expect, openSettings, test, today } from './fixtures.js';
 
 const FULL_HD = { viewport: { width: 1920, height: 1080 } };
 // The DP101 frame: 1280×800, so the 1422-wide stage grows to 889 tall at 0.9.
@@ -405,6 +405,25 @@ test('night shows each kid’s bedtime list, and screens off go black until a to
   } finally {
     await call(admin, 'PUT', '/household/screens', { offStart: '00:00', offEnd: '06:00', idleSeconds: 15 });
     await call(admin, 'PUT', '/household/night', { nightStart: '20:30', nightEnd: '06:30' });
+  }
+});
+
+test('a kid’s row shows their streak beside their stars, by day and at night', async ({ admin, devices }) => {
+  const yarrow = await ensureMember(admin, { name: 'Yarrow', pin: '7531' });
+  const cleanUp = await doneYesterday(admin, yarrow, 'Feed the hens');
+  await addTask(admin, yarrow, 'Brush teeth');
+  const wall = await devices.wall({ ...FRAME, kids: [yarrow] });
+  const head = wall.getByRole('region', { name: 'Yarrow' }).locator('.lane-head');
+  await expect(head.locator('.points')).toHaveText('★ 15 · 🔥 1');
+  await expect(head).toHaveAccessibleName(/15 stars, a 1-day streak/);
+  try {
+    await call(admin, 'PUT', '/household/night', { nightStart: '00:00', nightEnd: '23:59' });
+    await expect(wall.getByRole('region', { name: 'Tomorrow' })).toBeVisible();
+    await expect(head.locator('.points')).toHaveText('★ 15 · 🔥 1');
+    await nightFits(wall);
+  } finally {
+    await call(admin, 'PUT', '/household/night', { nightStart: '20:30', nightEnd: '06:30' });
+    await cleanUp();
   }
 });
 

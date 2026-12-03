@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { earlierFold, foldsEarlier, greeting, isNight, needsList, yesterdayFold } from '../web/today.js';
+import { bonusLine, earlierFold, foldsEarlier, greeting, isNight, needsList, yesterdayFold } from '../web/today.js';
 import { doneFold, laterFold } from '../web/tasks.js';
 import { addMemberWithDevice, setUpFamily, testApp } from './helpers.js';
 
@@ -84,4 +84,12 @@ test('a task or job says how long it stays open, never a clock time', async () =
   const at = (min) => new Date(Date.now() + min * 60000 - 1000).toISOString();
   assert.equal(closesIn(at(30)), 'Closes in 30 min');
   assert.equal(closesIn(at(65)), 'Closes in 1 h 5 min');
+});
+
+test('the kid’s bonus line counts what’s left today, and hides with nothing to earn', () => {
+  assert.equal(bonusLine({ required: 3, earned: 1, bonusPoints: 10 }), '2 left for today’s bonus');
+  assert.equal(bonusLine({ required: 3, earned: 3, bonusPoints: 10 }), 'All done so far · +10 at midnight');
+  assert.equal(bonusLine({ required: 0, earned: 0, bonusPoints: 10 }), null);
+  assert.equal(bonusLine({ required: 2, earned: 2, bonusPoints: 0 }), null);
+  assert.equal(bonusLine(undefined), null);
 });

@@ -69,6 +69,19 @@ export async function addTask(request, member, title, { needsApproval = false, s
   return task;
 }
 
+/**
+ * A task for yesterday that a parent marks done, so yesterday's all-done bonus is paid now.
+ * Returns a cleanup that deletes it, since the parent's Today folds yesterday's tasks for everyone.
+ */
+export async function doneYesterday(request, member, title) {
+  const date = new Date(Date.parse(`${await today(request)}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const { task } = await call(request, 'POST', '/tasks', {
+    memberId: member.id, date, title, icon: '⭐', showAt: '00:00', expiresAt: '23:59', reward: { amount: 5 }, needsApproval: false,
+  });
+  await call(request, 'POST', `/tasks/${task.id}/complete`);
+  return () => call(request, 'DELETE', `/tasks/${task.id}`);
+}
+
 /** A one-off task that opens at 22:00, later today where the run's family lives. */
 export async function addLaterTask(request, member, title) {
   const { task } = await call(request, 'POST', '/tasks', {

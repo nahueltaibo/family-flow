@@ -760,6 +760,8 @@ function describe(entry) {
     case 'catalog.deleted': return `${actor} removed “${target}” from the rewards`;
     case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'stars'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
+    case 'bonus.earned': return `${target} earned the all-done bonus for ${dayName(entry.detail?.date)} · ${amountText(entry.detail)}`;
+    case 'bonus.taken_back': return `${target} lost the all-done bonus for ${dayName(entry.detail?.date)} · −${amountText(entry.detail)}`;
     case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;
     case 'event.created': return `${actor} added “${target}” on ${dayName(entry.detail?.date)}`;
     case 'event.updated': return `${actor} changed “${target}”`;
