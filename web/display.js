@@ -336,8 +336,8 @@ function kidHead(k, m, done, total, label = '') {
     h('span', { class: 'lane-who' },
       h('span', { class: 'lane-line' }, h('b', { class: 'lane-name' }, m.name), total > 0 && h('b', { class: 'lane-count' }, `${done} of ${total}`)),
       total > 0 && h('span', { class: 'bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` }))),
-    // The streak rides in the stars pill, so the row keeps its columns however narrow the block.
-    h('span', { class: 'points' }, `★ ${k.points}`, k.streak > 0 && h('span', { class: 'streak' }, ` · 🔥 ${k.streak}`)),
+    // One text node: the pill is a flex box, which drops a child's leading space.
+    h('span', { class: 'points' }, `★ ${k.points}${k.streak > 0 ? ` · 🔥 ${k.streak}` : ''}`),
     chevron() || h('span'));
 }
 

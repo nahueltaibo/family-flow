@@ -1,4 +1,4 @@
-import { call, ensureMember, expect, openSection, test } from './fixtures.js';
+import { addTask, call, ensureMember, expect, openSection, test, today } from './fixtures.js';
 
 const shop = (page) => page.getByRole('region', { name: 'Shop' });
 const kidCard = (page, name) => page.getByRole('group', { name: 'Stars per kid' }).getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -232,4 +232,45 @@ test('a parent takes stars by house rule, edits the rule and the bonus from thei
   await kid.getByRole('button', { name: '7 stars, open rewards' }).click();
   await kid.getByText('History').click();
   await expect(kid.locator('.history .item', { hasText: 'Taken: Not sharing the tablet: Twice today' })).toContainText('−★ 10');
+});
+
+const activity = (page) => page.getByRole('heading', { name: 'Activity', exact: true }).locator('..');
+const usDay = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+test('a parent ticking all of today’s tasks pays no bonus yet: nothing in the kid’s history or Activity', async ({ page, admin, devices }) => {
+  const teasel = await ensureMember(admin, { name: 'Teasel', pin: '6284' });
+  for (const title of ['Feed the guinea pig', 'Hang up the coat']) {
+    const task = await addTask(admin, teasel, title);
+    await call(admin, 'POST', `/tasks/${task.id}/complete`);
+  }
+
+  const kid = await devices.as(teasel);
+  await kid.getByRole('button', { name: '10 stars, open rewards' }).click();
+  await kid.getByText('History').click();
+  await expect(kid.locator('.history .item')).toHaveCount(2);
+  await expect(kid.locator('.history')).not.toContainText('All done');
+
+  await page.goto('/#activity');
+  await expect(activity(page)).toContainText('marked “Hang up the coat” done for Teasel');
+  await expect(activity(page)).not.toContainText('Teasel earned the all-done bonus');
+});
+
+test('marking yesterday’s task done logs the bonus in Activity, and undoing it logs it taken back', async ({ page, admin }) => {
+  const bryony = await ensureMember(admin, { name: 'Bryony', pin: '9172' });
+  const date = new Date(Date.parse(`${await today(admin)}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const { task } = await call(admin, 'POST', '/tasks', {
+    memberId: bryony.id, date, title: 'Brush the dog', icon: '🐕', showAt: '00:00', expiresAt: '23:59', reward: { amount: 5 }, needsApproval: false,
+  });
+  try {
+    await call(admin, 'POST', `/tasks/${task.id}/complete`);
+    await page.goto('/#activity');
+    await expect(activity(page)).toContainText(`Bryony earned the all-done bonus for ${usDay(date)} · ★ 10`);
+
+    await call(admin, 'POST', `/tasks/${task.id}/undo`);
+    await page.reload();
+    await expect(activity(page)).toContainText(`Bryony lost the all-done bonus for ${usDay(date)} · −★ 10`);
+  } finally {
+    // The parent's Today folds yesterday's missed tasks for the whole family.
+    await call(admin, 'DELETE', `/tasks/${task.id}`);
+  }
 });
