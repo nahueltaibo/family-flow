@@ -61,8 +61,8 @@ test('a parent adds an optional task, and the board opens once the kid’s tasks
   await expect(yours).toContainText(/Closes in \d.*, or it goes back on the board/);
   await yours.getByRole('button', { name: 'Done: Wash the car' }).click();
   await expect(board(kid).locator('.job-line', { hasText: 'Wash the car' })).toContainText('★ 40');
-  // 5 for the room, 10 all-done bonus, 40 for the car.
-  await expect(kid.getByRole('button', { name: '55 stars, open rewards' })).toBeVisible();
+  // 5 for the room and 40 for the car; the all-done bonus waits for midnight.
+  await expect(kid.getByRole('button', { name: '45 stars, open rewards' })).toBeVisible();
 });
 
 test('one kid takes a job, the other sees it taken, and "each" jobs are taken then ticked from the list', async ({ admin, devices }) => {

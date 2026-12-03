@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const kid = { name: 'Robin', role: 'kid', color: '#7fd1ae', pin: '2468', birthday: '2018-11-28' };
@@ -70,7 +71,7 @@ test('the summary has today’s events, the next days, kids’ progress and star
   assert.equal(dentist.notes, null);
 
   const { tasks, ...counts } = day.kids[0];
-  assert.deepEqual(counts, { memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5 });
+  assert.deepEqual(counts, { memberId: robin.id, done: 1, missed: 0, upcoming: 1, total: 3, next: 'Get dressed', points: 5, streak: 0 });
   // Each task for the kid's lane, with only what a wall shows.
   assert.deepEqual(tasks.map((t) => [t.title, t.state, t.waiting]), [['Brush teeth', 'done', false], ['Get dressed', 'open', false], ['Practise piano', 'upcoming', false]]);
   assert.deepEqual(Object.keys(tasks[0]).sort(), ['expiresAt', 'icon', 'id', 'kind', 'showAt', 'state', 'title', 'waiting']);
@@ -81,6 +82,16 @@ test('the summary has today’s events, the next days, kids’ progress and star
   // The next day turns over in the family's zone, not the server's.
   clock.set('2026-11-24T05:30:00Z');
   assert.equal((await wall.get('/api/v1/display')).json().today, '2026-11-24');
+});
+
+test('a kid’s row carries their streak of paid all-done days', async () => {
+  const { app, admin, robin, wall, clock } = await family();
+  const { task } = (await admin.post('/api/v1/tasks', { memberId: robin.id, date: '2026-11-23', title: 'Feed the fish', showAt: '07:00', expiresAt: '23:00', reward: { amount: 5 } })).json();
+  await robin.device.post(`/api/v1/tasks/${task.id}/complete`);
+  assert.equal((await wall.get('/api/v1/display')).json().kids[0].streak, 0);
+  clock.set('2026-11-24T05:01:00Z'); // Tuesday 00:01
+  tick(app, clock.now() - 30_000);
+  assert.equal((await wall.get('/api/v1/display')).json().kids[0].streak, 1);
 });
 
 test('a kid’s lane lists a taken job and a task waiting for a parent, and the counts leave the job out', async () => {

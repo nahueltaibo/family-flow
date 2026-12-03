@@ -837,6 +837,7 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .tile[data-s="done"] { opacity: 0.7; }
 .my-stars { margin-top: auto; padding: var(--card-pad); display: flex; flex-direction: column; gap: var(--card-gap); }
 .my-stars .row { align-items: center; }
+.my-streak { font-weight: 600; }
 @media (min-width: 1024px) {
   .kid-main.kid-today { padding: var(--gutter); }
   .kid-dash { grid-template-columns: 250px minmax(0, 1fr); }

@@ -267,7 +267,7 @@ test('a parent can tick a kid’s task, which counts as approved; a sibling can�
   const done = (await admin.post(`/api/v1/tasks/${id}/complete`)).json().task;
   assert.equal(done.state, 'done');
   assert.equal(done.review, 'approved');
-  assert.equal((await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().points, 5 + 10); // reward plus the all-done bonus
+  assert.equal((await admin.get(`/api/v1/rewards/members/${kid.id}`)).json().points, 5); // the all-done bonus waits for midnight
   const entry = (await admin.get('/api/v1/audit')).json().entries.find((e) => e.action === 'task.completed');
   assert.equal(entry.detail.for, 'Robin');
   const notice = app.db.prepare("SELECT title FROM notifications WHERE member_id = ? AND kind = 'review'").get(kid.id);
@@ -323,7 +323,7 @@ test('a parent marks a missed task done: it pays once, counts as approved, and c
   assert.equal(done.state, 'done');
   assert.equal(done.review, 'approved');
   assert.equal(done.afterGoneAt, true);
-  assert.equal(await points(), 5 + 10); // the task and the all-done bonus, as if ticked on time
+  assert.equal(await points(), 5); // as if ticked on time; the all-done bonus waits for midnight
 
   // A double tap is refused and pays nothing more.
   assert.equal((await admin.post(`/api/v1/tasks/${id}/complete`)).statusCode, 409);
@@ -335,14 +335,14 @@ test('a parent marks a missed task done: it pays once, counts as approved, and c
   assert.match(notice.title, /marked “Feed the dog” done/);
   assert.match(notice.body, /After Gone at/);
 
-  // Undo takes the stars and bonus back; marking it again pays them once more, never twice.
+  // Undo takes the stars back; marking it again pays them once more, never twice.
   const undone = (await admin.post(`/api/v1/tasks/${id}/undo`)).json().task;
   assert.equal(undone.state, 'missed');
   assert.equal(await points(), 0);
   assert.equal((await kid.device.post(`/api/v1/tasks/${id}/complete`)).statusCode, 403);
   await admin.post(`/api/v1/tasks/${id}/complete`);
   assert.equal(paid(), 5);
-  assert.equal(await points(), 5 + 10);
+  assert.equal(await points(), 5);
 });
 
 test('a missed task can be marked done until the end of the next day, and recounts that day’s streak', async () => {

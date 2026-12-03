@@ -330,12 +330,14 @@ function taskRow(t, m, now) {
 /** The name row of a kid's block: avatar, how far they are, their stars. */
 function kidHead(k, m, done, total, label = '') {
   const pct = total ? Math.round((done / total) * 100) : 0;
-  return tap(openKid(m), { class: 'lane-head', 'aria-label': `${m.name}${label}, ${done} of ${total} done, ${k.points} stars. Open ${m.name}’s screen.` },
+  const streak = k.streak > 0 ? `, a ${k.streak}-day streak` : '';
+  return tap(openKid(m), { class: 'lane-head', 'aria-label': `${m.name}${label}, ${done} of ${total} done, ${k.points} stars${streak}. Open ${m.name}’s screen.` },
     avatar(m),
     h('span', { class: 'lane-who' },
       h('span', { class: 'lane-line' }, h('b', { class: 'lane-name' }, m.name), total > 0 && h('b', { class: 'lane-count' }, `${done} of ${total}`)),
       total > 0 && h('span', { class: 'bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` }))),
-    h('span', { class: 'points' }, `★ ${k.points}`),
+    // One text node: the pill is a flex box, which drops a child's leading space.
+    h('span', { class: 'points' }, `★ ${k.points}${k.streak > 0 ? ` · 🔥 ${k.streak}` : ''}`),
     chevron() || h('span'));
 }
 

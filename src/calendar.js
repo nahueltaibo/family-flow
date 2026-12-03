@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { holidaySource, HOLIDAY_COLOR, regionFromPlaceName } from './holidays.js';
-import { settleDay } from './rewards.js';
 import { defaultDayTypes, rematerialize } from './tasks.js';
 import { dateIn, zonedToUtc } from './time.js';
 import { fetchForecast } from './weather.js';
@@ -235,10 +234,7 @@ function daysChanged(app, householdId, dates) {
   if (!dates.size) return;
   const { timezone } = app.db.prepare('SELECT timezone FROM households WHERE id = ?').get(householdId);
   const today = dateIn(timezone, app.now());
-  if (dates.has(today)) {
-    rematerialize(app, householdId, today);
-    settleDay(app, householdId, today);
-  }
+  if (dates.has(today)) rematerialize(app, householdId, today);
   app.events.publish('tasks.changed', { householdId });
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
 const milo = { name: 'Milo', role: 'kid', color: '#7fd1ae', pin: '2468' };
@@ -34,14 +35,17 @@ const statusOf = async (c, memberId, routineId) => (await board(c, memberId)).jo
 const stars = async (c, memberId) => (await c.get(`/api/v1/rewards/members/${memberId}`)).json().points;
 
 test('an optional task makes no tasks, and never blocks the all-done bonus', async () => {
-  const { admin, milo: m } = await family();
+  const { app, clock, admin, milo: m } = await family();
   await addJob(admin);
   const { routine } = (await admin.post('/api/v1/routines', chore([m.id]))).json();
   const { tasks } = (await admin.get('/api/v1/tasks')).json();
   assert.deepEqual(tasks.map((t) => [t.routineId, t.kind]), [[routine.id, 'required']]);
 
-  // Homework done on time pays it and the bonus, though the car is still on the board.
+  // Homework done on time pays it, and at midnight the bonus, though the car is still on the board.
   assert.equal((await m.device.post(`/api/v1/tasks/${tasks[0].id}/complete`)).statusCode, 200);
+  assert.equal(await stars(admin, m.id), 5);
+  clock.set('2026-11-24T05:01:00Z'); // Tuesday 00:01
+  tick(app, clock.now() - 60_000);
   assert.equal(await stars(admin, m.id), 5 + 10);
 });
 

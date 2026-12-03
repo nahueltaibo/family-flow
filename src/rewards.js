@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { recordAudit } from './audit.js';
 import { dateIn, zonedToUtc } from './time.js';
 
 /** Rewards a new family starts with, so stars buy screen time and money from day one. */
@@ -11,6 +12,7 @@ export function seedCatalog(app, householdId) {
   }
 }
 const STREAK_LOOKBACK_DAYS = 400;
+export const BONUS_LOOKBACK_DAYS = 7;
 
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -54,17 +56,28 @@ export function settleTask(app, task, by) {
 }
 
 /**
- * The all-done bonus for one member and day: every required task of the day
- * earned its reward. Optional jobs never count, so an untaken one can't block it.
+ * The all-done bonus for one member and a day that has ended: every required task of
+ * the day earned its reward. Optional jobs never count, so an untaken one can't block it.
+ * Today and later are left alone, since routines can still add tasks before midnight.
  */
 export function settleBonus(app, householdId, memberId, date, by) {
-  const tasks = app.db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(memberId, date);
-  const { bonus_points: bonus } = app.db.prepare('SELECT bonus_points FROM households WHERE id = ?').get(householdId);
-  const have = app.db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND bonus_date = ? AND reason = 'bonus'").get(memberId, date).n;
+  const { db } = app;
+  const household = db.prepare('SELECT bonus_points, timezone FROM households WHERE id = ?').get(householdId);
+  const member = db.prepare('SELECT id, name FROM members WHERE id = ? AND household_id = ?').get(memberId, householdId);
+  if (!household || !member || date >= dateIn(household.timezone, app.now())) return false;
+  const tasks = db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(memberId, date);
+  const have = db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND bonus_date = ? AND reason = 'bonus'").get(memberId, date).n;
   // A day's bonus keeps the value it was earned at, even if the setting changes later.
-  const want = tasks.length > 0 && tasks.every(earns) ? (have > 0 ? have : bonus) : 0;
+  const want = tasks.length > 0 && tasks.every(earns) ? (have > 0 ? have : household.bonus_points) : 0;
   if (want === have) return false;
   insert(app, { householdId, memberId, amount: want - have, reason: 'bonus', bonusDate: date, note: 'All done', by });
+  if (have === 0 || want === 0) {
+    recordAudit(app, householdId, {
+      action: want > 0 ? 'bonus.earned' : 'bonus.taken_back',
+      target: { type: 'member', id: member.id, name: member.name },
+      detail: { date, amount: want > 0 ? want : have },
+    });
+  }
   return true;
 }
 
@@ -87,17 +100,47 @@ export function settleAfterTaskChange(app, task, by) {
 }
 
 /**
- * All-done days in a row, counting back from today. Today only counts once it's
- * earned, and days with no tasks neither count nor break the run.
+ * Settles every day that ended since the last pass, at most a week back, so a missed
+ * midnight is paid after a restart. A day changed later is settled by that change.
+ */
+export function settleEndedDays(app, householdId) {
+  const { db } = app;
+  const household = db.prepare('SELECT timezone, bonus_settled_through FROM households WHERE id = ?').get(householdId);
+  const yesterday = addDays(dateIn(household.timezone, app.now()), -1);
+  const floor = addDays(yesterday, 1 - BONUS_LOOKBACK_DAYS);
+  // With no cursor yet, only yesterday: older days were settled under the old rule, maybe at another value.
+  const cursor = household.bonus_settled_through ?? addDays(yesterday, -1);
+  const from = cursor >= floor ? addDays(cursor, 1) : floor;
+  if (from > yesterday) return false;
+  let changed = false;
+  for (let d = from; d <= yesterday; d = addDays(d, 1)) changed = settleDay(app, householdId, d) || changed;
+  db.prepare('UPDATE households SET bonus_settled_through = ? WHERE id = ?').run(yesterday, householdId);
+  return changed;
+}
+
+/**
+ * Today's required tasks for a member, how many earn so far, the bonus they'd bring at
+ * midnight, and what's already paid for today (only before bonuses waited for midnight).
+ */
+export function todayBonus(db, member, today) {
+  const tasks = db.prepare("SELECT * FROM tasks WHERE member_id = ? AND date = ? AND kind = 'required'").all(member.id, today);
+  const { bonus_points: bonusPoints } = db.prepare('SELECT bonus_points FROM households WHERE id = ?').get(member.household_id);
+  const paid = db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND bonus_date = ? AND reason = 'bonus'").get(member.id, today).n;
+  return { required: tasks.length, earned: tasks.filter(earns).length, bonusPoints, paid };
+}
+
+/**
+ * Paid all-done days in a row, counting back from yesterday: today can't be paid yet.
+ * A past day with tasks and no bonus breaks the run; days with no tasks are skipped.
  */
 export function streak(db, memberId, today) {
   const bonusDays = new Set(db.prepare("SELECT bonus_date FROM ledger WHERE member_id = ? AND reason = 'bonus' GROUP BY bonus_date HAVING SUM(amount) > 0")
     .all(memberId).map((r) => r.bonus_date));
-  const taskDays = new Set(db.prepare("SELECT DISTINCT date FROM tasks WHERE member_id = ? AND date <= ? AND kind = 'required'").all(memberId, today).map((r) => r.date));
+  const taskDays = new Set(db.prepare("SELECT DISTINCT date FROM tasks WHERE member_id = ? AND date < ? AND kind = 'required'").all(memberId, today).map((r) => r.date));
   let n = 0;
-  for (let i = 0, d = today; i < STREAK_LOOKBACK_DAYS; i++, d = addDays(d, -1)) {
+  for (let i = 0, d = addDays(today, -1); i < STREAK_LOOKBACK_DAYS; i++, d = addDays(d, -1)) {
     if (bonusDays.has(d)) n++;
-    else if (d !== today && taskDays.has(d)) break;
+    else if (taskDays.has(d)) break;
   }
   return n;
 }

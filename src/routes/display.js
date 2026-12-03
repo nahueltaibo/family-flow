@@ -1,7 +1,7 @@
 import { isDisplay, publicMember } from '../auth.js';
 import { isRealDate } from '../time.js';
 import { addDays, expandEvent, feedOccurrences } from '../calendar.js';
-import { balance } from '../rewards.js';
+import { balance, streak } from '../rewards.js';
 import { boardFor } from '../jobs.js';
 import { dayTypesFor, defaultDayTypes, materialize, taskState, todayFor } from '../tasks.js';
 import { upcoming } from '../upcoming.js';
@@ -104,6 +104,7 @@ export function displaySummary(app, householdId) {
       total: counted.length,
       next: own.find((t) => t.state === 'open')?.title ?? null,
       points: balance(db, m.id),
+      streak: streak(db, m.id, today),
       tasks: own,
     };
   });

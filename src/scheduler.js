@@ -1,12 +1,13 @@
 import { dateIn } from './time.js';
 import { notify, sweepNotifications, tellAboutNewTasks } from './notify.js';
+import { settleEndedDays } from './rewards.js';
 import { sendSummaries } from './summary.js';
 import { syncSummaries, trackSummaries } from './summaries.js';
 import { materialize } from './tasks.js';
 
 /**
- * One pass: makes sure each household has today's tasks, and tells open pages
- * when a task appeared or expired since the last pass.
+ * One pass: makes sure each household has today's tasks, pays the all-done bonus
+ * of days that ended, and tells open pages when a task appeared or expired.
  */
 export function tick(app, since) {
   const now = app.now();
@@ -14,6 +15,7 @@ export function tick(app, since) {
   const toIso = new Date(now).toISOString();
   for (const h of app.db.prepare('SELECT id, timezone FROM households').all()) {
     const created = materialize(app, h.id, dateIn(h.timezone, now));
+    settleEndedDays(app, h.id);
     const crossed = app.db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE household_id = ? AND (
       (show_at > ? AND show_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
       .get(h.id, fromIso, toIso, fromIso, toIso).n;
@@ -41,14 +43,16 @@ export function tick(app, since) {
 }
 
 export function startScheduler(app, everyMs = 30_000) {
-  let last = tick(app, app.now());
-  const timer = setInterval(() => {
+  let last = app.now();
+  const pass = (since) => {
     try {
-      last = tick(app, last);
+      last = tick(app, since);
     } catch (err) {
       app.log.error(err, 'scheduler pass failed');
     }
-  }, everyMs);
+  };
+  pass(last);
+  const timer = setInterval(() => pass(last), everyMs);
   timer.unref();
   return () => clearInterval(timer);
 }

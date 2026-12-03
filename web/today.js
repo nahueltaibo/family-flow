@@ -83,7 +83,7 @@ export async function load(ctx, { night: nightHours = null } = {}) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).then((r) => r.days).catch(() => []),
     api('/upcoming').then((r) => r.items).catch(() => []),
-    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points }], requests: [] })).catch(() => ({ members: [], requests: [] }))
+    kid ? api(`/rewards/members/${me.id}`).then((r) => ({ members: [{ memberId: me.id, points: r.points, streak: r.streak, today: r.today }], requests: [] })).catch(() => ({ members: [], requests: [] }))
         : api('/rewards/overview').catch(() => ({ members: [], requests: [] })),
     ctx.devices ?? (me.role === 'admin' ? api('/devices').then((r) => r.devices).catch(() => []) : []),
   ]);
@@ -465,12 +465,24 @@ export function kidGreeting(now, tz, name) {
   return `${part[0].toUpperCase()}${part.slice(1)}, ${name}`;
 }
 
-/** A kid's stars, and the way to spend them. */
+/** How today's all-done bonus is going, or null on a day with nothing it could pay for. */
+export function bonusLine(today) {
+  if (today?.paid > 0) return `Today’s bonus is in · ★ ${today.paid}`;
+  if (!today?.required || !today.bonusPoints) return null;
+  const left = today.required - today.earned;
+  return left > 0 ? `${left} left for today’s bonus` : `All done so far · +${today.bonusPoints} at midnight`;
+}
+
+/** A kid's stars, their streak, today's bonus, and the way to spend them. */
 function myStars(d) {
-  const points = d.rewards.members.find((m) => m.memberId === d.me.id)?.points ?? 0;
+  const mine = d.rewards.members.find((m) => m.memberId === d.me.id) ?? {};
+  const points = mine.points ?? 0;
+  const bonus = bonusLine(mine.today);
   return h('section', { class: 'dash-card my-stars', 'aria-label': 'My stars' },
     h('div', { class: 'row' }, h('span', { class: 'eyebrow grow' }, 'My stars'),
       h('button', { class: 'top-chip stars-chip', type: 'button', 'aria-label': `${points} stars, open rewards`, onclick: () => d.ctx.goSection('rewards') }, starsText(points))),
+    mine.streak > 0 && h('span', { class: 'my-streak' }, `🔥 ${mine.streak}-day streak`),
+    bonus && h('span', { class: 'my-bonus' }, bonus),
     h('span', { class: 'muted small' }, 'Spend them on rewards, or keep collecting.'),
     h('button', { class: 'btn', type: 'button', onclick: () => d.ctx.goSection('rewards') }, '⭐ Rewards'));
 }
