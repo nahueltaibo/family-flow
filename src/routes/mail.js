@@ -1,4 +1,6 @@
+import { recordAudit } from '../audit.js';
 import { undoThread } from '../mail/agent.js';
+import { factsOf, forgetFact } from '../mail/memory.js';
 
 export default async function mailRoutes(app) {
   const { db } = app;
@@ -26,6 +28,24 @@ export default async function mailRoutes(app) {
         };
       }),
     };
+  });
+
+  // What Claude learned from the family's emails, oldest first, and who taught it.
+  app.get('/api/v1/mail/facts', { config: { access: 'mail.read' } }, async (request) => ({
+    facts: factsOf(db, request.member.household_id).map((f) => ({
+      id: f.id,
+      text: f.text,
+      at: f.created_at,
+      from: f.member_id ? db.prepare('SELECT name FROM members WHERE id = ?').get(f.member_id)?.name ?? null : null,
+    })),
+  }));
+
+  app.delete('/api/v1/mail/facts/:id', { config: { access: 'mail.manage' } }, async (request, reply) => {
+    const gone = forgetFact(db, request.member.household_id, request.params.id);
+    if (!gone) return reply.code(404).send({ error: 'No such fact.' });
+    recordAudit(app, gone.household_id, { member: request.member, action: 'fact.forgotten', target: { type: 'fact', id: gone.id, name: gone.text.slice(0, 80) } });
+    app.events.publish('mail.changed', { householdId: gone.household_id, id: gone.id });
+    return reply.code(204).send();
   });
 
   // Takes back a message's thread as the parent asking, with their permissions.

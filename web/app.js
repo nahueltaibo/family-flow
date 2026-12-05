@@ -767,6 +767,8 @@ function describe(entry) {
     case 'event.updated': return `${actor} changed “${target}”`;
     case 'event.skipped': return `${actor} removed “${target}” on ${dayName(entry.detail?.date)} only`;
     case 'event.deleted': return `${actor} deleted “${target}”`;
+    case 'fact.remembered': return `${actor} remembered “${target}”`;
+    case 'fact.forgotten': return `${actor} forgot “${target}”`;
     case 'feed.added': return `${actor} added the calendar link “${target}”`;
     case 'feed.removed': return `${actor} removed the calendar link “${target}”`;
     case 'household.location': return `${actor} set the town to ${entry.detail?.name}`;

@@ -25,7 +25,7 @@ function copyButton(text) {
 }
 
 export async function claudePanel(ctx) {
-  const [{ tokens }, mail, { messages }] = await Promise.all([api('/agent/tokens'), api('/mail/settings'), api('/mail')]);
+  const [{ tokens }, mail, { messages }, { facts }] = await Promise.all([api('/agent/tokens'), api('/mail/settings'), api('/mail'), api('/mail/facts')]);
   const admin = ctx.state.member.role === 'admin';
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const command = (token) => `claude mcp add --transport http family-flow ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
@@ -67,7 +67,35 @@ export async function claudePanel(ctx) {
     list,
     ctx.form === 'claude' ? connectForm(ctx, admin) : h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm('claude') }, 'Connect Claude'),
     error,
-    mailSection(ctx, mail, messages));
+    mailSection(ctx, mail, messages),
+    memorySection(ctx, facts));
+}
+
+/** What Claude learned from the family's emails. It reads these with every new email; a parent removes a wrong one. */
+function memorySection(ctx, facts) {
+  const error = h('p', { class: 'error', role: 'alert', hidden: true });
+  const remove = (f) => async (e) => {
+    if (!confirm(`Forget “${f.text}”? Claude won’t use it for new emails.`)) return;
+    e.currentTarget.disabled = true;
+    try {
+      await api(`/mail/facts/${f.id}`, { method: 'DELETE' });
+      await ctx.refresh();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+  };
+  return h('section', { class: 'mail', 'aria-label': 'What Claude remembers' },
+    h('h3', {}, 'What Claude remembers'),
+    h('p', { class: 'muted small' }, facts.length
+      ? 'Learned from your emails, and used to read new ones. Tell it in an email when something changes, or remove it here.'
+      : 'Nothing yet. Claude keeps lasting facts from your emails here, like which school each kid goes to, and uses them to read new ones.'),
+    facts.map((f) => h('div', { class: 'item' },
+      h('div', { class: 'grow' },
+        h('span', { class: 'block' }, f.text),
+        h('span', { class: 'muted small block' }, [f.from && `From ${f.from}’s email`, timeAgo(f.at)].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn', type: 'button', 'aria-label': `Forget: ${f.text}`, onclick: remove(f) }, 'Forget'))),
+    error);
 }
 
 const STATUS = { done: 'Done', nothing: 'Nothing to do', undone: 'Undo', failed: 'Couldn’t read it' };

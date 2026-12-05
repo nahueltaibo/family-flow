@@ -106,7 +106,8 @@ test('a family member’s email becomes actions done as them, with a reply', asy
   // Claude was told who sent it, and offered only email's actions.
   assert.match(f.asked[0].system, /The sender is Nahuel \(admin\)/);
   const offered = f.asked[0].schema.properties.actions.items.anyOf.map((a) => a.properties.action.const);
-  assert.ok(offered.includes('add_routine') && !offered.includes('delete_routine') && !offered.includes('update_event'));
+  // An event already there is changed, not added twice; routines are never removed by email.
+  assert.ok(offered.includes('add_routine') && offered.includes('update_event') && !offered.includes('delete_routine'));
   assert.ok(!offered.some((name) => /list/.test(name)));
 
   const log = (await admin.get('/api/v1/audit')).json().entries.filter((e) => e.actor.type === 'ai');
@@ -369,4 +370,163 @@ test('an address confirmed in two families does nothing, and says why', async ()
   assert.equal(f.asked.length, 0);
   assert.match(f.sent[0].text, /more than one family/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mail_log').get().n, 0);
+});
+
+// --- The calendar Claude checks, and what it remembers -------------------------------
+
+/** One email through the agent, with Claude answering `answer`. */
+async function mailOnce(app, answer, { id, ...rest } = {}) {
+  const f = fakes([answer]);
+  f.put(email({ id: id ?? `<${Math.random().toString(36).slice(2)}@example.org>`, ...rest }));
+  await runOnce(app, f.deps);
+  return f;
+}
+
+test('Claude sees the calendar ahead, family events by id and calendar links read-only, and nothing past', async () => {
+  const { app, db, admin, adminId } = await family();
+  const dentist = (await admin.post('/api/v1/events', { title: 'Dentist', allDay: false, startDate: '2026-11-26', startTime: '09:00', endDate: '2026-11-26', endTime: '10:00', location: 'Oak St', memberIds: [adminId] })).json().event;
+  await admin.post('/api/v1/events', { title: 'Piano', allDay: false, startDate: '2026-11-02', startTime: '17:00', endDate: '2026-11-02', endTime: '18:00', repeat: { freq: 'weekly', byday: ['MO'] } });
+  await admin.post('/api/v1/events', { title: 'Last week’s fair', allDay: true, startDate: '2026-11-16', endDate: '2026-11-16' });
+  db.prepare("INSERT INTO feeds (id, household_id, name, url, color, created_at) VALUES ('f1', ?, 'School', 'https://example.org/s.ics', '#000000', '2026-11-01')").run(app.db.prepare('SELECT household_id FROM members WHERE id = ?').get(adminId).household_id);
+  db.prepare("INSERT INTO feed_events (feed_id, uid, title, all_day, start, end) VALUES ('f1', 'u1', 'PA Day', 1, '2026-11-27', '2026-11-28')").run();
+
+  const f = await mailOnce(app, { actions: [] });
+  const { system } = f.asked[0];
+  assert.match(system, new RegExp(`- ${dentist.id}, 2026-11-26 09:00–10:00, Dentist, at Oak St, for Nahuel`));
+  // A repeating event shows once, from its next date, with its rule.
+  assert.match(system, /, 2026-11-23 17:00–18:00, Piano, for everyone, repeats \(FREQ=WEEKLY;BYDAY=MO\)/);
+  assert.equal(system.match(/Piano/g).length, 1);
+  assert.match(system, /- calendar link, 2026-11-27, PA Day/);
+  assert.doesNotMatch(system, /Last week’s fair/);
+  assert.match(system, /What earlier emails taught you about this family[^\n]*\nNothing yet\./);
+});
+
+test('an event already on the calendar isn’t added again, even when Claude proposes it', async () => {
+  const { app, admin, adminId, kid } = await family();
+  await admin.post('/api/v1/events', { ...eventArgs, title: 'Swim Lesson – Ultra Swim 4', memberIds: [kid.id] });
+  const f = await mailOnce(app, { actions: [
+    // The same lesson, worded and capitalised differently, half an hour off: a duplicate.
+    { action: 'add_event', args: { ...eventArgs, title: 'SWIM LESSON', startTime: '16:30', endTime: '17:30' } },
+    // The same words for someone else, or at night, are a different event.
+    { action: 'add_event', args: { ...eventArgs, title: 'Swim lesson', memberIds: [adminId] } },
+    { action: 'add_event', args: { ...eventArgs, startTime: '19:00', endTime: '20:00' } },
+  ] });
+  assert.match(f.sent[0].text, /Already on the calendar: Swim Lesson – Ultra Swim 4, 2026-11-24\. Not added again\./);
+  const added = (await admin.get('/api/v1/events?from=2026-11-24&to=2026-11-24')).json().occurrences
+    .map((e) => [e.title, e.start, e.memberIds.join()]).sort((a, b) => a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]));
+  assert.deepEqual(added, [
+    ['Swim Lesson – Ultra Swim 4', '2026-11-24T21:00:00.000Z', kid.id],
+    ['Swim lesson', '2026-11-24T21:00:00.000Z', adminId],
+    ['Swim lesson', '2026-11-25T00:00:00.000Z', ''],
+  ].sort((a, b) => a[1].localeCompare(b[1]) || a[2].localeCompare(b[2])));
+});
+
+test('a calendar link’s event counts too, and an all-day one never matches a timed one', async () => {
+  const { app, db, admin, adminId } = await family();
+  const householdId = db.prepare('SELECT household_id FROM members WHERE id = ?').get(adminId).household_id;
+  db.prepare("INSERT INTO feeds (id, household_id, name, url, color, created_at) VALUES ('f1', ?, 'School', 'https://example.org/s.ics', '#000000', '2026-11-01')").run(householdId);
+  db.prepare("INSERT INTO feed_events (feed_id, uid, title, all_day, start, end) VALUES ('f1', 'u1', 'Pizza day', 1, '2026-11-25', '2026-11-26')").run();
+  const f = await mailOnce(app, { actions: [
+    { action: 'add_event', args: { title: 'Pizza Day!', allDay: true, startDate: '2026-11-25', endDate: '2026-11-25' } },
+    { action: 'add_event', args: { title: 'Pizza day', allDay: false, startDate: '2026-11-25', startTime: '12:00', endDate: '2026-11-25', endTime: '13:00' } },
+  ] });
+  assert.match(f.sent[0].text, /Already on the calendar: Pizza day, 2026-11-25/);
+  const family_ = (await admin.get('/api/v1/events?from=2026-11-25&to=2026-11-25')).json().occurrences.filter((o) => o.source === 'family');
+  assert.deepEqual(family_.map((o) => o.allDay), [false]);
+});
+
+test('an email that changes an event updates it instead of adding another; undo puts it back', async () => {
+  const { app, admin } = await family();
+  const swim = (await admin.post('/api/v1/events', eventArgs)).json().event;
+  const f = fakes([
+    { actions: [{ action: 'update_event', args: { id: swim.id, startTime: '17:00', endTime: '18:00', location: 'Lakeside Pool' } }] },
+    // A reply in the same thread can't delete what was there before it.
+    { actions: [{ action: 'delete_event', args: { id: swim.id } }] },
+  ]);
+  f.put(email({ id: '<c1@example.org>', body: 'Swim moved to 5pm at Lakeside' }));
+  await runOnce(app, f.deps);
+  assert.match(f.sent[0].text, /Changed: Swim lesson \(startTime, endTime, location\)/);
+  let event = (await admin.get(`/api/v1/events/${swim.id}`)).json().event;
+  assert.deepEqual([event.startTime, event.location], ['17:00', 'Lakeside Pool']);
+
+  f.put(email({ id: '<c2@example.org>', subject: 'Re: Swim', body: 'Actually drop it', inReplyTo: '<c1@example.org>', references: '<c1@example.org>' }));
+  await runOnce(app, f.deps);
+  assert.match(f.sent[1].text, /email can only remove what this thread added/);
+
+  f.put(email({ id: '<c3@example.org>', subject: 'Re: Swim', body: 'undo', inReplyTo: '<c2@example.org>', references: '<c1@example.org> <c2@example.org>' }));
+  await runOnce(app, f.deps);
+  assert.match(f.sent[2].text, /Took back: Changed: Swim lesson/);
+  event = (await admin.get(`/api/v1/events/${swim.id}`)).json().event;
+  assert.deepEqual([event.startTime, event.endTime, event.location], ['16:00', '17:00', null]);
+});
+
+test('changing an event that isn’t there, or another family’s, is skipped', async () => {
+  const { app } = await family();
+  const f = await mailOnce(app, { actions: [{ action: 'update_event', args: { id: 'nope', title: 'Hacked' } }] });
+  assert.match(f.sent[0].text, /Skipped update_event: No such event/);
+});
+
+test('Claude remembers facts from an email and reads them with the next one', async () => {
+  const { app, admin } = await family();
+  const first = await mailOnce(app, { actions: [], remember: ['Robin goes to St. Benedict CS, grade 3.', '  Robin goes to St. Benedict CS, grade 3. '] });
+  assert.match(first.sent[0].text, /Remembered: Robin goes to St\. Benedict CS, grade 3\./);
+  assert.equal(first.sent[0].text.match(/Remembered/g).length, 1, 'the same fact twice is kept once');
+  const [fact] = (await admin.get('/api/v1/mail/facts')).json().facts;
+  assert.deepEqual([fact.text, fact.from], ['Robin goes to St. Benedict CS, grade 3.', 'Nahuel']);
+
+  // The next email sees it, and can correct it.
+  const second = await mailOnce(app, (args) => {
+    assert.match(args.system, new RegExp(`- ${fact.id}, Robin goes to St\\. Benedict CS, grade 3\\.`));
+    return { actions: [], forget: [fact.id, 'not-ours'], remember: ['Robin goes to St. Benedict CS, grade 4.'] };
+  });
+  assert.match(second.sent[0].text, /Forgot: Robin goes to St\. Benedict CS, grade 3\./);
+  assert.deepEqual((await admin.get('/api/v1/mail/facts')).json().facts.map((x) => x.text), ['Robin goes to St. Benedict CS, grade 4.']);
+  const log = (await admin.get('/api/v1/audit')).json().entries.filter((e) => e.action.startsWith('fact.'));
+  assert.deepEqual(log.map((e) => [e.action, e.actor.name]), [['fact.remembered', 'Claude, for Nahuel (email)'], ['fact.forgotten', 'Claude, for Nahuel (email)'], ['fact.remembered', 'Claude, for Nahuel (email)']]);
+});
+
+test('undo takes back what an email taught, and brings back what it forgot', async () => {
+  const { app, admin } = await family();
+  const f = fakes([
+    { actions: [], remember: ['Grandma Mirta is Nahuel’s mother.'] },
+    (args) => ({ actions: [], forget: [args.system.match(/- ([0-9a-f-]{36}), Grandma/)[1]], remember: ['Grandma Mirta lives in Toronto.'] }),
+  ]);
+  f.put(email({ id: '<g1@example.org>' }));
+  await runOnce(app, f.deps);
+  f.put(email({ id: '<g2@example.org>', subject: 'Grandma' }));
+  await runOnce(app, f.deps);
+  f.put(email({ id: '<g3@example.org>', subject: 'Re: Grandma', body: 'undo', inReplyTo: '<g2@example.org>', references: '<g2@example.org>' }));
+  await runOnce(app, f.deps);
+  assert.match(f.sent[2].text, /Took back: Remembered: Grandma Mirta lives in Toronto\./);
+  assert.match(f.sent[2].text, /Took back: Forgot: Grandma Mirta is Nahuel’s mother\./);
+  assert.deepEqual((await admin.get('/api/v1/mail/facts')).json().facts.map((x) => [x.text, x.from]), [['Grandma Mirta is Nahuel’s mother.', 'Nahuel']]);
+});
+
+test('a family’s memory holds 100 facts; past that the sender hears it’s full', async () => {
+  const { app, db, admin } = await family();
+  const { household_id: householdId } = db.prepare("SELECT household_id FROM members WHERE name = 'Nahuel'").get();
+  for (let i = 0; i < 100; i += 1) db.prepare('INSERT INTO mail_facts (id, household_id, text, created_at) VALUES (?, ?, ?, ?)').run(`f${i}`, householdId, `Fact ${i}`, '2026-11-01');
+  const f = await mailOnce(app, { actions: [], remember: ['One more fact.'] });
+  assert.match(f.sent[0].text, /memory for your family is full/);
+  assert.equal((await admin.get('/api/v1/mail/facts')).json().facts.length, 100);
+});
+
+test('parents see and remove what Claude remembers; kids and other families can’t', async () => {
+  const { app, db, admin, kid } = await family();
+  await mailOnce(app, { actions: [], remember: ['Robin plays soccer on Saturdays.'] });
+  const [fact] = (await admin.get('/api/v1/mail/facts')).json().facts;
+  assert.equal((await kid.device.get('/api/v1/mail/facts')).statusCode, 403);
+  assert.equal((await kid.device.delete(`/api/v1/mail/facts/${fact.id}`)).statusCode, 403);
+
+  // Another family's fact looks like it doesn't exist, and never reaches this family's Claude.
+  db.exec(`INSERT INTO households (id, name, timezone, created_at) VALUES ('h2', 'Others', 'America/Toronto', '2026-01-01');
+    INSERT INTO mail_facts (id, household_id, text, created_at) VALUES ('theirs', 'h2', 'Their secret fact.', '2026-11-01');`);
+  assert.equal((await admin.delete('/api/v1/mail/facts/theirs')).statusCode, 404);
+  const f = await mailOnce(app, { actions: [] });
+  assert.doesNotMatch(f.asked[0].system, /Their secret fact/);
+
+  assert.equal((await admin.delete(`/api/v1/mail/facts/${fact.id}`)).statusCode, 204);
+  assert.deepEqual((await admin.get('/api/v1/mail/facts')).json().facts, []);
+  const entry = (await admin.get('/api/v1/audit')).json().entries[0];
+  assert.deepEqual([entry.action, entry.actor.name, entry.target.name], ['fact.forgotten', 'Nahuel', 'Robin plays soccer on Saturdays.']);
 });

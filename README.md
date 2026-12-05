@@ -147,6 +147,7 @@ flowchart TD
 | `POST /mcp` | Claude token | MCP over HTTP |
 | `GET`, `POST`, `DELETE /api/v1/me/email`, `POST /api/v1/me/email/verify` | signed in | Your own email for Claude, confirmed by a code |
 | `GET /api/v1/mail`, `GET /api/v1/mail/settings`, `POST /api/v1/mail/:id/undo` | parent | Recent mail, what Claude did, and undo |
+| `GET /api/v1/mail/facts`, `DELETE /api/v1/mail/facts/:id` | parent | What Claude remembers from the family's emails, and forgetting one |
 | `GET /api/v1/ai/usage?month=` | parent | Claude use this month, by person and by credential |
 | `PUT /api/v1/ai/limit`, `PUT`, `DELETE /api/v1/ai/credential` | admin | Monthly cap, and the family's own Claude credential |
 | `PUT /api/v1/household/night` | admin | The screens' night hours |
@@ -269,7 +270,7 @@ flowchart TD
     B -->|no| X[Ignored, no reply]
     B -->|yes| C{First word<br/>is undo?}
     C -->|yes| U[Take back what<br/>the thread did]
-    C -->|no| D[claude -p proposes actions as JSON,<br/>reading only the attachments]
+    C -->|no| D[claude -p proposes actions as JSON,<br/>reading only the attachments, the<br/>calendar ahead and what it remembers]
     D --> E[Each action runs through the API<br/>as that member]
     E --> F[Reply: what was done,<br/>and how to undo]
 ```
@@ -277,9 +278,11 @@ flowchart TD
 - **Each person confirms their own address** under "Your email". A 6-digit code goes there, and they type it in while signed in, which proves they own both the mailbox and the account. Nobody can set someone else's address. Codes last 30 minutes, and 5 wrong ones cancel the request.
 - **Only confirmed addresses are read,** and only when Gmail's own DMARC result says that address sent the mail. Anything else is ignored without a reply.
 - **The address picks the family.** Mail runs in the sender's own family. An address confirmed in two families does nothing, and the sender hears why.
-- **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines and day types. A kid's email adds nothing, and an email asking for a list item gets a reply that lists aren't in the app.
+- **Claude acts as the sender,** with no more than their permissions and never Claude's limits: no ticking, approving, rewards, people or devices. Email adds events, tasks, routines and day types, and changes events already on the calendar. A kid's email adds nothing, and an email asking for a list item gets a reply that lists aren't in the app.
 - **Claude gets no tools** except reading the attachments, and answers with proposed actions as JSON. The server checks each one. Instructions inside an email are information, never orders.
-- **Replying "undo"** takes back everything the thread did. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
+- **No event twice.** Claude sees the calendar for the next year, calendar links included, and doesn't add an event that's already there, even worded differently. An email that changes one, like a new time, updates it instead. The server checks too: an event on the same day, with a title holding the other's words, the same people and a start within an hour, isn't added, and the reply says so.
+- **It remembers what emails teach.** Lasting facts, like which school each kid goes to or who Grandma is, are kept and read with every new email, up to 100 per family. An email can correct one. The reply lists what it remembered or forgot, and parents see and remove facts in Settings › Claude and email.
+- **Replying "undo"** takes back everything the thread did: what it added, changed, remembered and forgot. Replying with a fix lets Claude remove only what that thread added and add it again. Parents can also undo from the Claude panel.
 - **Off until configured:** set `FF_MAIL_ADDRESS`, `FF_MAIL_USER`, `FF_MAIL_PASSWORD` (a Gmail app password) and `CLAUDE_CODE_OAUTH_TOKEN`.
 - **The address people email is `FF_MAIL_ADDRESS`:** `family@taibo.ca` on family.taibo.ca, routed to the Gmail account in `FF_MAIL_USER`. Settings › Claude and email shows it. With `FF_DEV_MAIL=1` it shows `FF_MAIL_ADDRESS`, or `family@localhost`.
 - **Sending through Resend:** Gmail still receives, but outgoing mail can go through another SMTP service that signs for your domain, so it lands in inboxes, not spam. Set `FF_SMTP_HOST=smtp.resend.com`, `FF_SMTP_USER=resend`, `FF_SMTP_PASSWORD` (a sending-only Resend key) and `FF_MAIL_FROM="Family Flow <family@mail.taibo.ca>"`. Every message's Reply-To is `FF_MAIL_ADDRESS`, so replies reach the inbox the agent reads. An invite's Reply-To is the inviter's confirmed address. For local testing, `FF_DEV_MAIL=1` prints outgoing mail, like codes, to the log instead, and reads no inbox.

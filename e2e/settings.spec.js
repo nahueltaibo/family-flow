@@ -1,4 +1,7 @@
-import { call, ensureMember, expect, openSection, openSettings, test } from './fixtures.js';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FAMILY, call, ensureMember, expect, openSection, openSettings, test } from './fixtures.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 
@@ -127,6 +130,34 @@ test.describe('on a phone', () => {
     await page.getByRole('link', { name: '‹ Settings' }).click();
     await expect(page.locator('.plist')).toBeVisible();
   });
+});
+
+/** Puts a fact in the test family's memory, as the mail agent would after an email. Mail needs Claude, which e2e doesn't run. */
+function rememberFact(text) {
+  const db = new DatabaseSync(path.join(tmpdir(), `ff-e2e-${process.env.E2E_PORT ?? 18090}`, 'family-flow.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const id = `e2e-${Date.now()}`;
+  db.prepare('INSERT INTO mail_facts (id, household_id, text, created_at) SELECT ?, id, ?, ? FROM households WHERE name = ?').run(id, text, new Date().toISOString(), FAMILY);
+  db.close();
+  return id;
+}
+
+test('a parent sees what Claude remembers from emails, and makes it forget one', async ({ page, devices, admin }) => {
+  const fact = 'Juniper goes to Maple Grove PS, grade 2.';
+  rememberFact(fact);
+  const quinn = await ensureMember(admin, { name: 'Quinn', role: 'parent', pin: '2591' });
+  const laptop = await devices.as(quinn);
+  await laptop.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Claude and email' }).click();
+  const memory = laptop.getByRole('region', { name: 'What Claude remembers' });
+  await expect(memory).toContainText(fact);
+  await expect(memory).toContainText('Learned from your emails');
+  await memory.getByRole('button', { name: `Forget: ${fact}` }).click();
+  await expect(memory).not.toContainText(fact);
+
+  // It shows in Activity under the parent's name.
+  await page.goto('/');
+  await openSection(page, 'Activity');
+  await expect(page.getByText(`Quinn forgot “${fact}”`)).toBeVisible();
 });
 
 test('Connect Claude makes a token, shows its command once, and Disconnect removes it', async ({ page, admin, devices }) => {

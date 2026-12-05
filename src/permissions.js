@@ -29,6 +29,8 @@ export const ACTIONS = {
   'actions.read': ['admin', 'parent', 'kid'],
   'agent.tokens': ['admin', 'parent'],
   'mail.read': ['admin', 'parent'],
+  // What the mail agent remembers about the family.
+  'mail.manage': ['admin', 'parent'],
   'ai.usage': ['admin', 'parent'],
   'ai.manage': ['admin'],
   // Also needs members.super_admin: see allowed(). Server-wide, never another family's records.
