@@ -1,5 +1,8 @@
 // The server address is baked in at build time: -PfamilyFlowUrl=https://... to change it.
 val familyFlowUrl = (findProperty("familyFlowUrl") as String?) ?: "https://family.taibo.ca"
+// Where the app looks for updates: the latest release of the public releases repo.
+val updateFeed = (findProperty("updateFeed") as String?)
+    ?: "https://api.github.com/repos/nahueltaibo/family-flow-releases/releases/latest"
 val webIcons = rootDir.resolve("../web/icons")
 val generatedRes = layout.buildDirectory.dir("generated/icons/res")
 
@@ -39,6 +42,7 @@ android {
         versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()
         versionName = (findProperty("versionName") as String?) ?: "1.0"
         buildConfigField("String", "FAMILY_FLOW_URL", "\"$familyFlowUrl\"")
+        buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
         for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
             buildConfigField("String", "FIREBASE_$key", "\"${firebase[key] ?: ""}\"")
         }
@@ -98,4 +102,8 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     // The page talks to the app through a message listener that only Family Flow's own address gets.
     implementation("androidx.webkit:webkit:1.18.0")
+
+    // Android's own org.json is a stub in unit tests; the real one reads the feed there.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

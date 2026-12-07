@@ -24,6 +24,7 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 - **Shows a "Can't reach Family Flow" page** with Try again when the server's away.
 - **Follows the system's light or dark mode.**
 - **Notifications through Firebase:** see below.
+- **Updates itself** from the public releases repo: see [Updates](#updates).
 
 ## Notifications
 
@@ -58,6 +59,42 @@ The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-
 The [Android workflow](../.github/workflows/android.yml) builds it on every PR that touches `android/` or `web/icons/`, and uploads the APK as the `family-flow-android` artifact. Set the repository variable `FAMILY_FLOW_URL` to change the address it bakes in.
 
 Every release that [CI](../.github/workflows/ci.yml) makes on main also carries the APK as `family-flow.apk`. A release that doesn't touch `android/` or `web/icons/` copies the previous release's APK instead of building one, so it keeps that version. After changing `FAMILY_FLOW_URL` or the signing secrets, run the Android workflow by hand with the newest tag. The newest one is always at `https://github.com/nahueltaibo/family-flow/releases/latest/download/family-flow.apk`. The repo is private, so a phone needs to be signed in to GitHub to download it.
+
+## Updates
+
+The app checks for a new version 15 seconds after it starts and every 6 hours while it runs. When there is one, it shows a notification and a strip above the page with **Update**. Update downloads the APK and hands it to Android's installer.
+
+- **Where it looks:** the latest release of the public repo [`nahueltaibo/family-flow-releases`](https://github.com/nahueltaibo/family-flow-releases). This repo is private, so the app can't read its releases without a token, and a token in an APK isn't secret. The public repo holds only the release-signed APKs.
+- **Which version is newer:** a release's tag gives its versionCode the same way the [Android workflow](../.github/workflows/android.yml) does (v0.1.79 is 1001079). Builds that didn't come from a tag, like a PR artifact or a local build, don't check.
+- **What it refuses:** before installing, the app checks the download is Family Flow and newer than itself. Android then checks it's signed with the same key.
+- **The first time,** Android asks to allow Family Flow to "Install unknown apps". The app opens that setting and carries on when you come back. Android 11 and older also ask to confirm every update. On 12 and later, after the first one, updates install without asking. Play Protect may ask to scan the APK.
+- **On a kid's supervised device,** Family Link may not let the app install apps. Then updates go through `adb install -r` as before.
+
+### Set up the releases repo (once)
+
+1. Create the public repo `family-flow-releases` with a README, so it has a branch to tag.
+2. Make a fine-grained personal access token with access to that repo only, and the **Contents: Read and write** permission.
+3. Save it as the repository secret `RELEASES_TOKEN` in this repo.
+
+From then on, each release that builds the APK with the release key also publishes it there as `family-flow.apk`. A release that reuses the last APK publishes nothing, so the latest release there is always the newest build. Without the secret, that step is skipped. To publish the current version right away, run the Android workflow by hand with the newest tag.
+
+### Try an update without publishing
+
+A debug build reads its feed address from `files/update-feed` when that file exists, and `file://` addresses work. So a test feed can live on the device:
+
+```bash
+# Three builds that differ only in versionCode (each over 1000000, like a release).
+for n in 0 1 2; do ./gradlew assembleDebug -PversionCode=200000$n -PversionName=test-$n && cp app/build/outputs/apk/debug/app-debug.apk ff-$n.apk; done
+adb install ff-0.apk
+dir=/sdcard/Android/data/ca.taibo.familyflow/files/update
+adb shell mkdir -p $dir
+adb push ff-1.apk $dir/
+echo '{"tag_name":"v1.0.1","assets":[{"name":"ff-1.apk","size":'$(stat -c%s ff-1.apk)',"browser_download_url":"file://'$dir'/ff-1.apk"}]}' > latest.json
+adb push latest.json $dir/
+adb shell run-as ca.taibo.familyflow sh -c "'echo file://$dir/latest.json > files/update-feed'"
+```
+
+Restart the app and the banner shows within 15 seconds. Tag `v1.0.1` reads as 2001001, so it's newer than 2000000. Repeat with `ff-2.apk` and `v1.0.2` for a second update. `adb shell screenrecord /sdcard/update.mp4` records it.
 
 ## Sign it
 
@@ -102,8 +139,8 @@ Then tidy up:
 
 Last, in Family Link: open the kid, then **Screen time**, then **App limits**, find **Family Flow**, and pick **Always allowed**.
 
-An update is the same `adb install -r family-flow.apk`, signed with the same key.
+After that the app updates itself, if Family Link lets it install apps. If not, an update is the same `adb install -r family-flow.apk`, signed with the same key.
 
 ## Put it on your own phone
 
-No `adb` needed. Open the latest release on the phone, download `family-flow.apk`, and open it. Android asks once to let the browser install apps. A later release installs over the top, as long as both were signed with the release key.
+No `adb` needed. Download [`family-flow.apk`](https://github.com/nahueltaibo/family-flow-releases/releases/latest/download/family-flow.apk) from the public releases repo on the phone, and open it. Android asks once to let the browser install apps. After that the app updates itself.
