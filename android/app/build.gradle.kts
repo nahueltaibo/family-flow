@@ -21,6 +21,11 @@ val firebase: Map<String, String> = if (!googleServices.exists()) emptyMap() els
     )
 }
 
+// Updates come from the latest release of a public repo that only holds release APKs,
+// since the source repo is private. A build from a release tag checks on its own.
+val updateRepo = (findProperty("updateRepo") as String?) ?: "nahueltaibo/family-flow-releases"
+val releaseTag = (findProperty("releaseTag") as String?).orEmpty()
+
 // Signing comes from the environment so no key or password lives in the repo.
 val keystorePath: String? = System.getenv("FF_KEYSTORE_FILE")
 
@@ -39,6 +44,8 @@ android {
         versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()
         versionName = (findProperty("versionName") as String?) ?: "1.0"
         buildConfigField("String", "FAMILY_FLOW_URL", "\"$familyFlowUrl\"")
+        buildConfigField("String", "UPDATE_FEED", "\"https://api.github.com/repos/$updateRepo/releases/latest\"")
+        buildConfigField("boolean", "UPDATE_AUTO", (releaseTag.isNotEmpty()).toString())
         for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
             buildConfigField("String", "FIREBASE_$key", "\"${firebase[key] ?: ""}\"")
         }
@@ -98,4 +105,8 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     // The page talks to the app through a message listener that only Family Flow's own address gets.
     implementation("androidx.webkit:webkit:1.18.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in local unit tests; this is the real one.
+    testImplementation("org.json:json:20250517")
 }

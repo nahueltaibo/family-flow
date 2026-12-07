@@ -1,3 +1,4 @@
+import { appUpdatesPanel } from './app-updates.js';
 import { ask, inApp } from './bridge.js';
 import { api, h, timeAgo } from './dom.js';
 
@@ -200,5 +201,7 @@ export async function notificationsPage(ctx, data) {
     settings.push(h('label', { class: 'row small' }, box, 'Email me the evening summary (to a confirmed address)'));
   }
   if (me.role === 'admin') settings.push(h('p', { class: 'muted small' }, `The summary goes out at ${data.summaryTime}. Change the time in Settings › Home and schedule.`));
-  return [latest, h('section', { class: 'panel', 'aria-label': 'Notification settings' }, h('h2', {}, 'Settings'), h('div', { class: 'notice-settings' }, settings))];
+  const settingsPanel = h('section', { class: 'panel', 'aria-label': 'Notification settings' }, h('h2', {}, 'Settings'), h('div', { class: 'notice-settings' }, settings));
+  const updates = await appUpdatesPanel();
+  return updates ? [latest, settingsPanel, updates] : [latest, settingsPanel];
 }

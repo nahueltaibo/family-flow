@@ -11,9 +11,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Html;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
-import android.widget.FrameLayout;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -31,6 +36,9 @@ import com.google.firebase.messaging.FirebaseMessaging;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import ca.taibo.familyflow.update.AppUpdates;
+import ca.taibo.familyflow.update.Updater;
+
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -39,7 +47,8 @@ import java.util.regex.Pattern;
  * Family Flow in its own app, so Family Link can give it limits apart from Chrome's.
  * Pages on the server's origin, and its Cloudflare Access sign-in, load here.
  * Every other link opens outside the app. The page asks the app for its push
- * token through FamilyFlowApp, which only Family Flow's own address gets.
+ * token and about app updates through FamilyFlowApp, which only Family Flow's own address gets.
+ * A banner above the page says when a newer release is ready to install.
  */
 public class MainActivity extends Activity {
     private static final String OFFLINE_URL = "about:blank#offline";
@@ -54,14 +63,32 @@ public class MainActivity extends Activity {
     private JavaScriptReplyProxy askingReply;
     private int askingId;
 
+    private Updater updater;
+    private final Updater.Listener onUpdate = state -> runOnUiThread(this::showBanner);
+    private LinearLayout banner;
+    private TextView bannerText;
+    private Button bannerAction;
+    /** The release whose banner the person closed; a newer one shows again. */
+    private String dismissedTag;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         web = new WebView(this);
-        FrameLayout root = new FrameLayout(this);
-        root.addView(web);
+        // The banner sits above the page, never over it, so it hides nothing.
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(makeBanner(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         fitSystemBars(root);
+
+        AppUpdates updates = AppUpdates.get(this);
+        updater = updates.updater();
+        updater.addListener(onUpdate);
+        updates.startChecking();
+        showBanner();
+        if (getIntent().getBooleanExtra(AppUpdates.EXTRA_UPDATE, false)) updater.update();
 
         CookieManager.getInstance().setAcceptCookie(true);
         WebSettings settings = web.getSettings();
@@ -91,6 +118,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent.getBooleanExtra(AppUpdates.EXTRA_UPDATE, false)) updater.update();
         String open = sectionToOpen(intent);
         if (open != null) web.loadUrl(home.buildUpon().fragment(open).build().toString());
     }
@@ -100,7 +128,10 @@ public class MainActivity extends Activity {
         return open != null && SECTION.matcher(open).matches() ? open : null;
     }
 
-    /** Answers the page's questions about notifications: "status" and "enable". */
+    /**
+     * Answers the page: "status" and "enable" for notifications, and "app",
+     * "update-check" and "update-install" for this app's version and its updates.
+     */
     private void listenToPage() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         String origin = home.getScheme() + "://" + home.getHost() + (home.getPort() == -1 ? "" : ":" + home.getPort());
@@ -115,7 +146,9 @@ public class MainActivity extends Activity {
             } catch (JSONException e) {
                 return;
             }
-            if (!FamilyFlowApp.pushBuiltIn()) {
+            if (op.startsWith("app") || op.startsWith("update-")) {
+                answerUpdate(reply, id, op);
+            } else if (!FamilyFlowApp.pushBuiltIn()) {
                 answer(reply, id, "This build of the app has no notifications.", null);
             } else if ("status".equals(op)) {
                 sendStatus(reply, id);
@@ -131,6 +164,140 @@ public class MainActivity extends Activity {
                 answer(reply, id, "Unknown question: " + op, null);
             }
         });
+    }
+
+    // --- Updates ----------------------------------------------------------------
+
+    private void answerUpdate(JavaScriptReplyProxy reply, int id, String op) {
+        switch (op) {
+            case "app":
+                answer(reply, id, null, appStatus(updater.state()));
+                break;
+            case "update-install":
+                dismissedTag = null;
+                updater.update();
+                answer(reply, id, null, appStatus(updater.state()));
+                break;
+            case "update-check":
+                // Answers once the check is done, or right away while an update is running.
+                Updater.Status now = updater.state().status;
+                if (now == Updater.Status.DOWNLOADING || now == Updater.Status.INSTALLING) {
+                    answer(reply, id, null, appStatus(updater.state()));
+                    break;
+                }
+                Updater.Listener[] done = new Updater.Listener[1];
+                done[0] = state -> {
+                    if (state.status == Updater.Status.CHECKING) return;
+                    updater.removeListener(done[0]);
+                    runOnUiThread(() -> answer(reply, id, null, appStatus(state)));
+                };
+                updater.addListener(done[0]);
+                updater.check();
+                break;
+            default:
+                answer(reply, id, "Unknown question: " + op, null);
+        }
+    }
+
+    private static JSONObject appStatus(Updater.State state) {
+        JSONObject update = new JSONObject();
+        JSONObject out = new JSONObject();
+        try {
+            update.put("status", state.status.name().toLowerCase(java.util.Locale.ROOT))
+                    .put("waitingForPermission", state.waitingForPermission);
+            if (state.release != null) update.put("version", state.release.version());
+            if (state.error != null) update.put("error", state.error);
+            if (state.status == Updater.Status.DOWNLOADING && state.progress >= 0) update.put("progress", (double) state.progress);
+            out.put("version", BuildConfig.VERSION_NAME).put("update", update);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return out;
+    }
+
+    private View makeBanner() {
+        int pad = dp(12);
+        banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.HORIZONTAL);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setPadding(pad, dp(4), dp(4), dp(4));
+        banner.setBackgroundColor(getColor(R.color.theme));
+        banner.setVisibility(View.GONE);
+
+        bannerText = new TextView(this);
+        bannerText.setTextColor(0xffffffff);
+        bannerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        banner.addView(bannerText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        bannerAction = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        bannerAction.setTextColor(0xffffffff);
+        bannerAction.setOnClickListener(v -> {
+            updater.update();
+        });
+        banner.addView(bannerAction);
+
+        Button close = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        close.setText("✕");
+        close.setTextColor(0xffffffff);
+        close.setContentDescription("Close");
+        close.setMinWidth(dp(48));
+        close.setMinimumWidth(dp(48));
+        close.setOnClickListener(v -> {
+            Updater.State state = updater.state();
+            if (state.release != null) dismissedTag = state.release.tag;
+            banner.setVisibility(View.GONE);
+        });
+        banner.addView(close);
+        return banner;
+    }
+
+    /** Shows the banner while a newer release is ready, downloading, installing or failed to install. */
+    private void showBanner() {
+        Updater.State state = updater.state();
+        if (!state.hasUpdate() || state.release.tag.equals(dismissedTag)) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        String version = state.release.version();
+        String text;
+        String action = null;
+        switch (state.status) {
+            case DOWNLOADING:
+                text = state.progress >= 0
+                        ? "Downloading Family Flow " + version + "… " + Math.round(state.progress * 100) + "%"
+                        : "Downloading Family Flow " + version + "…";
+                break;
+            case INSTALLING:
+                text = "Installing Family Flow " + version + "…";
+                break;
+            case FAILED:
+                text = state.error;
+                action = "Try again";
+                break;
+            default:
+                if (state.waitingForPermission) {
+                    text = "Allow Family Flow to install apps, then come back.";
+                    action = "Allow";
+                } else {
+                    text = "Family Flow " + version + " is ready.";
+                    action = "Update";
+                }
+        }
+        bannerText.setText(text);
+        bannerAction.setText(action);
+        bannerAction.setVisibility(action == null ? View.GONE : View.VISIBLE);
+        banner.setVisibility(View.VISIBLE);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Back from "Install unknown apps": install if it's now allowed.
+        updater.onResume();
     }
 
     @Override
@@ -176,7 +343,7 @@ public class MainActivity extends Activity {
     }
 
     // From Android 15, apps draw under the system bars. A WebView ignores its own padding, so pad a parent.
-    private void fitSystemBars(FrameLayout root) {
+    private void fitSystemBars(View root) {
         if (Build.VERSION.SDK_INT < 35) return;
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
@@ -212,6 +379,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        updater.removeListener(onUpdate);
         web.destroy();
         super.onDestroy();
     }

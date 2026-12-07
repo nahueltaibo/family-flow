@@ -24,6 +24,7 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 - **Shows a "Can't reach Family Flow" page** with Try again when the server's away.
 - **Follows the system's light or dark mode.**
 - **Notifications through Firebase:** see below.
+- **Updates itself** from GitHub releases: see [Updates](#updates).
 
 ## Notifications
 
@@ -43,6 +44,42 @@ Done for family.taibo.ca: Firebase lives in the `family-calendar-512905` Google 
 2. Add an Android app with the package name `ca.taibo.familyflow`. Download `google-services.json`. It holds an API key, which the repo's credential check refuses, so it never goes in git: save it as the repository secret `ANDROID_GOOGLE_SERVICES_JSON`, which the [Android workflow](../.github/workflows/android.yml) writes to `app/google-services.json` before building. For a local build, put the file there yourself; git ignores it. Restrict its API key to the Firebase Installations and FCM Registration APIs.
 3. In Project settings, Service accounts, choose **Generate new private key**. Keep the file in your password manager, never in the repo.
 4. Give it to the server: `fly secrets set FF_FCM_SERVICE_ACCOUNT="$(cat the-key.json)"`. That restarts the app with push on.
+
+## Updates
+
+The app installs its own new versions, so after the first install nobody needs `adb` or a download again.
+
+- **Where it looks:** `https://api.github.com/repos/nahueltaibo/family-flow-releases/releases/latest`, with no sign-in. The source repo is private, so its releases need a token; `family-flow-releases` is a public repo that only holds the release-signed APKs.
+- **When:** 15 seconds after the app opens and every 6 hours while it runs, for a build made from a release tag. Other builds only check when asked.
+- **Newer means a higher versionCode.** A tag `vX.Y.Z` maps to `X*1000000 + Y*1000 + Z + 1000000`, the same sum the [Android workflow](../.github/workflows/android.yml) builds with. Drafts and prereleases are skipped.
+- **What it shows:** a bar above the page ("Family Flow 0.1.80 is ready." with Update and ✕), a notification with an Update button, and an **App updates** panel in the Notifications tab with the version and a Check for updates button. The page asks the app through the same `FamilyFlowApp` listener as notifications: `app`, `update-check` and `update-install` (`web/app-updates.js`).
+- **Install:** the APK downloads to the app's cache, then goes to Android's `PackageInstaller`. The first time, Android sends the person to **Install unknown apps** to allow Family Flow, and the app carries on when they come back. A failed install keeps the download, so Try again only installs.
+- **Android 12 and later** install the next updates without asking, once the app installed its own update. Android 11 and older confirm every install. Play Protect may ask to scan the APK.
+- **Kids' phones:** Family Link usually blocks **Install unknown apps** on a supervised account, so a kid's phone shows the bar but can't install. Keep updating those with `adb install -r`.
+
+The code is in `app/src/main/java/ca/taibo/familyflow/update/`: `ReleaseFeed` reads GitHub's answer, `Updater` is the state machine (unit-tested in `app/src/test/`), and `AppUpdates` is Android's side. Run the tests with `./gradlew testDebugUnitTest`.
+
+### Set up the releases repo (once)
+
+1. Create a **public** repo `nahueltaibo/family-flow-releases` with a README, so it has a commit to tag.
+2. Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to that one repo only and **Contents: Read and write**.
+3. Save it in this repo as the Actions secret `RELEASES_TOKEN`.
+
+From then on, each release that builds a release-signed APK also publishes it there as `family-flow.apk`. A release that reuses the last APK publishes nothing, so the app never sees a "new" version that is really the old one. Without the token, the workflow warns and skips the step. To use another repo, set the repository variable `RELEASES_REPO`.
+
+### Try an update without publishing
+
+A debug build reads another feed from its `files/update-feed`, and `file://` works:
+
+```bash
+./gradlew assembleDebug -PversionCode=1001000 -PversionName=0.1.0   # install this one
+./gradlew assembleDebug -PversionCode=1001001 -PversionName=0.1.1   # the "update"
+adb push app/build/outputs/apk/debug/app-debug.apk /sdcard/Android/data/ca.taibo.familyflow/files/update/family-flow.apk
+adb push latest.json /sdcard/Android/data/ca.taibo.familyflow/files/update/latest.json
+adb shell run-as ca.taibo.familyflow sh -c 'echo file:///sdcard/Android/data/ca.taibo.familyflow/files/update/latest.json > files/update-feed'
+```
+
+`latest.json` is a release as GitHub sends it, with `"tag_name": "v0.1.1"` and an asset named `family-flow.apk` whose `browser_download_url` is the `file://` path of the APK. Then use Check for updates in the Notifications tab. Both builds must be signed with the same key (two local debug builds are).
 
 ## Build it
 
@@ -106,4 +143,4 @@ An update is the same `adb install -r family-flow.apk`, signed with the same key
 
 ## Put it on your own phone
 
-No `adb` needed. Open the latest release on the phone, download `family-flow.apk`, and open it. Android asks once to let the browser install apps. A later release installs over the top, as long as both were signed with the release key.
+No `adb` needed. Open the latest release on the phone, download `family-flow.apk`, and open it. Android asks once to let the browser install apps. After that the app updates itself: see [Updates](#updates). The newest APK is also at `https://github.com/nahueltaibo/family-flow-releases/releases/latest/download/family-flow.apk`, with no GitHub sign-in.

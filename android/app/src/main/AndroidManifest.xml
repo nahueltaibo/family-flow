@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Installs its own updates from GitHub releases, after the person allows it once. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Cleartext lets a build point at a plain-HTTP address, like http://10.0.2.2:8071 on the emulator. -->
     <application
