@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
-import { fcmSender, loadFcmAccount, notify } from '../src/notify.js';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { fcmSender, loadFcmAccount, notify, pushTopic } from '../src/notify.js';
 import { tick } from '../src/scheduler.js';
 import { addMemberWithDevice, client, fakeClock, joinDevice, setUpFamily, testApp } from './helpers.js';
 
@@ -13,7 +15,7 @@ const sub = (n) => ({ endpoint: `https://push.example.com/send/${n}`, keys: { p2
 async function family({ push, mailer = null, address = '142.250.1.1' } = {}) {
   const clock = fakeClock('2026-11-23T12:45:00Z');
   const sent = [];
-  const pushFn = push ?? (async (s, payload) => { sent.push({ endpoint: s.endpoint, ...payload }); return 'ok'; });
+  const pushFn = push ?? (async (s, payload, options) => { sent.push({ endpoint: s.endpoint, ...payload, ...options }); return 'ok'; });
   const net = { fetch: globalThis.fetch, lookup: async () => [{ address, family: 4 }] };
   const { app, db } = testApp({ now: clock.now, push: pushFn, vapidPublicKey: 'BPUBLIC', mailer, net });
   const { admin, adminId } = await setUpFamily(app);
@@ -49,6 +51,67 @@ test('a task waiting for approval reaches every parent, and the review reaches t
 
   await admin.post('/api/v1/notifications/read');
   assert.equal((await bell(admin)).unread, 0);
+});
+
+test('a desktop push carries when it happened and a topic per kind, so a browser that was off gets the newest only', async () => {
+  const { app, clock, admin, kid, sent } = await family();
+  await admin.post('/api/v1/push/subscriptions', sub(1));
+  const id = await give(admin, kid.id, { needsApproval: true });
+  await kid.device.post(`/api/v1/tasks/${id}/complete`);
+  await app.pendingPushes;
+  assert.deepEqual(sent.map((s) => [s.kind, s.topic, s.at]), [['approval', 'ff-approval', clock.now()]]);
+  assert.equal(pushTopic('a kind/with spaces and a very long name indeed'), 'ff-akindwithspacesandaverylongna');
+  assert.match(pushTopic('x'.repeat(40)), /^[A-Za-z0-9_-]{1,32}$/);
+});
+
+/** Runs the service worker's push handler against a fake notification tray. */
+function worker() {
+  const listeners = {};
+  const tray = [];
+  const registration = {
+    getNotifications: async ({ tag }) => tray.filter((n) => n.tag === tag),
+    showNotification: async (title, options) => {
+      const at = tray.findIndex((n) => n.tag === options.tag);
+      if (at >= 0) tray.splice(at, 1);
+      tray.push({ title, ...options });
+    },
+  };
+  const self = { addEventListener: (type, fn) => { listeners[type] = fn; }, registration, location: { origin: 'https://ff.test' } };
+  const clock = { now: Date.parse('2026-11-23T12:45:00Z') };
+  const context = vm.createContext({ self, caches: {}, fetch: () => {}, URL, Response, Date: { now: () => clock.now } });
+  vm.runInContext(fs.readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8'), context);
+  const push = async (data) => {
+    let done;
+    listeners.push({ data: { json: () => data }, waitUntil: (p) => { done = p; } });
+    await done;
+  };
+  return { tray, push, clock };
+}
+
+test('the worker shows one notification for a burst of pushes, and only pops up for fresh news', async () => {
+  const { tray, push, clock } = worker();
+  await push({ title: 'Robin did “Feed the dog”', body: 'Waiting for your OK.', at: clock.now });
+  assert.equal(tray.length, 1);
+  assert.deepEqual([tray[0].title, tray[0].body, tray[0].renotify, tray[0].silent], ['Robin did “Feed the dog”', 'Waiting for your OK.', true, false]);
+
+  // Thirty more right after: still one notification, counting them, and no more pop-ups.
+  for (let i = 1; i <= 30; i += 1) await push({ title: `Update ${i}`, at: clock.now });
+  assert.equal(tray.length, 1);
+  assert.equal(tray[0].title, 'Family Flow: 31 updates');
+  assert.equal(tray[0].body, 'Update 30\nUpdate 29\nUpdate 28\nUpdate 27\nand 27 more');
+  assert.deepEqual([tray[0].renotify, tray[0].silent], [false, true]);
+
+  // Something new a few minutes later pops up again, on the same notification.
+  clock.now += 5 * 60_000;
+  await push({ title: 'Sam asks for “Pick the movie”', at: clock.now });
+  assert.deepEqual([tray.length, tray[0].title, tray[0].renotify], [1, 'Family Flow: 32 updates', true]);
+
+  // Once it's dismissed, the count starts again; news from hours ago shows quietly.
+  tray.length = 0;
+  await push({ title: 'Old news', at: clock.now - 2 * 3600_000 });
+  assert.deepEqual([tray[0].title, tray[0].renotify, tray[0].silent], ['Old news', false, true]);
+  await push({});
+  assert.equal(tray[0].title, 'Family Flow: 2 updates');
 });
 
 test('reward requests reach parents, and device requests reach admins only', async () => {
