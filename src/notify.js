@@ -36,13 +36,21 @@ export function loadVapidKeys(env, dataDir) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-/** Sends one Web Push message. Resolves to 'ok', or 'gone' when the browser dropped the subscription. */
+/** How long a push waits for a browser that's off before it's dropped: news older than this is stale. */
+export const PUSH_TTL_S = 3 * 3600;
+
+/**
+ * Sends one Web Push message. Resolves to 'ok', or 'gone' when the browser
+ * dropped the subscription. A topic keeps only the newest of its kind waiting
+ * for a browser that's off, so it doesn't wake up to a queue.
+ */
 export function webPushSender(keys, subject) {
-  return async (sub, payload) => {
+  return async (sub, payload, options = {}) => {
     try {
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), {
         vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
-        TTL: 12 * 3600,
+        TTL: PUSH_TTL_S,
+        ...(options.topic ? { topic: options.topic } : {}),
       });
       return 'ok';
     } catch (err) {
@@ -152,6 +160,9 @@ export function tellAboutNewTasks(app, householdId, rows) {
   }
 }
 
+/** The Web Push topic for a kind: up to 32 URL-safe characters, as the spec asks. */
+export const pushTopic = (kind) => `ff-${String(kind).replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 32);
+
 /** Who gets a household-wide notice: 'parents' means admins and parents. */
 export function membersOf(db, householdId, who) {
   if (Array.isArray(who)) return who;
@@ -181,7 +192,7 @@ export function notify(app, { householdId, to, kind, title, body = null, except 
     const subs = app.db.prepare(`SELECT * FROM push_subscriptions WHERE member_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
     pending.push(...subs.map(async (sub) => {
       try {
-        const result = await app.push(sub, { title, body, kind });
+        const result = await app.push(sub, { title, body, kind, at: app.now() }, { topic: pushTopic(kind) });
         if (result === 'gone') app.db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
         else app.db.prepare('UPDATE push_subscriptions SET last_ok_at = ? WHERE id = ?').run(app.nowIso(), sub.id);
       } catch (err) {

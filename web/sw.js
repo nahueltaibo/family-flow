@@ -1,6 +1,6 @@
 // Keeps the app's shell so it opens without a network. Never caches /api:
 // family data and ticks always come from the server, or fail visibly.
-const CACHE = 'family-flow-shell-v16';
+const CACHE = 'family-flow-shell-v17';
 const SHELL = ['/', '/app.js', '/dom.js', '/tasks.js', '/ui.js', '/tokens.css', '/styles.css', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -30,10 +30,40 @@ self.addEventListener('fetch', (event) => {
     .catch(() => caches.match(key).then((hit) => hit ?? Response.error())));
 });
 
+// Every push lands on one notification that it replaces, so a backlog that
+// arrives at once (a laptop waking up, a browser starting) reads as one line
+// with a count instead of a queue of pop-ups. It only pops up again for news
+// that is fresh and when the last pop-up was a while ago.
+const TAG = 'family-flow';
+const FRESH_MS = 10 * 60_000;
+const QUIET_MS = 60_000;
+const LINES = 4;
+
+/** What to show for a push, given the notification already on screen (if any). */
+function merge(previous, data, now) {
+  const at = Number(data.at) || now;
+  const fresh = now - at < FRESH_MS;
+  const items = [{ title: data.title ?? 'Family Flow', body: data.body ?? null }, ...(previous?.items ?? [])];
+  const count = (previous?.count ?? 0) + 1;
+  const alert = fresh && (!previous || now - (previous.alertedAt ?? 0) >= QUIET_MS);
+  const alertedAt = alert ? now : previous?.alertedAt ?? 0;
+  const kept = { items: items.slice(0, LINES), count, alertedAt };
+  if (count === 1) return { title: items[0].title, body: items[0].body ?? undefined, alert, data: kept };
+  const more = count - LINES;
+  const body = [...items.slice(0, LINES).map((i) => i.title), ...(more > 0 ? [`and ${more} more`] : [])].join('\n');
+  return { title: `Family Flow: ${count} updates`, body, alert, data: kept };
+}
+
 self.addEventListener('push', (event) => {
-  const data = event.data?.json() ?? {};
-  event.waitUntil(self.registration.showNotification(data.title ?? 'Family Flow', {
-    body: data.body ?? undefined, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+  let data = {};
+  try { data = event.data?.json() ?? {}; } catch { data = {}; }
+  event.waitUntil(self.registration.getNotifications({ tag: TAG }).then((shown) => {
+    const previous = shown.find((n) => n.data?.items)?.data ?? null;
+    const next = merge(previous, data, Date.now());
+    return self.registration.showNotification(next.title, {
+      body: next.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+      tag: TAG, renotify: next.alert, silent: !next.alert, data: next.data,
+    });
   }));
 });
 
