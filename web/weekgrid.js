@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h, minutesTime } from './dom.js';
 
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -82,7 +82,7 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 80, colorsOf, 
     const col = h('div', { class: `wg-col${day.date === today ? ' today' : ''}`, style: `height:${height}px` },
       day.timed.map((p) => {
         const tall = Math.max(24, y(p.to) - y(p.from) - 2);
-        return block(p.o, `top:${y(p.from)}px;height:${tall}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`, { short: tall < 34, tall: tall >= 56, start: startOf ? startOf(p.o) : hhmm(p.from) });
+        return block(p.o, `top:${y(p.from)}px;height:${tall}px;left:calc(${(p.lane / p.lanes) * 100}% + 2px);width:calc(${100 / p.lanes}% - 4px)`, { short: tall < 34, tall: tall >= 56, start: startOf ? startOf(p.o) : minutesTime(p.from) });
       }),
       day.date === now.date && now.minutes >= startHour * 60 && now.minutes <= endHour * 60 && h('span', { class: 'wg-now', style: `top:${y(now.minutes)}px`, 'aria-hidden': 'true' }));
     if (onSlot) {
@@ -109,7 +109,7 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 80, colorsOf, 
         const a = Math.min(first, last);
         const b = Math.max(first, last) + 30;
         ghost.style.cssText = `top:${y(a)}px;height:${y(b) - y(a)}px`;
-        ghost.textContent = `${hhmm(a)}–${hhmm(b)}`;
+        ghost.textContent = `${minutesTime(a)}–${minutesTime(b)}`;
       };
       paint();
       col.append(ghost);
@@ -135,6 +135,6 @@ export function weekGrid({ from, today, occurrences, tz, hourPx = 80, colorsOf, 
     h('div', { class: 'wg-hours wg-allday-label small muted' }, 'All day'),
     days.map((d) => h('div', { class: 'wg-allday' }, d.allDay.map((o) => block(o, '', { cls: 'wg-chip' })))),
     h('div', { class: 'wg-hours', style: `height:${height}px` },
-      Array.from({ length: endHour - startHour }, (_, i) => h('span', { style: `height:${hourPx}px` }, `${startHour + i}:00`))),
+      Array.from({ length: endHour - startHour }, (_, i) => h('span', { style: `height:${hourPx}px` }, minutesTime((startHour + i) * 60, { short: true })))),
     days.map(column));
 }

@@ -125,11 +125,14 @@ test('the job board says who has a job and who could take one, read-only', async
   const car = await job('Wash the car');
   await job('Rake the leaves', { claim: 'each', reward: { amount: 10 } });
   await job('Sweep the porch', { anyKid: false, memberIds: [sky.id] });
+  await job('Walk the dog', { showAt: '15:30' });
   assert.equal((await robin.device.post(`/api/v1/jobs/${car.id}/take`)).statusCode, 201);
 
   const { jobs } = (await wall.get('/api/v1/display')).json();
   const byTitle = Object.fromEntries(jobs.map((j) => [j.title, j]));
-  assert.deepEqual(Object.keys(byTitle).sort(), ['Rake the leaves', 'Sweep the porch', 'Wash the car']);
+  assert.deepEqual(Object.keys(byTitle).sort(), ['Rake the leaves', 'Sweep the porch', 'Walk the dog', 'Wash the car']);
+  // A job that isn't open yet says when it opens, on a 12-hour clock.
+  assert.deepEqual(byTitle['Walk the dog'].kids.map((k) => k.reason), ['Opens at 3:30 PM', 'Opens at 3:30 PM']);
   assert.deepEqual([byTitle['Wash the car'].holderId, byTitle['Wash the car'].takerIds], [robin.id, []]);
   assert.deepEqual([byTitle['Rake the leaves'].claim, byTitle['Rake the leaves'].takerIds.sort()], ['each', [robin.id, sky.id].sort()]);
   assert.deepEqual(byTitle['Sweep the porch'].takerIds, [sky.id]);

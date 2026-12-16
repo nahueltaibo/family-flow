@@ -1,4 +1,4 @@
-import { api, avatar, guessDeviceName, h, timeAgo, useMembers } from './dom.js';
+import { api, avatar, clockTime, guessDeviceName, h, timeAgo, useMembers } from './dom.js';
 import { calendarPanel } from './calendar.js';
 import { KID_SECTIONS, columnCount, dealColumns, kidRail, menuEmoji, kidTabBar, navOf, parseSection, sectionsFor, sideNav, waitingCount, watchLayout } from './layout.js';
 import { claudePanel } from './claude.js';
@@ -318,7 +318,7 @@ function joinView() {
       h('h2', {}, 'Show this code to an admin'),
       h('p', { class: 'join-code', 'aria-label': `Code ${join.code.split('').join(' ')}` }, `${join.code.slice(0, 3)} ${join.code.slice(3)}`),
       h('p', { class: 'muted' }, `On their own device, an admin opens Settings › Devices, picks Add a device and types it in. Then you sign in here with your PIN.`),
-      h('p', { class: 'muted small' }, `“${join.name}” · the code works until ${new Date(join.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`));
+      h('p', { class: 'muted small' }, `“${join.name}” · the code works until ${clockTime(join.expiresAt)}.`));
   }
   const deviceName = h('input', { required: true, maxLength: 40, value: guessDeviceName() });
   const error = errorLine();

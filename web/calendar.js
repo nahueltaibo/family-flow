@@ -1,4 +1,4 @@
-import { api, h, timeAgo, whereLink } from './dom.js';
+import { api, clockTime, h, timeAgo, whereLink } from './dom.js';
 import { weekGrid } from './weekgrid.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
@@ -106,7 +106,7 @@ function range(today) {
 
 function timeText(o, tz) {
   if (o.allDay) return o.startDate === o.endDate ? 'All day' : `All day, until ${dayLabel(o.endDate)}`;
-  const t = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
+  const t = (iso) => clockTime(iso, tz);
   return `${t(o.start)}–${t(o.end)}`;
 }
 
@@ -241,7 +241,7 @@ function gridFor(ctx, from, today, occurrences, { onSlot, hourPx }) {
     colorsOf: (o) => colorsOf(ctx, o),
     labelOf: (o) => [o.title, timeText(o, tz), who(ctx, o)].filter(Boolean).join(', '),
     timeOf: (o) => timeText(o, tz),
-    startOf: (o) => new Date(o.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }),
+    startOf: (o) => clockTime(o.start, tz),
     dayName: (date, long) => dayLabel(date, long ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', day: 'numeric' }),
     onSlot: onSlot || null,
     onEvent: isParent(ctx) ? (o) => ctx.openForm(`event:${o.eventId}:${occurrenceDate(o)}`) : null,

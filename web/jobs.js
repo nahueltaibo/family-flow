@@ -1,9 +1,9 @@
-import { api, avatar, h } from './dom.js';
+import { api, avatar, clockTime, h } from './dom.js';
 import { closesIn, starsText } from './tasks.js';
 
 export const loadBoard = (memberId) => api(`/jobs?memberId=${encodeURIComponent(memberId)}`);
 
-const clock = (iso, tz) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
+const clock = (iso, tz) => clockTime(iso, tz);
 const CLAIM = { one: 'One kid', each: 'Each kid' };
 
 /** The one line under a job's title. */

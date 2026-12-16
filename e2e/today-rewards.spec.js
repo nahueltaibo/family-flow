@@ -51,7 +51,7 @@ test('a kid’s Today on a tablet: the grid, their stars in the well, and no Sav
   await addJob(admin, [piper], 'Feed the fish', { stars: 4, requiredFirst: false });
   const kid = await devices.as(piper, { viewport: { width: 1280, height: 800 } });
   const well = kid.getByRole('complementary', { name: 'Now' });
-  await expect(well.locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
+  await expect(well.locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2} (AM|PM)$/);
   const stars = well.getByRole('region', { name: 'My stars' });
   await expect(stars).toContainText(/★ \d+/);
   await expect(kid.getByRole('heading', { name: /^(Morning|Afternoon|Evening), Piper$/ })).toBeVisible();

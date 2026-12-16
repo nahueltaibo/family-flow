@@ -1,4 +1,4 @@
-import { api, h, whereLink } from './dom.js';
+import { api, clockTime, h, whereLink } from './dom.js';
 
 const WEATHER_ICON = { sun: '☀️', partly: '⛅', cloud: '☁️', rain: '🌧️', snow: '🌨️', storm: '⛈️' };
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -47,7 +47,7 @@ export async function weekStrip(ctx, { onlyFor = null, plain = false } = {}) {
     api('/weather').catch(() => ({ days: {} })),
     api(`/days?from=${today}&to=${to}`).catch(() => ({ days: [] })),
   ]);
-  const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
+  const time = (iso) => clockTime(iso, tz);
   const colorOf = (o) => (o.source === 'feed' ? o.color : ctx.state.members.find((m) => m.id === o.memberIds[0])?.color ?? 'var(--accent)');
   const mine = (o) => !onlyFor || o.source === 'feed' || !o.memberIds.length || o.memberIds.includes(onlyFor);
   const now = Date.now();
