@@ -16,7 +16,8 @@ const rangeQuery = {
   type: 'object', required: ['from', 'to'], additionalProperties: false,
   properties: { from: { type: 'string', maxLength: 10 }, to: { type: 'string', maxLength: 10 } },
 };
-const clock = (iso, tz) => new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/^0(\d)/, '$1');
+// The screen reads a 12-hour clock, like the rest of the app: "Opens at 3:30 PM".
+const clock = (iso, tz) => new Date(iso).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ');
 
 /** A day's label, as the app's day cards write it: the family's own note first, else what kind of day it is. */
 function dayLabel(db, householdId, date) {

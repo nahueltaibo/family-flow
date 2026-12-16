@@ -1,6 +1,6 @@
 // The shared screen: the family's day as a touch dashboard, or only shown on a read-only screen.
 // It runs for days on a Pi Zero W, so it redraws once a minute or when the family changes something.
-import { avatarText, h, useMembers } from './dom.js';
+import { avatarText, clockFace, clockTime, h, useMembers } from './dom.js';
 import { calendarPage, loadRange, rangeOf } from './wall-calendar.js';
 
 const STAGE = { width: 1422, height: 800, tallest: 889 };
@@ -72,8 +72,8 @@ async function getJson(path, { method = 'GET', body } = {}) {
 
 const zone = () => view.data?.household.timezone ?? view.session?.household?.timezone ?? undefined;
 const hhmm = (ms, tz = zone()) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-/** 07:30 shows as 7:30, like the design. */
-const clockText = (ms = Date.now()) => hhmm(ms).replace(/^0(\d)/, '$1');
+/** 7:30 AM, on the family's 12-hour clock. */
+const clockText = (ms = Date.now()) => clockTime(ms, zone());
 const dateIn = (ms, tz = zone()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
 const longDate = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
 const shortDay = (date) => {
@@ -204,7 +204,7 @@ function well(now, stale, cue) {
   const label = days.find((d) => d.date === today);
   return h('aside', { class: 'well', 'aria-label': 'Now' },
     h('div', {},
-      h('div', { class: 'display-font num clock' }, clockText(now)),
+      h('div', { class: 'display-font num clock' }, clockFace(now, zone())),
       h('div', { class: 'date' }, longDate(today)),
       label && h('span', { class: `chip${label.off ? '' : ' chip-accent'}` }, label.text === 'School' ? 'School day' : label.text)),
     forecast && h('div', { class: 'card weather' },
@@ -434,7 +434,7 @@ function nightView(now, stale) {
   return h('div', { class: 'night' },
     h('section', { class: 'night-left' },
       h('div', {},
-        h('div', { class: 'display-font num night-clock' }, clockText(now)),
+        h('div', { class: 'display-font num night-clock' }, clockFace(now, zone())),
         h('div', { class: 'muted night-date' }, [longDate(today), weather?.current != null && `${deg(weather.current)} now`].filter(Boolean).join(' · ')),
         stale && h('div', { class: 'night-status', role: 'status' }, `Can’t reach Family Flow since ${clockText(view.lastOk)}. It reconnects by itself.`)),
       kids().length > 0 && h('div', { class: 'bed' },
@@ -467,7 +467,7 @@ function longOfflineView(now) {
     : dateIn(view.lastOk) === dateIn(now) ? clockText(view.lastOk)
       : `${longDate(dateIn(view.lastOk))}, ${clockText(view.lastOk)}`;
   return h('div', { class: 'lost' },
-    h('div', { class: 'display-font num night-clock' }, clockText(now)),
+    h('div', { class: 'display-font num night-clock' }, clockFace(now, zone())),
     h('div', { class: 'muted night-date' }, longDate(dateIn(now))),
     h('p', { class: 'lost-line', role: 'status' }, `Offline since ${since}. It reconnects by itself.`));
 }
@@ -720,7 +720,7 @@ function frame(main, status) {
   return h('div', { class: 'pair' },
     h('header', { class: 'pair-head' },
       h('span', { class: 'display-font pair-brand' }, 'Family Flow'),
-      h('span', { class: 'display-font num pair-clock' }, clockText())),
+      h('span', { class: 'display-font num pair-clock' }, clockFace(Date.now(), zone()))),
     main,
     status && h('footer', { class: 'pair-status', role: 'status' }, h('span', { class: 'status-dot', 'data-down': view.down ? 'true' : null }), status));
 }

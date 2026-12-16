@@ -102,6 +102,28 @@ export function guessDeviceName(ua = navigator.userAgent) {
   return `${browser} on ${os}`;
 }
 
+// Every time the family reads is on a 12-hour clock, whatever language the device is set to.
+const twelve = (hour, minute) => `${hour % 12 || 12}${minute == null ? '' : `:${String(minute).padStart(2, '0')}`} ${hour < 12 ? 'AM' : 'PM'}`;
+
+/** "4:30 PM" for an instant, in the family's zone. */
+export function clockTime(when, tz) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(when)).map((p) => [p.type, p.value]));
+  return twelve(Number(parts.hour) % 24, Number(parts.minute));
+}
+
+/** A big clock: the digits, with AM or PM set smaller beside them. */
+export function clockFace(when, tz) {
+  const [digits, period] = clockTime(when, tz).split(' ');
+  return [digits, h('span', { class: 'ampm' }, ` ${period}`)];
+}
+
+/** "4:30 PM" for minutes after midnight; a whole hour is "4 PM" when `short`. */
+export function minutesTime(minutes, { short = false } = {}) {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  return twelve(Math.floor(m / 60), short && m % 60 === 0 ? null : m % 60);
+}
+
 export function timeAgo(iso) {
   const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (minutes < 1) return 'just now';

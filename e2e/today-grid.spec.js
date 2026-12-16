@@ -16,7 +16,7 @@ test('a parent’s Today on a laptop: the well, the header, events beside tasks,
   await page.goto('/');
 
   const well = page.getByRole('complementary', { name: 'Now' });
-  await expect(well.locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2}$/);
+  await expect(well.locator('.dash-clock')).toHaveText(/^\d{1,2}:\d{2} (AM|PM)$/);
   await expect(well.getByRole('region', { name: /^Needs you, \d+$/ })).toBeVisible();
   expect((await well.boundingBox()).width).toBe(360);
 

@@ -1,4 +1,4 @@
-import { api, avatar, avatarText, h } from './dom.js';
+import { api, avatar, avatarText, clockTime, h } from './dom.js';
 import { iconPicker } from './emoji-picker.js';
 import { autogrid } from './ui.js';
 
@@ -91,7 +91,7 @@ export function stateLine(kind, text, cls = 'muted small') {
 }
 
 export function clock(iso, tz) {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz });
+  return clockTime(iso, tz);
 }
 
 /** "Closes in 1 h 5 min": how long a task or job stays open. */

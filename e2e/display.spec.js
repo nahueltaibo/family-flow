@@ -275,6 +275,7 @@ test('the calendar opens with no PIN, in week and month, and goes back by itself
   await call(admin, 'POST', '/events', { title: 'Heather’s field trip', allDay: true, startDate: date, endDate: date, memberIds: [heather.id], notes: 'Packed lunch, no nuts.' });
   const wall = await devices.wall({ ...FRAME, kids: [heather], clock: true });
 
+  await expect(wall.locator('.clock')).toHaveText(/^\d{1,2}:\d{2} (AM|PM)$/);
   await wall.getByRole('region', { name: 'Today', exact: true }).getByRole('button', { name: /Calendar/ }).click();
   await expect(wall.getByRole('heading', { level: 1 })).toHaveText(/^\w{3} \d+ to (\w{3} )?\d+$/);
   const day = wall.locator('.drow[data-today="true"]');
@@ -282,6 +283,9 @@ test('the calendar opens with no PIN, in week and month, and goes back by itself
   await expect(wall.locator('.drow')).toHaveCount(7);
   await expect(wall.locator('[data-left]')).toHaveText(/^Back in \d+ s$/);
   await expect(day).toContainText(/\d+ events · swipe ›/);
+  // Event times read on a 12-hour clock.
+  await expect(day).toContainText('11:00 PM');
+  await expect(day).not.toContainText('23:00');
   expect(await day.locator('.evs').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 
   // A minute passing doesn't redraw the open calendar, so a swipe stays where it was.

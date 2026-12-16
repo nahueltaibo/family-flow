@@ -1,6 +1,6 @@
 // A parent's Today, in the wall display's grid: a well with the clock, weather and what needs
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
-import { api, avatar, h, timeAgo, whereLink } from './dom.js';
+import { api, avatar, clockFace, h, timeAgo, whereLink } from './dom.js';
 import { appPushNudge } from './notifications.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
@@ -141,7 +141,7 @@ export function wellTop(d) {
   const w = weatherParts(d);
   return [
     h('div', { class: 'dash-now' },
-      h('div', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
+      h('div', { class: 'dash-clock' }, clockFace(d.now, d.tz)),
       h('div', { class: 'dash-date' }, dayName(d.today, { weekday: 'long', month: 'long', day: 'numeric' })),
       dayChips(d)),
     w && h('div', { class: 'dash-card dash-weather' },
@@ -448,7 +448,7 @@ export async function parentTodayPhone(ctx) {
 function nowCard(d) {
   const w = weatherParts(d);
   return h('section', { class: 'dash-card dash-now-card', 'aria-label': 'Now' },
-    h('span', { class: 'dash-clock' }, hhmm(d.now, d.tz).replace(/^0(\d)/, '$1')),
+    h('span', { class: 'dash-clock' }, clockFace(d.now, d.tz)),
     w ? h('span', { class: 'dash-now-wx' }, h('span', { 'aria-hidden': 'true' }, w.icon), h('span', { class: 'dash-temp' }, w.temp)) : h('span'),
     h('span', { class: 'dash-now-date' }, dayName(d.today, { weekday: 'short', month: 'short', day: 'numeric' }), dayChips(d)),
     w ? h('span', { class: 'muted small dash-now-line' }, w.line) : h('span'),
