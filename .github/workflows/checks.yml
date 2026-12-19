@@ -2,7 +2,6 @@ name: Checks
 
 # Shared by pr.yml and ci.yml, so a PR and main run exactly the same checks.
 # Hosted runners bill each job rounded up to a whole minute, so short steps share a job.
-# Set the repository variable CI_RUNNER to homelab-ci to run these on homelab-p1 instead.
 on:
   workflow_call:
 
@@ -12,7 +11,7 @@ permissions:
 jobs:
   test:
     name: Test
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,7 +53,7 @@ jobs:
 
   e2e:
     name: E2E
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
