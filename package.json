@@ -2,6 +2,7 @@
   "name": "family-flow",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "A small family app: routines, tasks, rewards and a shared calendar.",
   "type": "module",
   "engines": {
