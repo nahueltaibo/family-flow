@@ -6,6 +6,7 @@ import { boardFor } from '../jobs.js';
 import { dayTypesFor, defaultDayTypes, materialize, taskState, todayFor } from '../tasks.js';
 import { upcoming } from '../upcoming.js';
 import { summarize } from '../weather.js';
+import { placeLink } from '../../web/place.js';
 
 /** Today and the next five days: the wall display's week strip. */
 export const DISPLAY_DAYS = 6;
@@ -62,6 +63,14 @@ function jobBoard(app, kidRows, tz) {
   return [...jobs.values()].map((j) => (j.holderId ? { ...j, takerIds: [] } : j));
 }
 
+/** Where an event is, for the wall. A link to join stays off the screen, also one typed in the location. */
+function wallPlace({ location, link }) {
+  const kind = placeLink(location, link)?.kind;
+  if (kind !== 'url') return { location: location ?? null, online: kind === 'online' };
+  const name = (location ?? '').replace(/https?:\/\/\S+/gi, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, '');
+  return { location: name || 'Online', online: true };
+}
+
 /** Events and calendar-link events from `from` to `to`, with only what a shared screen shows. */
 function eventsBetween(db, householdId, from, to, tz) {
   const membersOf = (id) => db.prepare('SELECT member_id FROM event_members WHERE event_id = ?').all(id).map((r) => r.member_id);
@@ -72,7 +81,9 @@ function eventsBetween(db, householdId, from, to, tz) {
   ]
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? '') || a.title.localeCompare(b.title))
     .map((o) => ({
-      key: o.key, title: o.title, location: o.location ?? null, notes: o.notes ?? o.description ?? null, allDay: o.allDay, start: o.start, end: o.end,
+      key: o.key, title: o.title,
+      ...wallPlace(o),
+      notes: o.notes ?? o.description ?? null, allDay: o.allDay, start: o.start, end: o.end,
       startDate: o.startDate, endDate: o.endDate, memberIds: o.memberIds, color: o.color ?? null,
     }));
 }

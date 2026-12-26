@@ -39,7 +39,8 @@ Events already on the calendar, nearest first (id, date and time, title, place, 
 
 Use the people's ids in memberIds and memberId. "I", "me" and "my" mean the sender.
 Events: keep titles short, like a calendar entry; put details worth keeping in notes. Leave out times for all-day events. Only events with a date; skip anything already past.
-Before adding an event, look for it on the calendar above. If it's already there, even worded differently, in another language or from a calendar link, don't add it again. If this email changes a family event's date, time, place, people or details, use update_event on its id with only what changes. Say in note what was already on the calendar.
+Online events (a video call, webinar or virtual appointment): put the link that joins it in link, copied exactly and whole, and the service in location, like "Zoom" or "Google Meet", or "Online" if it isn't named. Tapping the event opens link instead of a map. Use the link to join, not one to register, reschedule, cancel, test or read more. If the email gives no link to join, leave link out and say so in note. Never make one up. If people can go in person, location is the place, link is left out, and the link to join goes in notes. Keep a meeting ID or passcode in notes, unless the link already holds it. If this email brings the link for an event already on the calendar, add it with update_event. If an online event moves to a real place, set link to null.
+Before adding an event, look for it on the calendar above. If it's already there, even worded differently, in another language or from a calendar link, don't add it again. If this email changes a family event's date, time, place, link, people or details, use update_event on its id with only what changes. Say in note what was already on the calendar.
 Tasks are things one person must do on a day; show at is when it appears, expires at is when it's gone, and it's missed if not done by then. Rewards are stars. A task that repeats is a routine. An optional routine (kind optional) is a job kids may pick for extra stars, not something they must do.
 Family Flow has no lists. For a shopping or to-do item, add nothing and say in note that lists aren't in Family Flow.
 Use set_day_type for days off: a PA or PD day is ["holiday"] for each kid it affects, a sick day is [] for one person. For a run of days, like a school break, give until (the last day) instead of one action per day; weekends in it stay as they are.
@@ -83,7 +84,7 @@ function describe(name, args, body, ctx) {
     case 'add_event': {
       const e = body.event;
       const when = e.allDay ? `${e.startDate}${e.endDate !== e.startDate ? ` to ${e.endDate}` : ''}` : `${e.startDate} ${e.startTime}–${e.endTime}`;
-      return `Event: ${e.title}, ${when} (${people(e.memberIds)})${e.repeat ? ', repeats' : ''}`;
+      return `Event: ${e.title}, ${when} (${people(e.memberIds)})${e.repeat ? ', repeats' : ''}${e.link ? `, online: ${e.link}` : ''}`;
     }
     case 'update_event': return `Changed: ${body.event.title} (${Object.keys(args).filter((k) => k !== 'id').join(', ')})`;
     case 'add_task': return `Task: ${body.task.title} for ${who(body.task.memberId)}, ${args.date}, until ${args.expiresAt}`;
@@ -214,8 +215,10 @@ export async function handleMessage(app, deps, raw) {
   if (msg.attachments.length) header.push(`Attached files in the working folder: ${msg.attachments.map((a) => a.filename).join(', ')}`);
   if (msg.otherAttachments.length) header.push(`Other attachments (not readable): ${msg.otherAttachments.join(', ')}`);
 
+  const buttons = msg.links.length ? `\n\nLinks behind the email's buttons and words:\n${msg.links.map((l) => `- ${l.label}: ${l.url}`).join('\n')}` : '';
+
   const credential = credentialFor(app, household.id);
-  const answer = await deps.askClaude({ system, prompt: `${header.join('\n')}\n\n${msg.text}`, schema: actionsSchema(actions), files: msg.attachments, credential });
+  const answer = await deps.askClaude({ system, prompt: `${header.join('\n')}\n\n${msg.text}${buttons}`, schema: actionsSchema(actions), files: msg.attachments, credential });
   const proposal = answer.output;
 
   const mailId = randomUUID();

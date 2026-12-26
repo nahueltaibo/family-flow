@@ -38,10 +38,10 @@ export function calendarLines(db, household, today, members) {
     const next = expandEvent(e, membersOf(db, e.id), today, to, household.timezone)[0];
     if (!next) continue;
     const rule = e.rrule ? `, repeats (${e.rrule.replace(/^RRULE:/, '')})` : '';
-    lines.push([next.startDate, `- ${e.id}, ${next.startDate}${next.allDay ? '' : ` ${e.start_time}–${e.end_time}`}, ${e.title}${e.location ? `, at ${e.location}` : ''}, for ${people(next.memberIds)}${rule}`]);
+    lines.push([next.startDate, `- ${e.id}, ${next.startDate}${next.allDay ? '' : ` ${e.start_time}–${e.end_time}`}, ${e.title}${e.location ? `, at ${e.location}` : ''}${e.link ? `, online link ${e.link}` : ''}, for ${people(next.memberIds)}${rule}`]);
   }
   for (const o of feedOccurrences(db, household.id, today, to, household.timezone)) {
-    lines.push([o.startDate, `- calendar link, ${o.startDate}${o.allDay ? '' : ` ${clock(o.start, household.timezone)}`}, ${o.title}${o.location ? `, at ${o.location}` : ''}`]);
+    lines.push([o.startDate, `- calendar link, ${o.startDate}${o.allDay ? '' : ` ${clock(o.start, household.timezone)}`}, ${o.title}${o.location ? `, at ${o.location}` : ''}${o.link ? ', has an online link' : ''}`]);
   }
   return lines.sort((a, b) => a[0].localeCompare(b[0])).slice(0, CALENDAR_LINES).map(([, line]) => line);
 }

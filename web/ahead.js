@@ -65,7 +65,7 @@ export async function weekStrip(ctx, { onlyFor = null, plain = false } = {}) {
       h('span', { class: 'ahead-dot', style: `background:${colorOf(o)}`, 'aria-hidden': 'true' }),
       h('span', { class: 'ahead-text' },
         h('span', { class: 'ahead-title' }, o.allDay ? o.title : `${time(o.start)} ${o.title}`),
-        whereLink(o.location, { plain, cls: 'ahead-where' })));
+        whereLink(o, { plain, cls: 'ahead-where' })));
     return h('section', { class: `ahead-day${isToday ? ' today' : ''}`, 'aria-label': isToday ? 'Today' : dayName(date, { weekday: 'long' }) },
       h('b', { class: 'ahead-name' }, isToday ? 'Today' : dayName(date, { weekday: 'short', day: 'numeric' })),
       w && h('div', { class: 'ahead-weather' },

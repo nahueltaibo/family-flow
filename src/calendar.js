@@ -6,6 +6,7 @@ import { holidaySource, HOLIDAY_COLOR, regionFromPlaceName } from './holidays.js
 import { defaultDayTypes, rematerialize } from './tasks.js';
 import { dateIn, zonedToUtc } from './time.js';
 import { fetchForecast } from './weather.js';
+import { isOnlineName, webLink } from '../web/place.js';
 
 export const FEED_PAST_DAYS = 31;
 export const FEED_FUTURE_DAYS = 400;
@@ -55,7 +56,7 @@ export function expandEvent(event, memberIds, from, to, tz) {
     const end = allDay ? null : new Date(zonedToUtc(endDate, event.end_time, tz)).toISOString();
     return {
       key: `${event.id}:${date}`, eventId: event.id, source: 'family', title: event.title,
-      location: event.location, notes: event.notes, allDay, start, end,
+      location: event.location, link: event.link, notes: event.notes, allDay, start, end,
       startDate: date, endDate, memberIds, repeats: Boolean(event.rrule), occurrenceDate: date,
     };
   });
@@ -78,17 +79,31 @@ function instant(time, householdTz) {
   return zonedToUtc(wall.date, wall.clock, zone) + time.second * 1000;
 }
 
+// Where calendars put the link to a call: the standard property, then Google's and Microsoft's own.
+const CALL_PROPERTIES = ['conference', 'x-google-conference', 'x-microsoft-skypeteamsmeetingurl', 'x-microsoft-onlinemeetingexternallink'];
+
+/**
+ * An ICS event's online link. Google adds a call to in-person events too, so
+ * one with a real place keeps its place, and its directions.
+ */
+function callLink(item) {
+  if (item.location?.trim() && !isOnlineName(item.location)) return null;
+  const links = CALL_PROPERTIES.flatMap((name) => item.component.getAllProperties(name)).map((p) => webLink(p.getFirstValue()));
+  return links.find((link) => link && link.length <= 2000) ?? null;
+}
+
 function occurrence(uid, item, startTime, endTime, householdTz) {
   const title = item.summary?.trim() || 'Busy';
   const description = item.description || null;
+  const link = callLink(item);
   if (startTime.isDate) {
     const start = startTime.toString().slice(0, 10);
     const end = endTime ? endTime.toString().slice(0, 10) : addDays(start, 1);
-    return { uid, title, description, location: item.location || null, allDay: true, start, end: end > start ? end : addDays(start, 1) };
+    return { uid, title, description, location: item.location || null, link, allDay: true, start, end: end > start ? end : addDays(start, 1) };
   }
   const start = instant(startTime, householdTz);
   const end = endTime ? instant(endTime, householdTz) : start;
-  return { uid, title, description, location: item.location || null, allDay: false, start: new Date(start).toISOString(), end: new Date(Math.max(end, start)).toISOString() };
+  return { uid, title, description, location: item.location || null, link, allDay: false, start: new Date(start).toISOString(), end: new Date(Math.max(end, start)).toISOString() };
 }
 
 /** Parses an ICS file into occurrences overlapping [from, to], expanding repeats and their exceptions. */
@@ -199,8 +214,8 @@ export async function refreshFeed(app, feed) {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM feed_events WHERE feed_id = ?').run(feed.id);
-      const insert = db.prepare('INSERT INTO feed_events (feed_id, uid, title, location, all_day, start, end) VALUES (?, ?, ?, ?, ?, ?, ?)');
-      for (const o of items) insert.run(feed.id, o.uid, o.title, o.location, o.allDay ? 1 : 0, o.start, o.end);
+      const insert = db.prepare('INSERT INTO feed_events (feed_id, uid, title, location, link, all_day, start, end) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const o of items) insert.run(feed.id, o.uid, o.title, o.location, o.link, o.allDay ? 1 : 0, o.start, o.end);
       db.prepare('UPDATE feeds SET last_fetched_at = ?, last_ok_at = ?, last_error = NULL WHERE id = ?').run(now, now, feed.id);
       db.exec('COMMIT');
     } catch (err) {
@@ -340,7 +355,7 @@ export function feedOccurrences(db, householdId, from, to, tz) {
     if (endDate < from || startDate > to) continue;
     out.push({
       key: `${r.feed_id}:${r.uid}:${r.start}`, feedId: r.feed_id, source: 'feed', feedName: r.feed_name, color: r.color,
-      title: r.title, location: r.location, notes: null, allDay,
+      title: r.title, location: r.location, link: r.link, notes: null, allDay,
       start: allDay ? null : r.start, end: allDay ? null : r.end,
       startDate, endDate, memberIds: r.member_id ? [r.member_id] : [], repeats: false,
     });

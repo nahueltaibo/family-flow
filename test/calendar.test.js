@@ -109,6 +109,44 @@ test('all-day events span their days, monthly and yearly repeats land right', as
   assert.deepEqual(got, [['Trip', '2026-11-20', '2026-11-24'], ['Rent', '2026-11-25', '2026-11-25'], ['Birthday', '2026-11-27', '2026-11-27']]);
 });
 
+test('an online event keeps its link; another scheme is refused, and only parents set it', async () => {
+  const { app, admin, kid } = await family();
+  const base = { title: 'Speech therapy', allDay: true, startDate: '2026-11-24', endDate: '2026-11-24' };
+  const link = `https://teams.example.com/l/meetup-join/${'x'.repeat(300)}`;
+  const res = await admin.post('/api/v1/events', { ...base, location: 'Teams', link: ` ${link} ` });
+  assert.equal(res.statusCode, 201);
+  const { id } = res.json().event;
+  assert.equal((await week(kid.device))[0].link, link);
+
+  for (const bad of ['javascript:alert(1)', 'zoom.us/j/1', 'mailto:a@example.com', `https://example.com/${'x'.repeat(2000)}`]) {
+    assert.equal((await admin.post('/api/v1/events', { ...base, link: bad })).statusCode, 400, bad);
+    assert.equal((await admin.patch(`/api/v1/events/${id}`, { link: bad })).statusCode, 400, bad);
+  }
+  assert.equal((await kid.device.patch(`/api/v1/events/${id}`, { link: 'https://example.com' })).statusCode, 403);
+  assert.ok([401, 403].includes((await client(app).patch(`/api/v1/events/${id}`, { link: 'https://example.com' })).statusCode));
+
+  // Changing something else keeps the link; null clears it.
+  assert.equal((await admin.patch(`/api/v1/events/${id}`, { title: 'Speech' })).json().event.link, link);
+  assert.equal((await admin.patch(`/api/v1/events/${id}`, { link: null })).json().event.link, null);
+});
+
+test('a calendar link brings the call’s link, unless the event has a real place', async () => {
+  const vevent = (uid, ...lines) => ['BEGIN:VEVENT', `UID:${uid}`, 'DTSTART:20261125T150000Z', 'DTEND:20261125T153000Z', `SUMMARY:${uid}`, ...lines, 'END:VEVENT'];
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN',
+    ...vevent('a-google', 'X-GOOGLE-CONFERENCE:https://meet.example.com/abc'),
+    ...vevent('b-teams', 'LOCATION:Microsoft Teams Meeting', 'X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.example.com/l/1'),
+    ...vevent('c-standard', 'CONFERENCE;VALUE=URI:tel:+15551234', 'CONFERENCE;VALUE=URI:https://call.example.com/9'),
+    ...vevent('d-place', 'LOCATION:Gym', 'X-GOOGLE-CONFERENCE:https://meet.example.com/xyz'),
+    ...vevent('e-bad', 'X-GOOGLE-CONFERENCE:javascript:alert(1)'),
+    'END:VCALENDAR'].join('\r\n');
+  const { admin } = await family({ net: fakeNet({ 'work.example.com': { body } }) });
+  assert.equal((await admin.post('/api/v1/feeds', { name: 'Work', url: 'https://work.example.com/cal.ics' })).statusCode, 201);
+  assert.deepEqual((await week(admin)).map((o) => [o.title, o.link]), [
+    ['a-google', 'https://meet.example.com/abc'], ['b-teams', 'https://teams.example.com/l/1'],
+    ['c-standard', 'https://call.example.com/9'], ['d-place', null], ['e-bad', null],
+  ]);
+});
+
 test('ICS: time zones, UTC, floating, all-day, repeats with skipped, moved and cancelled days', () => {
   const got = parseIcs(ICS, '2026-11-20', '2026-12-31', TZ).map((o) => [o.title, o.start]);
   assert.deepEqual(got.sort((a, b) => a[1].localeCompare(b[1])), [

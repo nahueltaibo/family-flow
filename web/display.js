@@ -155,6 +155,7 @@ const ICONS = {
   snow: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.5A3.3 3.3 0 0 0 7 15z"/><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 19v.01M12 20v.01M16 19v.01"/>',
   alert: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l10 18H2z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v5M12 18v.01"/>',
   pin: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/>',
+  video: '<rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M15.5 11l6-3.5v9l-6-3.5z"/>',
   offline: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M3 3l18 18"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
   hand: '<path d="M9 11V5a1.5 1.5 0 0 1 3 0v5"/><path d="M12 10V8.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3.6 14a1.5 1.5 0 0 1 2.5-1.7L9 15"/>',
 };
@@ -286,7 +287,7 @@ function eventRow(e, date, { next = null, now, stale }) {
     h('span', { class: 'ev-time' }, timeOf(e, date)),
     h('span', { class: 'ev-body' },
       h('span', { class: 'ev-title' }, dots(e.memberIds, e.color), h('span', { class: 'wrap2' }, e.title)),
-      e.location && h('span', { class: 'ev-meta' }, svg(ICONS.pin, 14), h('span', { class: 'clip' }, e.location))),
+      e.location && h('span', { class: 'ev-meta' }, svg(e.online ? ICONS.video : ICONS.pin, 14), h('span', { class: 'clip' }, e.location))),
     e === next && !stale && soon <= NEXT_SOON_MIN ? h('span', { class: 'chip chip-accent' }, inText(soon)) : h('span'));
 }
 

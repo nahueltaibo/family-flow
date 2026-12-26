@@ -4,6 +4,7 @@ import { recordAudit } from '../audit.js';
 import { downloadFeed, expandEvent, feedOccurrences, normalizeFeedUrl, refreshFeed, removeFeed, setHolidayRegion, syncFeedDays } from '../calendar.js';
 import { REGIONS, regionName } from '../holidays.js';
 import { DATE_PATTERN, isRealDate, TIME_PATTERN } from '../time.js';
+import { webLink } from '../../web/place.js';
 
 const MAX_RANGE_DAYS = 62;
 const FREQS = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
@@ -23,6 +24,7 @@ const repeatSchema = {
 const fields = {
   title: { type: 'string', minLength: 1, maxLength: 80 },
   location: { type: ['string', 'null'], maxLength: 120 },
+  link: { type: ['string', 'null'], maxLength: 2000, description: 'The http(s) link that joins an online event. Tapping the event opens it instead of a map.' },
   notes: { type: ['string', 'null'], maxLength: 500 },
   memberIds: { type: 'array', maxItems: 20, uniqueItems: true, items: { type: 'string', maxLength: 64 } },
   allDay: { type: 'boolean' },
@@ -82,7 +84,7 @@ export function fromRrule(rrule) {
 
 function publicEvent(e, memberIds) {
   return {
-    id: e.id, title: e.title, location: e.location, notes: e.notes, memberIds,
+    id: e.id, title: e.title, location: e.location, link: e.link, notes: e.notes, memberIds,
     allDay: !e.start_time, startDate: e.start_date, startTime: e.start_time, endDate: e.end_date, endTime: e.end_time,
     repeat: fromRrule(e.rrule), skipped: JSON.parse(e.exdates), countdown: Boolean(e.countdown),
   };
@@ -92,6 +94,7 @@ function publicEvent(e, memberIds) {
 function invalid(e) {
   if (!isRealDate(e.startDate) || !isRealDate(e.endDate)) return 'Not a real date.';
   if (e.endDate < e.startDate) return 'It can’t end before it starts.';
+  if (e.link?.trim() && !webLink(e.link)) return 'The online link must be a web address, starting with https://.';
   if (e.allDay) return null;
   if (!e.startTime || !e.endTime) return 'Give a start and end time, or make it all day.';
   if (e.endDate === e.startDate && e.endTime <= e.startTime) return 'It must end after it starts.';
@@ -139,9 +142,9 @@ export default async function eventRoutes(app) {
     if (problem) return reply.code(400).send({ error: problem });
     if (unknownMember(householdId, b.memberIds)) return reply.code(404).send({ error: 'No such member.' });
     const id = randomUUID();
-    db.prepare(`INSERT INTO events (id, household_id, title, location, notes, start_date, start_time, end_date, end_time, rrule, countdown, created_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      id, householdId, b.title, b.location?.trim() || null, b.notes?.trim() || null, b.startDate, b.allDay ? null : b.startTime,
+    db.prepare(`INSERT INTO events (id, household_id, title, location, link, notes, start_date, start_time, end_date, end_time, rrule, countdown, created_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      id, householdId, b.title, b.location?.trim() || null, b.link?.trim() || null, b.notes?.trim() || null, b.startDate, b.allDay ? null : b.startTime,
       b.endDate, b.allDay ? null : b.endTime, toRrule(b.repeat), b.countdown ? 1 : 0, app.nowIso(), request.member.id,
     );
     setMembers(id, b.memberIds);
@@ -160,8 +163,8 @@ export default async function eventRoutes(app) {
     const problem = invalid(next);
     if (problem) return reply.code(400).send({ error: problem });
     if (unknownMember(event.household_id, next.memberIds)) return reply.code(404).send({ error: 'No such member.' });
-    db.prepare(`UPDATE events SET title = ?, location = ?, notes = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, rrule = ?, countdown = ? WHERE id = ?`).run(
-      next.title, next.location?.trim() || null, next.notes?.trim() || null, next.startDate, next.allDay ? null : next.startTime,
+    db.prepare(`UPDATE events SET title = ?, location = ?, link = ?, notes = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, rrule = ?, countdown = ? WHERE id = ?`).run(
+      next.title, next.location?.trim() || null, next.link?.trim() || null, next.notes?.trim() || null, next.startDate, next.allDay ? null : next.startTime,
       next.endDate, next.allDay ? null : next.endTime, toRrule(next.repeat), next.countdown ? 1 : 0, event.id,
     );
     setMembers(event.id, next.memberIds);

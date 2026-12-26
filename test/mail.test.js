@@ -460,6 +460,50 @@ test('an email that changes an event updates it instead of adding another; undo 
   assert.deepEqual([event.startTime, event.endTime, event.location], ['16:00', '17:00', null]);
 });
 
+test('an online event from an email keeps its link; a later email can bring or drop one, and undo works', async () => {
+  const { app, admin } = await family();
+  const link = 'https://zoom.example.com/j/123?pwd=abc';
+  const f = await mailOnce(app, { actions: [{ action: 'add_event', args: { ...eventArgs, title: 'Telehealth', location: 'Zoom', link } }] });
+  assert.match(f.sent[0].text, /Event: Telehealth, 2026-11-24 16:00–17:00 \(everyone\), online: https:\/\/zoom\.example\.com\/j\/123\?pwd=abc/);
+  assert.match(f.asked[0].system, /put the link that joins it in link/);
+  const add = f.asked[0].schema.properties.actions.items.anyOf.find((a) => a.properties.action.const === 'add_event');
+  assert.ok(add.properties.args.properties.link);
+  const [o] = (await admin.get('/api/v1/events?from=2026-11-24&to=2026-11-24')).json().occurrences;
+  assert.deepEqual([o.location, o.link], ['Zoom', link]);
+
+  const g = fakes([{ actions: [{ action: 'update_event', args: { id: o.eventId, location: 'Oak St Clinic', link: null } }] }]);
+  g.put(email({ id: '<o1@example.org>', body: 'Now in person' }));
+  await runOnce(app, g.deps);
+  // Claude sees the link an event already has.
+  assert.match(g.asked[0].system, /Telehealth, at Zoom, online link https:\/\/zoom\.example\.com/);
+  const read = async () => (await admin.get(`/api/v1/events/${o.eventId}`)).json().event;
+  assert.deepEqual([(await read()).location, (await read()).link], ['Oak St Clinic', null]);
+  g.put(email({ id: '<o2@example.org>', body: 'undo', inReplyTo: '<o1@example.org>', references: '<o1@example.org>' }));
+  await runOnce(app, g.deps);
+  assert.deepEqual([(await read()).location, (await read()).link], ['Zoom', link]);
+});
+
+test('a link that isn’t a web address is skipped, and the reply says so', async () => {
+  const { app } = await family();
+  const f = await mailOnce(app, { actions: [{ action: 'add_event', args: { ...eventArgs, link: 'javascript:alert(1)' } }] });
+  assert.match(f.sent[0].text, /Skipped add_event: The online link must be a web address/);
+});
+
+test('Claude gets the link behind a Join button that the text part leaves out', async () => {
+  const { app } = await family();
+  const raw = email({ id: '<h1@example.org>' }).toString().split('Content-Type: text/plain')[0] + [
+    'Content-Type: multipart/alternative; boundary="b2"', '', '--b2', 'Content-Type: text/plain; charset=utf-8', '', 'Class Tuesday 4pm. Info: https://example.com/info', '--b2',
+    'Content-Type: text/html; charset=utf-8', '',
+    '<p>Class Tuesday 4pm</p><a class="btn" href="https://zoom.example.com/j/1?a=1&amp;b=2"><b>Join</b> class</a> <a href="https://example.com/info">Info</a> <a href="mailto:x@example.com">Mail</a>',
+    '--b2--'].join('\r\n');
+  const f = fakes([{ actions: [] }]);
+  f.put(Buffer.from(raw));
+  await runOnce(app, f.deps);
+  assert.match(f.asked[0].prompt, /Class Tuesday 4pm[^]*Links behind the email's buttons and words:\n- Join class: https:\/\/zoom\.example\.com\/j\/1\?a=1&b=2$/);
+  // Text-only mail has no such list.
+  assert.deepEqual((await readMessage(email({ id: '<h2@example.org>' }))).links, []);
+});
+
 test('changing an event that isn’t there, or another family’s, is skipped', async () => {
   const { app } = await family();
   const f = await mailOnce(app, { actions: [{ action: 'update_event', args: { id: 'nope', title: 'Hacked' } }] });
