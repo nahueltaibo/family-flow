@@ -131,7 +131,7 @@ function eventRow(ctx, o, date) {
     h('div', { class: 'grow' },
       h('b', {}, o.title, o.repeats ? h('span', { class: 'muted small', title: 'Repeats' }, ' ↻') : null),
       h('span', { class: 'muted small block' }, [timeText(o, tz), who(ctx, o)].filter(Boolean).join(' · ')),
-      whereLink(o.location, { cls: 'small block' }),
+      whereLink(o, { cls: 'small block' }),
       o.notes && h('span', { class: 'small block' }, o.notes)),
     editable && h('button', { class: 'btn', type: 'button', onclick: () => ctx.openForm(`event:${o.eventId}:${date}`) }, 'Edit'));
 }
@@ -268,6 +268,7 @@ function eventForm(ctx, event, date) {
       h('input', { type: 'checkbox', value: WEEKDAY_CODES[d], checked: event?.repeat?.byday?.includes(WEEKDAY_CODES[d]) ?? false }), WEEKDAY_SHORT[d])));
   const until = h('input', { type: 'date', value: event?.repeat?.until ?? '' });
   const location = h('input', { maxLength: 120, value: event?.location ?? '' });
+  const link = h('input', { type: 'url', maxLength: 2000, value: event?.link ?? '', placeholder: 'https://' });
   const notes = h('textarea', { maxLength: 500, rows: 2 }, event?.notes ?? '');
   const countdown = h('input', { type: 'checkbox', checked: event?.countdown ?? false });
   const times = h('div', { class: 'times two' }, field('Starts', startTime), field('Ends', endTime));
@@ -308,6 +309,7 @@ function eventForm(ctx, event, date) {
         startTime: allDay.checked ? null : startTime.value,
         endTime: allDay.checked ? null : endTime.value,
         location: location.value || null,
+        link: link.value || null,
         notes: notes.value || null,
         countdown: countdown.checked,
         repeat: freq.value ? { freq: freq.value, byday: freq.value === 'weekly' && days.length ? days : undefined, until: until.value || null } : null,
@@ -327,7 +329,7 @@ function eventForm(ctx, event, date) {
   h('div', { class: 'times two' }, field('From', startDate), field('To', endDate)),
   times,
   field('Repeats', freq), weekly, untilField,
-  field('Where', location), field('Notes', notes),
+  field('Where', location), field('Online link (opens instead of a map)', link), field('Notes', notes),
   h('label', { class: 'check' }, countdown, 'Count down to it on Today, like a birthday or a trip'),
   error,
   h('div', { class: 'row' },

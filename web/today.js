@@ -225,7 +225,7 @@ function eventRow(d, o, date, { compact = false } = {}) {
     h('span', { class: 'ev-body' },
       // Compact rows name nobody, so the dots go beside the title instead of on a line of their own.
       h('b', { class: 'ev-title' }, compact && dots(d, o), o.title),
-      (!compact || o.location) && h('span', { class: 'ev-meta' }, !compact && dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o.location, { cls: 'ev-where' }))),
+      (!compact || o.location || o.link) && h('span', { class: 'ev-meta' }, !compact && dots(d, o), !compact && who.length > 0 && h('span', {}, who.join(', ')), whereLink(o, { cls: 'ev-where' }))),
     next && soon > 0 && soon <= SOON_MIN
       ? h('span', { class: 'chip chip-accent nowrap' }, soon < 60 ? `In ${soon} min` : `In ${Math.floor(soon / 60)} h${soon % 60 ? ` ${soon % 60} min` : ''}`)
       : h('span'));

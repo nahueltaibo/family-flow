@@ -53,6 +53,17 @@ test('the device cookie a display gets when it asks to join lasts two years', as
   assert.match(res.headers['set-cookie'], /ff_device=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=63072000/);
 });
 
+test('the wall says an event is online, and never gets its link', async () => {
+  const { admin, wall } = await family();
+  const add = (title, more) => admin.post('/api/v1/events', { title, allDay: true, startDate: '2026-11-23', endDate: '2026-11-23', ...more });
+  await add('A call', { link: 'https://meet.example.com/secret' });
+  await add('B call', { location: 'Zoom', link: 'https://zoom.example.com/secret' });
+  await add('C swim', { location: 'Pool' });
+  const res = await wall.get('/api/v1/display');
+  assert.deepEqual(res.json().events.map((e) => [e.title, e.location, e.online]), [['A call', 'Online', true], ['B call', 'Zoom', true], ['C swim', 'Pool', false]]);
+  assert.doesNotMatch(res.body, /secret/);
+});
+
 test('the summary has today’s events, the next days, kids’ progress and stars, and countdowns', async () => {
   const { admin, robin, wall, clock } = await family();
   await admin.post('/api/v1/events', { title: 'Dentist', allDay: false, startDate: '2026-11-23', startTime: '12:30', endDate: '2026-11-23', endTime: '13:00', memberIds: [robin.id], location: 'Oak Street Dental' });

@@ -89,7 +89,7 @@ export const HELP_PAGES = [
     line: 'Swim lessons, a birthday party, a dentist visit.',
     steps: [
       'Open Calendar, and tap Add an event.',
-      'Type What and Where.',
+      'Type What and Where. For a video call, paste its link in Online link, so tapping the event joins it.',
       'Tick who it’s for. None ticked means everyone.',
       'Set the day and time, or tick All day, and tap Add.',
     ],

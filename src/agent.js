@@ -21,7 +21,7 @@ export const CATALOG = {
   'DELETE /api/v1/days/:date': ['reset_day_type', 'Puts a date back to normal, for everyone or for one person with memberId. With until, every weekday through that date.'],
   'GET /api/v1/events': ['list_events', 'Calendar events between two dates (at most 62 days), including read-only ones from calendar links.'],
   'GET /api/v1/events/:id': ['get_event', 'One family event with its repeat rule.'],
-  'POST /api/v1/events': ['add_event', 'A calendar event. memberIds empty means everyone. All-day events have no times. repeat is optional: freq daily, weekly (with byday like ["MO","WE"]), monthly or yearly, until a date.'],
+  'POST /api/v1/events': ['add_event', 'A calendar event. memberIds empty means everyone. All-day events have no times. repeat is optional: freq daily, weekly (with byday like ["MO","WE"]), monthly or yearly, until a date. For an online event, put the link that joins it in link and the service, like Zoom, in location.'],
   'PATCH /api/v1/events/:id': ['update_event', 'Changes a family event, and every repeat of it.'],
   'DELETE /api/v1/events/:id': ['delete_event', 'Deletes a family event. With date, removes only that day of a repeating event.'],
   'GET /api/v1/weather': ['get_weather', 'Today’s weather, what to wear, an alert if any, and the forecast by day.'],

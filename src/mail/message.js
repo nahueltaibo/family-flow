@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { simpleParser } from 'mailparser';
 
 const MAX_TEXT = 20_000;
+const MAX_LINKS = 30;
+const MAX_LINK_LENGTH = 2000;
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const READABLE = /^(application\/pdf|image\/(png|jpe?g|gif|webp))$/i;
@@ -43,6 +45,7 @@ export async function readMessage(raw) {
   // A reply carries the first message of its thread first in References.
   const threadKey = references[0] ?? parsed.inReplyTo ?? key;
   const text = (parsed.text || htmlToText(parsed.html || '')).replace(/\n\s*\n\s*/g, '\n\n').trim().slice(0, MAX_TEXT);
+  const links = buttonLinks(parsed.html || '', text);
   const attachments = (parsed.attachments ?? [])
     .filter((a) => READABLE.test(a.contentType) && a.size <= MAX_ATTACHMENT_BYTES)
     .slice(0, MAX_ATTACHMENTS)
@@ -57,6 +60,7 @@ export async function readMessage(raw) {
     subject: parsed.subject ?? '',
     date: parsed.date ?? null,
     text,
+    links,
     attachments,
     otherAttachments: (parsed.attachments ?? []).filter((a) => !READABLE.test(a.contentType)).map((a) => a.filename).filter(Boolean),
   };
@@ -66,6 +70,22 @@ function safeName(name, i, type) {
   const ext = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[type.toLowerCase()] ?? 'bin';
   const base = (name ?? `attachment-${i + 1}`).replace(/\.[^.]*$/, '').replace(/[^\w.-]+/g, '_').slice(0, 40) || `attachment-${i + 1}`;
   return `${i + 1}-${base}.${ext}`;
+}
+
+/**
+ * Links the HTML part has and the text part doesn't, each with its words: a
+ * "Join the call" button often has no address in the text part.
+ */
+function buttonLinks(html, text) {
+  const found = new Map();
+  for (const [, attrs, inner] of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const url = htmlToText(href?.[1] ?? href?.[2] ?? '').trim();
+    if (!/^https?:\/\//i.test(url) || url.length > MAX_LINK_LENGTH || text.includes(url) || found.has(url)) continue;
+    found.set(url, htmlToText(inner).replace(/\s+/g, ' ').trim().slice(0, 80) || 'No words');
+    if (found.size === MAX_LINKS) break;
+  }
+  return [...found].map(([url, label]) => ({ url, label }));
 }
 
 function htmlToText(html) {

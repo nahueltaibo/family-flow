@@ -6,6 +6,7 @@ import { boardFor } from '../jobs.js';
 import { dayTypesFor, defaultDayTypes, materialize, taskState, todayFor } from '../tasks.js';
 import { upcoming } from '../upcoming.js';
 import { summarize } from '../weather.js';
+import { placeLink } from '../../web/place.js';
 
 /** Today and the next five days: the wall display's week strip. */
 export const DISPLAY_DAYS = 6;
@@ -72,7 +73,10 @@ function eventsBetween(db, householdId, from, to, tz) {
   ]
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? '') || a.title.localeCompare(b.title))
     .map((o) => ({
-      key: o.key, title: o.title, location: o.location ?? null, notes: o.notes ?? o.description ?? null, allDay: o.allDay, start: o.start, end: o.end,
+      key: o.key, title: o.title,
+      // The link itself stays off the screen: nobody joins a call from the wall.
+      location: o.location ?? (o.link ? 'Online' : null), online: ['url', 'online'].includes(placeLink(o.location, o.link)?.kind),
+      notes: o.notes ?? o.description ?? null, allDay: o.allDay, start: o.start, end: o.end,
       startDate: o.startDate, endDate: o.endDate, memberIds: o.memberIds, color: o.color ?? null,
     }));
 }

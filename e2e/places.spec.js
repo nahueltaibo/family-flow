@@ -2,6 +2,7 @@ import { call, ensureMember, expect, openSection, test, today } from './fixtures
 
 const MAPS = 'https://www.google.com/maps/dir/?api=1&destination=';
 const PLACE = 'Maple Park, Oak Rd 4 & Co';
+const ZOOM = 'https://zoom.example.com/j/123?pwd=abc';
 const CALL = 'https://meet.example.com/abc-defg';
 
 // A kid of their own, so the events here don't land on other specs' days.
@@ -15,6 +16,7 @@ test.beforeAll(async ({ browser }) => {
   await add('Kite flying', PLACE);
   await add('Video chat with Gran', CALL);
   await add('Odd link', 'javascript:alert(1)');
+  await add('Book club', 'Online');
   await context.close();
 });
 
@@ -29,6 +31,9 @@ test('a location opens Google Maps directions in a new tab, and a call link open
   await expect(maps).toHaveAttribute('rel', 'noopener');
   expect((await maps.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await expect(events.getByRole('link', { name: `Open ${CALL}` }).first()).toHaveAttribute('href', CALL);
+  // Online with no link: nothing to open, and no map.
+  await expect(events.getByText('💻 Online').first()).toBeVisible();
+  await expect(events.getByRole('link', { name: 'Directions to Online' })).toHaveCount(0);
   // Another scheme stays text, so it can't run anything.
   await expect(events.getByText('📍 javascript:alert(1)').first()).toBeVisible();
   await expect(events.locator('a[href^="javascript:"]')).toHaveCount(0);
@@ -36,6 +41,40 @@ test('a location opens Google Maps directions in a new tab, and a call link open
   await openSection(page, 'Calendar');
   await page.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(directions(page.locator('.week-day'))).toHaveAttribute('href', `${MAPS}${encodeURIComponent(PLACE)}`);
+});
+
+test('a parent adds an online event, and its location opens the call', async ({ page }) => {
+  await page.goto('/');
+  await openSection(page, 'Calendar');
+  await page.getByRole('button', { name: 'Add an event', exact: true }).click();
+  const form = page.locator('form.subform');
+  await form.getByLabel('What', { exact: true }).fill('Guitar class');
+  await form.getByLabel('Marlowe', { exact: true }).check();
+  await form.getByLabel('All day', { exact: true }).check();
+  await form.getByLabel('Where', { exact: true }).fill('Zoom');
+  const link = form.getByLabel(/^Online link/);
+  // Not a web address: the form stays open.
+  await link.fill('zoom');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  expect(await link.evaluate((el) => el.validity.valid)).toBe(false);
+  await link.fill('javascript:alert(1)');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form.getByText('The online link must be a web address, starting with https://.')).toBeVisible();
+  await link.fill(ZOOM);
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form).toBeHidden();
+
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  const join = page.locator('.week-day').getByRole('link', { name: 'Open Zoom' });
+  await expect(join).toHaveAttribute('href', ZOOM);
+  await page.context().route('https://zoom.example.com/**', (route) => route.fulfill({ body: 'Call' }));
+  const [popup] = await Promise.all([page.waitForEvent('popup'), join.click()]);
+  expect(popup.url()).toBe(ZOOM);
+  await popup.close();
+
+  // Editing shows the link it has.
+  await page.locator('.event', { hasText: 'Guitar class' }).getByRole('button', { name: 'Edit' }).click();
+  await expect(page.locator('form.subform').getByLabel(/^Online link/)).toHaveValue(ZOOM);
 });
 
 test('on a phone the link is on Today and the kid’s own day', async ({ page, devices }) => {

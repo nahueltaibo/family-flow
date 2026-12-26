@@ -58,7 +58,7 @@ export function buildSummary(app, household, today = dateIn(household.timezone, 
     .sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.start ?? '').localeCompare(b.start ?? ''));
   for (const e of events) {
     const who = e.source === 'feed' ? e.feedName : e.memberIds.length ? e.memberIds.map(name).join(', ') : 'everyone';
-    lines.push(`- ${e.allDay ? 'All day' : clock(e.start, tz)}: ${e.title} (${who})${e.location ? ` at ${e.location}` : ''}`);
+    lines.push(`- ${e.allDay ? 'All day' : clock(e.start, tz)}: ${e.title} (${who})${e.location ? ` at ${e.location}` : e.link ? ' online' : ''}`);
   }
   for (const k of kids) {
     const planned = plannedRoutines(db, household.id, tomorrow).filter((p) => p.memberId === k.id);
