@@ -59,8 +59,10 @@ test('the wall says an event is online, and never gets its link', async () => {
   await add('A call', { link: 'https://meet.example.com/secret' });
   await add('B call', { location: 'Zoom', link: 'https://zoom.example.com/secret' });
   await add('C swim', { location: 'Pool' });
+  await add('D call', { location: 'https://meet.example.com/secret' });
+  await add('E call', { location: 'Zoom: https://zoom.example.com/secret' });
   const res = await wall.get('/api/v1/display');
-  assert.deepEqual(res.json().events.map((e) => [e.title, e.location, e.online]), [['A call', 'Online', true], ['B call', 'Zoom', true], ['C swim', 'Pool', false]]);
+  assert.deepEqual(res.json().events.map((e) => [e.title, e.location, e.online]), [['A call', 'Online', true], ['B call', 'Zoom', true], ['C swim', 'Pool', false], ['D call', 'Online', true], ['E call', 'Zoom', true]]);
   assert.doesNotMatch(res.body, /secret/);
 });
 

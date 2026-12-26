@@ -75,6 +75,30 @@ test('a parent adds an online event, and its location opens the call', async ({ 
   // Editing shows the link it has.
   await page.locator('.event', { hasText: 'Guitar class' }).getByRole('button', { name: 'Edit' }).click();
   await expect(page.locator('form.subform').getByLabel(/^Online link/)).toHaveValue(ZOOM);
+
+  // It moves in person: with the link cleared, the place gets directions again.
+  await page.locator('form.subform').getByLabel(/^Online link/).fill('');
+  await page.locator('form.subform').getByLabel('Where', { exact: true }).fill('Music school');
+  await page.locator('form.subform').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.week-day').getByRole('link', { name: 'Directions to Music school' })).toHaveAttribute('href', `${MAPS}Music%20school`);
+});
+
+test('an event with only a link shows its host, also to a kid', async ({ admin, devices }) => {
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: 'Chess club', link: ZOOM, allDay: true, startDate: date, endDate: date, memberIds: [marlowe.id] });
+  const kid = await devices.as(marlowe);
+  await expect(kid.getByRole('link', { name: 'Open zoom.example.com' }).first()).toHaveAttribute('href', ZOOM);
+});
+
+test('the shared screen says an event is online, and never shows its link', async ({ admin, devices }) => {
+  const date = await today(admin);
+  await call(admin, 'POST', '/events', { title: 'Coding club', location: `Zoom: ${ZOOM}`, allDay: true, startDate: date, endDate: date, memberIds: [marlowe.id] });
+  const wall = await devices.blank();
+  await wall.goto('/display');
+  const code = (await wall.locator('.code').textContent()).replace(/\s/g, '');
+  await call(admin, 'POST', '/devices/pair', { code, display: true });
+  await expect(wall.locator('.ev', { hasText: 'Coding club' })).toContainText('Zoom');
+  await expect(wall.locator('body')).not.toContainText('zoom.example.com');
 });
 
 test('on a phone the link is on Today and the kid’s own day', async ({ page, devices }) => {
