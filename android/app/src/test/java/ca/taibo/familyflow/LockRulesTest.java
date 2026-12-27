@@ -79,6 +79,9 @@ public class LockRulesTest {
         assertEquals(LockRules.Why.OPEN, r.why(NOW - 2 * HOUR));
         assertEquals(LockRules.Why.BEDTIME, r.why(NOW - HOUR));
         assertEquals(NOW + HOUR, r.bedEndsAt());
+        // Or half a second behind.
+        LockRules close = LockRules.fromServer(answer(6000, 0).put("bedtime", bed), NOW - 500, LockRules.OFF);
+        assertEquals(NOW + 3 * HOUR, close.bedEndsAt());
     }
 
     @Test

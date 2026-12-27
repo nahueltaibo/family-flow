@@ -83,9 +83,9 @@ final class LockRules {
         return Math.round(usedMs / 60_000f);
     }
 
-    /** The device clock's time when bedtime ends. */
+    /** The device clock's time when bedtime ends, to the minute: a clock half a second off would say 6:29 for 6:30. */
     long bedEndsAt() {
-        return bedTo - clockOffset;
+        return Math.round((bedTo - clockOffset) / 60_000.0) * 60_000;
     }
 
     /** Minutes the bar holds: asked for, plus ready to ask for. */
