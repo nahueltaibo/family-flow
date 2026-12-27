@@ -972,7 +972,8 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .bar.tb-bar > .tb-used { background: var(--accent); opacity: .4; }
 .bar.tb-bar > .tb-left { background: var(--accent); border-radius: 0 999px 999px 0; }
 .tb-foot { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
-.tb-strip { width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+/* Stretched, because older WebViews start a button's contents at the left, and the bar would have no width. */
+.tb-strip { align-items: stretch; width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .tb-strip:hover { background: var(--surface-sunken); }
 .tb-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tb-strip-line { display: flex; align-items: center; gap: 8px; }
