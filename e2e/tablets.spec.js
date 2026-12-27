@@ -34,8 +34,9 @@ test('a parent sets up a kid’s tablet, and half a bedtime is refused', async (
   await form(page).getByRole('button', { name: 'Save' }).click();
 
   await expect(row(page, 'Bodhi')).toContainText('Bodhi · nothing earned yet');
+  await expect(row(page, 'Bodhi')).toContainText('Lock not working');
   await expect(row(page, 'Bodhi')).toContainText('Finish on Bodhi’s tablet.');
-  await expect(card(kid)).toContainText('of 45 a day');
+  await expect(card(kid)).toContainText('of 45 today');
   await report(kid);
   await expect(row(page, 'Bodhi')).not.toContainText('Finish on');
 });
@@ -47,12 +48,12 @@ test('a kid fills the bar, uses the minutes, and later stars add to the time lef
   const kid = await devices.as(zinnia);
   await setUp(admin, kid, zinnia);
   await kid.reload();
-  await kid.getByRole('button', { name: 'Tablet: 0 minutes yet. Open rewards' }).click();
+  await kid.getByRole('button', { name: 'Tablet: 0 minutes earned. Open rewards' }).click();
   await expect(card(kid)).toContainText('Make the beds ★ 40');
   await expect(card(kid).getByRole('button', { name: /^Use my/ })).toHaveCount(0);
 
   await call(kid.request, 'POST', `/tasks/${beds.id}/complete`);
-  await expect(card(kid)).toContainText('40 minutes ready');
+  await expect(card(kid)).toContainText('40 minutes earned');
   await expect(card(kid)).toContainText('20 to go: ⭐ Sweep the porch ★ 30');
   await expect(card(kid).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
   await card(kid).getByRole('button', { name: 'Use my 40 minutes' }).click();
@@ -62,7 +63,7 @@ test('a kid fills the bar, uses the minutes, and later stars add to the time lef
   const date = await today(kid.request);
   await report(kid, { date, usedSeconds: 600 });
   await expect(card(kid)).toContainText('30 min left');
-  await expect(card(kid)).toContainText('The timer runs while the screen is on');
+  await expect(card(kid)).toContainText('Timer runs while the screen is on');
   await page.goto('/');
   await openSection(page, 'Rewards');
   await expect(row(page, 'Zinnia')).toContainText('In use now');
@@ -120,6 +121,7 @@ test('at bedtime the kid’s card says when the tablet is back, and turning the 
   const kid = await devices.as(soren);
   // The run's family lives where it's about noon, so this bedtime is on now.
   await setUp(admin, kid, soren, { bedStart: '09:00', bedEnd: '16:00' });
+  await report(kid, { counting: false });
   await kid.getByRole('navigation', { name: 'Sections' }).getByText('Rewards').click();
   await expect(card(kid)).toContainText('Bedtime');
   await expect(card(kid)).toContainText('Back at 4:00 PM');

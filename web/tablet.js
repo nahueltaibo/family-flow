@@ -41,19 +41,21 @@ export function kidLines(t, tasks = []) {
   if (t.lock === null) {
     return {
       big: `${left} min left`,
-      side: t.counting ? 'The timer runs while the screen is on' : 'Paused. The timer runs while you use the tablet',
-      foot: full ?? `${toGo} more to earn${t.asked ? ', and they add to your time' : ''}${named ? `: ${named}` : '.'}`,
+      side: t.counting ? 'Timer runs while the screen is on' : 'Paused. The timer runs while you use the tablet',
+      foot: full ?? `Earn ${toGo} more${t.asked ? ' and they add to your time' : ''}${named ? `: ${named}` : '.'}`,
     };
   }
-  if (t.claimable > 0) return { big: `${minutes(t.claimable)} ready`, side: `of ${t.limit} a day`, foot: full ?? `${toGo} to go${named ? `: ${named}` : '.'}` };
+  if (t.claimable > 0) return { big: `${minutes(t.claimable)} earned`, side: `of ${t.limit} today`, foot: full ?? `${toGo} to go${named ? `: ${named}` : '.'}` };
   if (t.usedSeconds > 0) {
-    return {
-      big: 'Time’s up', side: `You used ${minutes(Math.round(t.usedSeconds / 60))} today`,
-      foot: toGo === 0 ? 'A fresh bar tomorrow. More stars go to your savings.' : `Earn more stars and the tablet opens again${named ? `: ${named}` : '.'}`,
-    };
+    const used = minutes(Math.round(t.usedSeconds / 60));
+    if (toGo === 0) return { big: `All ${used} used`, side: 'Fresh bar tomorrow', foot: 'Stars from now on go to your savings.' };
+    return { big: 'Time’s up', side: `You used ${used} today`, foot: `Earn more stars and the tablet opens again${named ? `: ${named}` : '.'}` };
   }
-  return { big: '0 minutes yet', side: `of ${t.limit} a day`, foot: `Every star you earn is a minute${named ? `. Start with ${named}` : '.'}` };
+  return { big: '0 minutes earned', side: `of ${t.limit} today`, foot: `Every star you earn is a minute${named ? `. Start with ${named}` : '.'}` };
 }
+
+/** Setups where nothing locks the tablet yet, or any more. */
+const NOT_WORKING = new Set(['no-device', 'waiting', 'not-allowed']);
 
 /** What a parent's row says: the state, and a line under it with its tone. */
 export function parentLines(t) {
@@ -63,7 +65,7 @@ export function parentLines(t) {
     : t.lock === 'parent' ? 'locked by a parent'
       : t.lock === null ? `${left} min left`
         : t.claimable > 0 ? `${t.claimable} min ready` : t.usedSeconds > 0 ? 'time’s up' : 'nothing earned yet';
-  const line = t.lock === 'bedtime' ? `Until ${at(t.bedEnd)}${t.parentLocked ? ', then locked by a parent' : ''}`
+  const line = NOT_WORKING.has(t.setup) ? 'Lock not working' : t.lock === 'bedtime' ? `Until ${at(t.bedEnd)}${t.parentLocked ? ', then locked by a parent' : ''}`
     : t.lock === 'parent' ? saved
       : t.counting ? 'In use now' : t.lock === null ? 'Paused, not in use' : `Locked · ${barMinutes(t)} of ${t.limit} min earned`;
   return { state, line };
@@ -128,13 +130,14 @@ export async function kidTablet(ctx) {
   const ready = t.claimable > 0 && (t.lock === 'empty' || t.lock === null);
   const paint = (now) => {
     const lines = kidLines(now, tasks);
+    const toGo = lines.foot.match(/^\d+ to go/)?.[0];
     body.replaceChildren(
       cluster({ class: 'tb-head' },
         h('span', { class: 'ic', 'aria-hidden': 'true' }, now.lock === 'bedtime' ? '🌙' : now.lock === 'parent' ? '🔒' : '📱'),
         h('span', { class: 'tb-text grow' }, h('b', { class: 'tb-big' }, lines.big), h('span', { class: 'muted' }, lines.side)),
         ready && h('button', { class: 'btn btn-primary', type: 'button', onclick: act(ctx, error, () => api('/tablets/claim', { method: 'POST' })) }, `Use my ${minutes(t.claimable)}`)),
       bar(now, 'Tablet minutes earned today'),
-      h('span', { class: 'tb-foot' }, lines.foot));
+      h('span', { class: 'tb-foot' }, toGo && h('b', {}, toGo), toGo ? lines.foot.slice(toGo.length) : lines.foot));
   };
   paint(t);
   countDown(body, t, paint);
@@ -172,7 +175,7 @@ function tabletRow(ctx, t, member, error) {
       t.lock !== 'bedtime' && h('button', { class: 'btn btn-mini', type: 'button', 'aria-label': `Give ${member.name} ${EXTRA_MINUTES} minutes`, onclick: post('minutes', { minutes: EXTRA_MINUTES }) }, `＋ ${EXTRA_MINUTES} min`)));
   const paint = (now) => {
     const { state, line } = parentLines(now);
-    text.replaceChildren(h('b', {}, `${member.name} · ${state}`), h('span', { class: 'small muted tb-now', 'data-on': String(now.counting) }, line));
+    text.replaceChildren(h('b', {}, `${member.name} · ${state}`), h('span', { class: 'small muted tb-now', 'data-tone': NOT_WORKING.has(now.setup) || now.setup === 'quiet' ? 'warn' : now.counting ? 'on' : 'off' }, line));
     meter.replaceChildren(bar(now, `${member.name}’s tablet minutes earned today`));
   };
   paint(t);

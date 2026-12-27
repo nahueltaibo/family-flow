@@ -19,19 +19,21 @@ test('a minute shows until it is over', () => {
 test('a kid reads what they have and what to do next', () => {
   assert.equal(kidLines(base, [dishes]).foot, 'Every star you earn is a minute. Start with 🍽️ Dishes ★ 10');
   const ready = kidLines({ ...base, claimable: 40 }, [dishes, { ...dishes, state: 'done' }, { ...dishes, reward: { amount: 0 } }]);
-  assert.deepEqual(ready, { big: '40 minutes ready', side: 'of 60 a day', foot: '20 to go: 🍽️ Dishes ★ 10' });
+  assert.deepEqual(ready, { big: '40 minutes earned', side: 'of 60 today', foot: '20 to go: 🍽️ Dishes ★ 10' });
   const running = { ...base, lock: null, asked: true, claimed: 40, usedSeconds: 1020, remainingSeconds: 1380 };
   assert.equal(kidLines({ ...running, counting: true }).big, '23 min left');
   assert.match(kidLines({ ...running, counting: true }).side, /runs while the screen is on/);
   assert.match(kidLines(running).side, /^Paused/);
-  assert.equal(kidLines(running).foot, '20 more to earn, and they add to your time.');
+  assert.equal(kidLines(running).foot, 'Earn 20 more and they add to your time.');
   assert.equal(kidLines({ ...running, lock: 'parent' }).side, '23 min saved for later');
   assert.equal(kidLines({ ...running, lock: 'bedtime' }).side, 'Back at 7:00 AM');
   assert.equal(kidLines({ ...running, lock: 'bedtime', parentLocked: true }).side, 'Locked by a parent too');
   const over = kidLines({ ...base, claimed: 60, usedSeconds: 3600 });
-  assert.deepEqual([over.big, over.side], ['Time’s up', 'You used 60 minutes today']);
-  assert.match(over.foot, /fresh bar tomorrow/);
-  assert.equal(kidLines({ ...base, limit: 1, claimable: 1 }).big, '1 minute ready');
+  assert.deepEqual([over.big, over.side], ['All 60 minutes used', 'Fresh bar tomorrow']);
+  assert.match(over.foot, /savings/);
+  const early = kidLines({ ...base, claimed: 40, usedSeconds: 2400 });
+  assert.deepEqual([early.big, early.side], ['Time’s up', 'You used 40 minutes today']);
+  assert.equal(kidLines({ ...base, limit: 1, claimable: 1 }).big, '1 minute earned');
 });
 
 test('a parent reads the same states in one line', () => {
@@ -42,4 +44,5 @@ test('a parent reads the same states in one line', () => {
   assert.deepEqual(parentLines({ ...base, claimable: 40 }), { state: '40 min ready', line: 'Locked · 40 of 60 min earned' });
   assert.deepEqual(parentLines({ ...base, lock: 'bedtime' }), { state: 'bedtime', line: 'Until 7:00 AM' });
   assert.equal(parentLines({ ...base, lock: 'bedtime', parentLocked: true }).line, 'Until 7:00 AM, then locked by a parent');
+  for (const setup of ['no-device', 'waiting', 'not-allowed']) assert.equal(parentLines({ ...running, setup }).line, 'Lock not working');
 });

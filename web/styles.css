@@ -981,8 +981,14 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .tb-row-head { display: flex; align-items: center; gap: 12px; }
 .tb-row-head .btn { margin: 0; font-size: 20px; }
 .tb-actions .btn { margin: 0; }
-.tb-now[data-on="true"] { color: var(--good); font-weight: 600; }
+.tb-now::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--ink-muted); }
+.tb-now[data-tone="on"] { color: var(--good); font-weight: 600; }
+.tb-now[data-tone="on"]::before { background: var(--good); }
+.tb-now[data-tone="warn"]::before { background: var(--warning); }
+.tb-row .icon-btn:not(:hover) { background: none; border-color: transparent; }
 .tb-panel > .row-link { padding-inline: 0; }
+.tb-panel > .row-link:hover { background: none; }
+.tb-panel > .row-link:hover b { color: var(--accent); }
 .tb-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--ink); font-size: 14px; line-height: 20px; }
 .tb-warn .btn { margin: 0; }
 .tb-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
