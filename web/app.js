@@ -93,6 +93,7 @@ function applyDeviceTheme(theme = 'system') {
   else document.documentElement.removeAttribute('data-theme');
 }
 
+let renders = 0;
 async function render() {
   clearTimeout(joinTimer);
   if (state.wall) applyWallTheme(state.wall, state.device.theme);
@@ -111,7 +112,12 @@ async function render() {
     document.body.classList.add('signed-out');
     return show(await wizardView({ state, refresh, rerender: () => render() }));
   }
-  if (state.member) return show(...await homeView());
+  if (state.member) {
+    // One that started earlier can finish later, and would put back a page without the form just opened.
+    const mine = ++renders;
+    const view = await homeView();
+    return mine === renders ? show(...view) : undefined;
+  }
   if (!state.household) return show(joinView());
   const member = state.members.find((m) => m.id === screen.memberId);
   if (member && screen.name === 'pin' && member.access === 'approved') return show(pinView(member));
@@ -760,6 +766,12 @@ function describe(entry) {
     case 'catalog.deleted': return `${actor} removed “${target}” from the rewards`;
     case 'rewards.payout': return `${actor} marked ${amountText(entry.detail)} ${entry.detail?.kind === 'cents' ? 'paid to' : 'used by'} ${target}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
     case 'rewards.correction': return `${actor} corrected ${target}’s ${entry.detail?.kind === 'cents' ? 'money' : entry.detail?.kind === 'minutes' ? 'screen time' : 'stars'} by ${amountText(entry.detail)}${entry.detail?.note ? ` (${entry.detail.note})` : ''}`;
+    case 'tablet.settings': return entry.detail?.enabled ? `${actor} set ${target}’s tablet to ${entry.detail.limit} min a day${entry.detail.bedStart ? `, bedtime ${entry.detail.bedStart}–${entry.detail.bedEnd}` : ''}` : `${actor} turned off the lock on ${target}’s tablet`;
+    case 'tablet.asked': return `${target} used ${entry.detail?.minutes} stars for tablet minutes`;
+    case 'tablet.locked': return `${actor} locked ${target}’s tablet`;
+    case 'tablet.unlocked': return `${actor} unlocked ${target}’s tablet`;
+    case 'tablet.minutes': return `${actor} gave ${target} ${entry.detail?.minutes} tablet minutes`;
+    case 'tablet.lock_off': return `The lock on ${target}’s tablet stopped working`;
     case 'bonus.earned': return `${target} earned the all-done bonus for ${dayName(entry.detail?.date)} · ${amountText(entry.detail)}`;
     case 'bonus.taken_back': return `${target} lost the all-done bonus for ${dayName(entry.detail?.date)} · −${amountText(entry.detail)}`;
     case 'rewards.settings': return `${actor} set the all-done bonus to ★ ${entry.detail?.bonusPoints}`;

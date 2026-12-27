@@ -17,6 +17,7 @@ public class FamilyFlowApp extends Application {
     public static final String CHANNEL_TASKS = "tasks";
     public static final String CHANNEL_OTHER = "other";
     public static final String CHANNEL_UPDATES = "updates";
+    public static final String CHANNEL_TABLET = "tablet";
 
     @Override
     public void onCreate() {
@@ -34,7 +35,9 @@ public class FamilyFlowApp extends Application {
         manager.createNotificationChannel(channel(CHANNEL_TASKS, "Tasks", "New tasks, and how the ones you did went", NotificationManager.IMPORTANCE_HIGH));
         manager.createNotificationChannel(channel(CHANNEL_OTHER, "Other", "Rewards, summaries and everything else", NotificationManager.IMPORTANCE_DEFAULT));
         manager.createNotificationChannel(channel(CHANNEL_UPDATES, "App updates", "A new version of the app is ready to install", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(channel(CHANNEL_TABLET, "Tablet time", "The minutes left on a kid’s tablet", NotificationManager.IMPORTANCE_LOW));
         Updates.get(this).start();
+        TabletLock.get(this).start();
     }
 
     /** False for a build made without google-services.json: no push at all. */

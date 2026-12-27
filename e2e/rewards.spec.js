@@ -274,3 +274,30 @@ test('marking yesterday’s task done logs the bonus in Activity, and undoing it
     await call(admin, 'DELETE', `/tasks/${task.id}`);
   }
 });
+
+test('a form stays open when a slower redraw from before it finishes', async ({ page, admin }) => {
+  const kid = await ensureMember(admin, { name: 'Lark', pin: '6183' });
+  await page.goto('/');
+  await openSection(page, 'Rewards');
+  await expect(kidCard(page, 'Lark')).toBeVisible();
+
+  // Hold the redraw that a change elsewhere sets off, until the form is up.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let holding = true;
+  await page.route('**/api/v1/rewards/overview', async (route) => {
+    if (holding) { holding = false; await held; }
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/api/v1/rewards/overview');
+  await call(admin, 'POST', '/rewards/ledger', { memberId: kid.id, amount: 3, note: 'Helped out' });
+  await asked;
+  await page.locator('header.page-bar').getByRole('button', { name: 'Take stars' }).click();
+  const form = page.locator('form.take-form');
+  await expect(form).toBeVisible();
+  const late = page.waitForResponse('**/api/v1/rewards/overview');
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(form).toBeVisible();
+});

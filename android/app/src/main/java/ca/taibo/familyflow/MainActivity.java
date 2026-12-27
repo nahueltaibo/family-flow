@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -61,6 +62,8 @@ public class MainActivity extends Activity {
     // The version whose banner the person closed; a newer one shows again.
     private String dismissedTag;
     private final UpdateFlow.Listener showUpdate = flow -> showUpdate();
+    /** Android is asking the person something for this app, over this screen. */
+    private boolean asking;
     // The page's "enable" waits here while Android asks the person.
     private JavaScriptReplyProxy askingReply;
     private int askingId;
@@ -193,7 +196,7 @@ public class MainActivity extends Activity {
         return open != null && SECTION.matcher(open).matches() ? open : null;
     }
 
-    /** Answers the page's questions about notifications: "status" and "enable". */
+    /** Answers the page's questions: "status" and "enable" about notifications, "tablet" and "tablet.allow" about the lock. */
     private void listenToPage() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         String origin = home.getScheme() + "://" + home.getHost() + (home.getPort() == -1 ? "" : ":" + home.getPort());
@@ -208,7 +211,12 @@ public class MainActivity extends Activity {
             } catch (JSONException e) {
                 return;
             }
-            if (!FamilyFlowApp.pushBuiltIn()) {
+            if ("tablet".equals(op)) {
+                TabletLock.get(this).sync(error -> sendLock(reply, id));
+            } else if ("tablet.allow".equals(op)) {
+                allowNext();
+                sendLock(reply, id);
+            } else if (!FamilyFlowApp.pushBuiltIn()) {
                 answer(reply, id, "This build of the app has no notifications.", null);
             } else if ("status".equals(op)) {
                 sendStatus(reply, id);
@@ -216,6 +224,7 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     askingReply = reply;
                     askingId = id;
+                    asking = true;
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
                 } else {
                     sendStatus(reply, id);
@@ -226,10 +235,74 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void sendLock(JavaScriptReplyProxy reply, int id) {
+        try {
+            answer(reply, id, null, TabletLock.get(this).status());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Opens the next Android setting the tablet lock needs. */
+    private void allowNext() {
+        asking = true;
+        if (Build.VERSION.SDK_INT >= 33 && TabletLock.get(this).askForNotice()) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
+            return;
+        }
+        Intent setting = TabletLock.get(this).nextSetting();
+        if (setting == null) {
+            asking = false;
+            return;
+        }
+        try {
+            startActivity(setting);
+        } catch (ActivityNotFoundException e) {
+            // Some tablets have no direct page for it.
+            startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+        }
+    }
+
+    /** Home or Recents: Android can take seconds to call onStop, and the lock shouldn't wait for it. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Android's own question about a permission shows over this screen, and mustn't be covered.
+        if (!asking) tellLock(false);
+    }
+
+    // Beside another app in split screen, Family Flow doesn't keep the lock off.
+    private void tellLock(boolean started) {
+        TabletLock.get(this).setAppVisible(started && !isInMultiWindowMode());
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        tellLock(true);
+        TabletLock.get(this).start();
+        TabletLock.get(this).sync(null);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        tellLock(false);
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean split, Configuration config) {
+        super.onMultiWindowModeChanged(split, config);
+        tellLock(true);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != ASK_NOTIFICATIONS || askingReply == null) return;
+        if (requestCode != ASK_NOTIFICATIONS) return;
+        // Puts up the lock's notification, which Android dropped until now.
+        TabletLock.get(this).start();
+        if (askingReply == null) return;
         sendStatus(askingReply, askingId);
         askingReply = null;
     }
@@ -300,6 +373,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        asking = false;
+        tellLock(true);
         // Back from the "Install unknown apps" setting: carry on with the update.
         Updates.get(this).flow().resumed();
     }

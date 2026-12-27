@@ -194,7 +194,8 @@ final class Updates {
                 flow.installFailed("Android didn’t ask to confirm it.");
                 return;
             }
-            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // Not the person leaving the app, or a locked tablet's lock would cover the question.
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
             context.startActivity(confirm);
         } else if (status == PackageInstaller.STATUS_SUCCESS) {
             // Rarely heard: Android replaces this process as it installs.

@@ -3,6 +3,7 @@ import { notify, sweepNotifications, tellAboutNewTasks } from './notify.js';
 import { settleEndedDays } from './rewards.js';
 import { sendSummaries } from './summary.js';
 import { syncSummaries, trackSummaries } from './summaries.js';
+import { watchTablets } from './tablets.js';
 import { materialize } from './tasks.js';
 
 /**
@@ -16,6 +17,7 @@ export function tick(app, since) {
   for (const h of app.db.prepare('SELECT id, timezone FROM households').all()) {
     const created = materialize(app, h.id, dateIn(h.timezone, now));
     settleEndedDays(app, h.id);
+    watchTablets(app, h.id);
     const crossed = app.db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE household_id = ? AND (
       (show_at > ? AND show_at <= ?) OR (expires_at > ? AND expires_at <= ?))`)
       .get(h.id, fromIso, toIso, fromIso, toIso).n;
