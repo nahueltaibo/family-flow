@@ -1,6 +1,8 @@
 package ca.taibo.familyflow;
 
+import android.app.AlarmManager;
 import android.app.KeyguardManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -52,6 +54,7 @@ final class TabletLock {
     private static final long SAVE_MS = 10_000;
     // A longer gap between ticks means the process was frozen, not that someone was watching.
     private static final long MAX_STEP_MS = 5000;
+    private static final long WATCH_MS = 2 * 60_000;
     private static final int TIMEOUT_MS = 10_000;
     private static final int[] WARN_MINUTES = {5, 1};
 
@@ -100,12 +103,26 @@ final class TabletLock {
     /** Starts the service that keeps this running, when the lock is on. Harmless to call again. */
     void start() {
         if (!rules.on) return;
+        watch(true);
         try {
             context.startForegroundService(new Intent(context, LockService.class));
         } catch (IllegalStateException e) {
             // Android refuses it from the background without "Display over other apps". Opening the app starts it.
             Log.w(TAG, "can't start the lock from the background", e);
         }
+    }
+
+    /**
+     * Short of memory, Android kills even this service, and can put off its restart by most of an
+     * hour. The alarm outlives the process and starts it again. It waits while the tablet sleeps.
+     */
+    private void watch(boolean on) {
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        PendingIntent check = PendingIntent.getBroadcast(context, 0,
+                new Intent(context, BootReceiver.class).setAction(BootReceiver.ACTION_CHECK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        if (on) alarms.setRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + WATCH_MS, WATCH_MS, check);
+        else alarms.cancel(check);
     }
 
     LockRules rules() {
@@ -350,6 +367,7 @@ final class TabletLock {
         rules = next;
         save();
         if (turnedOff) {
+            watch(false);
             context.stopService(new Intent(context, LockService.class));
             stopTicking();
             return;

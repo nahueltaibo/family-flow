@@ -130,6 +130,8 @@ export function publicTablet(app, memberId) {
     usedSeconds: s.day.used_seconds,
     remainingSeconds: s.remaining,
     lock: s.lock,
+    // Bedtime hides a parent's lock in `lock`, and it still holds in the morning.
+    parentLocked: t.parent_locked === 1,
     counting: s.counting,
     // Whether the lock itself is in place: 'waiting' until the app on the tablet first checks in.
     setup: !t.device_id ? 'no-device' : t.can_lock === null ? 'waiting' : !t.can_lock ? 'not-allowed' : t.quiet_told ? 'quiet' : 'ok',

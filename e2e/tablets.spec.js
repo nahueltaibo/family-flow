@@ -100,7 +100,7 @@ test('a parent locks, unlocks and gives minutes, and the kid can’t', async ({ 
   await expect(card(kid)).toContainText('15 min left');
 });
 
-test('at bedtime the kid’s card says when the tablet is back', async ({ admin, devices }) => {
+test('at bedtime the kid’s card says when the tablet is back, and turning the lock off takes it away', async ({ page, admin, devices }) => {
   const soren = await ensureMember(admin, { name: 'Soren', pin: '9318' });
   await addTask(admin, soren, 'Set the table', { stars: 20 });
   const kid = await devices.as(soren);
@@ -110,4 +110,19 @@ test('at bedtime the kid’s card says when the tablet is back', async ({ admin,
   await expect(card(kid)).toContainText('Bedtime');
   await expect(card(kid)).toContainText('Back at 4:00 PM');
   await expect(card(kid).getByRole('button')).toHaveCount(0);
+
+  await page.goto('/');
+  await openSection(page, 'Rewards');
+  const mine = row(page, 'Soren');
+  await expect(mine.getByRole('button', { name: /^Give/ })).toHaveCount(0);
+  await mine.getByRole('button', { name: 'Lock now' }).click();
+  await expect(mine).toContainText('Until 4:00 PM, then locked by a parent');
+  await mine.getByRole('button', { name: 'Unlock' }).click();
+  await expect(mine.getByRole('button', { name: 'Lock now' })).toBeVisible();
+
+  await mine.getByRole('button', { name: 'Soren’s tablet settings' }).click();
+  await form(page).getByLabel('Lock it until minutes are earned').uncheck();
+  await form(page).getByRole('button', { name: 'Save' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Set up Soren’s tablet' })).toContainText('Lock is off');
+  await expect(card(kid)).toHaveCount(0);
 });

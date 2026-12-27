@@ -39,6 +39,8 @@ export function formShell(ctx, children, onSubmit, submitLabel, extra) {
   const error = errorLine();
   return h('form', {
     class: 'subform',
+    // What the server refused no longer holds once something changes.
+    oninput: () => { error.hidden = true; },
     onsubmit: async (event) => {
       event.preventDefault();
       error.hidden = true;

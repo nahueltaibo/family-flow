@@ -968,7 +968,8 @@ body:not(.shell) .tk { background: var(--surface-sunken); }
 .bar.tb-bar { display: flex; flex: none; height: 20px; }
 .tb-row .tb-bar, .tb-strip .tb-bar { height: 10px; }
 .bar.tb-bar > span { border-radius: 0; }
-.bar.tb-bar > .tb-used { background: color-mix(in srgb, var(--accent) 40%, var(--surface-sunken)); }
+/* A fade and not color-mix(), which a kid's older tablet may not know. */
+.bar.tb-bar > .tb-used { background: var(--accent); opacity: .4; }
 .bar.tb-bar > .tb-left { background: var(--accent); border-radius: 0 999px 999px 0; }
 .tb-foot { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
 .tb-strip { width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

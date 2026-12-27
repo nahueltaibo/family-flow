@@ -51,7 +51,8 @@
         <receiver
             android:name=".BootReceiver"
             android:exported="false">
-            <intent-filter>
+            <!-- Early in the queue: until this runs after a restart, the tablet is open. -->
+            <intent-filter android:priority="999">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

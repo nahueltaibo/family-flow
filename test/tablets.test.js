@@ -132,6 +132,9 @@ test('bedtime locks it with minutes left, across midnight', async () => {
   assert.equal((await f.mine()).lock, null);
   f.clock.set('2026-11-24T01:30:00Z'); // 20:30
   assert.equal((await f.mine()).lock, 'bedtime');
+  // A parent's lock at bedtime shows, so they can take it off again before morning.
+  assert.equal((await f.admin.post(`/api/v1/tablets/${f.kid.id}/lock`, { locked: true })).json().tablet.parentLocked, true);
+  assert.equal((await f.admin.post(`/api/v1/tablets/${f.kid.id}/lock`, { locked: false })).json().tablet.parentLocked, false);
   const refused = await f.claim();
   assert.equal(refused.statusCode, 409);
   assert.match(refused.json().error, /bedtime/);

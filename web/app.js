@@ -93,6 +93,7 @@ function applyDeviceTheme(theme = 'system') {
   else document.documentElement.removeAttribute('data-theme');
 }
 
+let renders = 0;
 async function render() {
   clearTimeout(joinTimer);
   if (state.wall) applyWallTheme(state.wall, state.device.theme);
@@ -111,7 +112,12 @@ async function render() {
     document.body.classList.add('signed-out');
     return show(await wizardView({ state, refresh, rerender: () => render() }));
   }
-  if (state.member) return show(...await homeView());
+  if (state.member) {
+    // One that started earlier can finish later, and would put back a page without the form just opened.
+    const mine = ++renders;
+    const view = await homeView();
+    return mine === renders ? show(...view) : undefined;
+  }
   if (!state.household) return show(joinView());
   const member = state.members.find((m) => m.id === screen.memberId);
   if (member && screen.name === 'pin' && member.access === 'approved') return show(pinView(member));

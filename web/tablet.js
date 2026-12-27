@@ -63,7 +63,7 @@ export function parentLines(t) {
     : t.lock === 'parent' ? 'locked by a parent'
       : t.lock === null ? `${left} min left`
         : t.claimable > 0 ? `${t.claimable} min ready` : t.usedSeconds > 0 ? 'time’s up' : 'nothing earned yet';
-  const line = t.lock === 'bedtime' ? `Until ${at(t.bedEnd)}`
+  const line = t.lock === 'bedtime' ? `Until ${at(t.bedEnd)}${t.parentLocked ? ', then locked by a parent' : ''}`
     : t.lock === 'parent' ? saved
       : t.counting ? 'In use now' : t.lock === null ? 'Paused, not in use' : `Locked · ${barMinutes(t)} of ${t.limit} min earned`;
   return { state, line };
@@ -159,7 +159,7 @@ function tabletRow(ctx, t, member, error) {
     meter,
     problem && h('div', { class: 'tb-warn' }, h('span', {}, h('b', {}, `⚠️ ${problem[0]} `), problem[1])),
     cluster({ class: 'tb-actions' },
-      t.lock === 'parent'
+      t.parentLocked
         ? h('button', { class: 'btn btn-primary btn-mini', type: 'button', onclick: post('lock', { locked: false }) }, '🔓 Unlock')
         : h('button', { class: 'btn btn-mini', type: 'button', onclick: post('lock', { locked: true }) }, '🔒 Lock now'),
       t.lock !== 'bedtime' && h('button', { class: 'btn btn-mini', type: 'button', 'aria-label': `Give ${member.name} ${EXTRA_MINUTES} minutes`, onclick: post('minutes', { minutes: EXTRA_MINUTES }) }, `＋ ${EXTRA_MINUTES} min`)));

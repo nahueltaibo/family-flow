@@ -40,4 +40,5 @@ test('a parent reads the same states in one line', () => {
   assert.deepEqual(parentLines({ ...running, lock: 'parent' }), { state: 'locked by a parent', line: '23 min saved' });
   assert.deepEqual(parentLines({ ...base, claimable: 40 }), { state: '40 min ready', line: 'Locked · 40 of 60 min earned' });
   assert.deepEqual(parentLines({ ...base, lock: 'bedtime' }), { state: 'bedtime', line: 'Until 7:00 AM' });
+  assert.equal(parentLines({ ...base, lock: 'bedtime', parentLocked: true }).line, 'Until 7:00 AM, then locked by a parent');
 });
