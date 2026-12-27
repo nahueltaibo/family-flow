@@ -24,7 +24,23 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 - **Shows a "Can't reach Family Flow" page** with Try again when the server's away.
 - **Follows the system's light or dark mode.**
 - **Notifications through Firebase:** see below.
+- **Locks a kid's tablet** until they earn minutes: see [Tablet lock](#tablet-lock).
 - **Updates itself** from the public releases repo: see [Updates](#updates).
+
+## Tablet lock
+
+A parent turns it on per kid in Rewards › Tablets. The server decides the rules (`src/tablets.js`): today's stars, the daily limit, bedtime and a parent's Lock now. The app carries them out.
+
+- **Locked** means a full-screen window (`LockView`) over every app but Family Flow. It says why, shows the bar, and has **Use my minutes** when there are some. It takes audio focus, so a video underneath pauses.
+- **Open** means it counts, once a second, while the screen is on, unlocked, and showing something other than Family Flow. `LockRules` holds the count and the rules, with no Android in it, so unit tests cover it.
+- **It checks in** every 20 seconds while the screen is on, and at every change, as the device and not as whoever is signed in. Signing out doesn't lift the lock.
+- **With no network** it goes on with the last rules: minutes run out, bedtime starts and midnight ends the day as usual.
+- **`LockService`** keeps it running, with a quiet notification that says the time left. `BootReceiver` puts it back after a restart or an update.
+- **Two things to allow on the tablet,** asked for in Rewards there: running in the background, and **Display over other apps**.
+
+It is a lock for a family, not a safe. A kid who has minutes left can open Android's settings and stop it. Parents get a notice when the permission is turned off, or when a tablet that was on says nothing for 10 minutes. Family Link still does what it did: approving apps, and keeping the kid's account.
+
+To try a change on a device that has the real app, `-PappIdSuffix=.test` builds one that installs beside it. With a server on the computer: `adb reverse tcp:8071 tcp:8071` and `-PfamilyFlowUrl=http://localhost:8071`.
 
 ## Notifications
 
