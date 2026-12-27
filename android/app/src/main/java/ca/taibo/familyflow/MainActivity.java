@@ -62,9 +62,9 @@ public class MainActivity extends Activity {
     // The version whose banner the person closed; a newer one shows again.
     private String dismissedTag;
     private final UpdateFlow.Listener showUpdate = flow -> showUpdate();
+    /** Android is asking the person something for this app, over this screen. */
+    private boolean asking;
     // The page's "enable" waits here while Android asks the person.
-    /** Android is asking about something the lock needs, because of a tap on Allow. */
-    private boolean allowing;
     private JavaScriptReplyProxy askingReply;
     private int askingId;
 
@@ -224,6 +224,7 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     askingReply = reply;
                     askingId = id;
+                    asking = true;
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
                 } else {
                     sendStatus(reply, id);
@@ -244,14 +245,14 @@ public class MainActivity extends Activity {
 
     /** Opens the next Android setting the tablet lock needs. */
     private void allowNext() {
-        allowing = true;
+        asking = true;
         if (Build.VERSION.SDK_INT >= 33 && TabletLock.get(this).askForNotice()) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
             return;
         }
         Intent setting = TabletLock.get(this).nextSetting();
         if (setting == null) {
-            allowing = false;
+            asking = false;
             return;
         }
         try {
@@ -267,7 +268,7 @@ public class MainActivity extends Activity {
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         // Android's own question about a permission shows over this screen, and mustn't be covered.
-        if (!allowing) tellLock(false);
+        if (!asking) tellLock(false);
     }
 
     // Beside another app in split screen, Family Flow doesn't keep the lock off.
@@ -372,7 +373,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        allowing = false;
+        asking = false;
         tellLock(true);
         // Back from the "Install unknown apps" setting: carry on with the update.
         Updates.get(this).flow().resumed();
