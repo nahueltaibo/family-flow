@@ -227,6 +227,8 @@ final class TabletLock {
                 android.graphics.PixelFormat.OPAQUE);
         if (Build.VERSION.SDK_INT >= 30) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            // Without this it stops at the navigation bar, and the app underneath shows there.
+            params.setFitInsetsTypes(0);
         }
         params.setTitle("Family Flow lock");
         try {
