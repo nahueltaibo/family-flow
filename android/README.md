@@ -35,10 +35,10 @@ A parent turns it on per kid in Rewards › Tablets. The server decides the rule
 - **Open** means it counts, once a second, while the screen is on, unlocked, and showing something other than Family Flow. `LockRules` holds the count and the rules, with no Android in it, so unit tests cover it.
 - **It checks in** every 20 seconds while the screen is on, and at every change, as the device and not as whoever is signed in. Signing out doesn't lift the lock.
 - **With no network** it goes on with the last rules: minutes run out, bedtime starts and midnight ends the day as usual.
-- **`LockService`** keeps it running, with a quiet notification that says the time left. `BootReceiver` puts it back after a restart or an update, and an alarm checks every 2 minutes or so in case Android killed it. After a restart the tablet is open until Android tells the app, which took about 2 minutes on a 2018 Fire HD 8.
+- **`LockService`** keeps it running, with a quiet notification that says the time left. `BootReceiver` puts it back after a restart or an update, and an alarm checks every 2 minutes or so in case Android killed it. After a restart the tablet is open until Android tells the app: about 6 seconds of the home screen on a 2018 Fire HD 8.
 - **Two things to allow on the tablet,** asked for in Rewards there: running in the background, and **Display over other apps**. From Android 13 it also asks to show the notification, which the lock works without.
 
-It is a lock for a family, not a safe. A kid who has minutes left can open Android's settings and stop it. Parents get a notice when the permission is turned off, or when a tablet that was on says nothing for 5 minutes. Family Link still does what it did: approving apps, and keeping the kid's account.
+It is a lock for a family, not a safe. A kid who has minutes left can open Android’s settings and stop it. After a Force stop it stays off until Family Flow is opened. Parents get a notice when the permission is turned off, or when a tablet that was on says nothing for 5 minutes. Family Link still does what it did: approving apps, and keeping the kid's account.
 
 To try a change on a device that has the real app, `-PappIdSuffix=.test` builds one that installs beside it. With a server on the computer: `adb reverse tcp:8071 tcp:8071` and `-PfamilyFlowUrl=http://localhost:8071`.
 

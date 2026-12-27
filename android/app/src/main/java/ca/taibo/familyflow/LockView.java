@@ -124,7 +124,7 @@ final class LockView extends ScrollView {
                 break;
             default:
                 if (ready) words("📱", minutes(rules.claimable) + " earned", rules.name + "’s tablet", toGo > 0 ? "Finish " + toGo + " more stars of tasks to fill the bar." : "The bar is full.");
-                else if (rules.usedMinutes() > 0) words("⏳", "Time’s up", "You used " + minutes(rules.usedMinutes()) + " today", toGo > 0 ? "Earn " + toGo + " more stars and the tablet opens again." : "Fresh bar tomorrow. Stars from now on go to your savings.");
+                else if (rules.usedMinutes() > 0) words("⏳", "Time’s up", "You used " + minutes(rules.usedMinutes()) + " today", toGo > 0 ? "Earn more stars and the tablet opens again." : "Fresh bar tomorrow. Stars from now on go to your savings.");
                 else words("⭐", "Earn your tablet time", rules.name + "’s tablet", "1 star is 1 minute, up to " + rules.limit + " a day.");
         }
         setBackgroundColor(c[SURFACE]);
