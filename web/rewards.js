@@ -1,6 +1,8 @@
 import { api, avatar, h, timeAgo } from './dom.js';
 import { iconPicker, usedRewardIcons } from './emoji-picker.js';
 import { REWARD_QUICK } from './emoji.js';
+import { act, cancel, errorLine, field, fieldId, formShell } from './form-shell.js';
+import { kidTablet, tabletForm, tabletsPanel } from './tablet.js';
 import { starsText } from './tasks.js';
 import { autogrid, cluster, stack } from './ui.js';
 
@@ -16,37 +18,10 @@ function entryText(e) {
     payout: e.note ? `Used: ${e.note}` : 'Used',
     correction: e.note ? `Correction: ${e.note}` : 'Correction',
     penalty: `Taken: ${e.note}`,
+    tablet: e.amount >= 0 ? 'Tablet minutes given back' : 'Tablet minutes',
   }[e.reason];
   return [what, `${sign}${amount}`];
 }
-
-function errorLine() {
-  return h('p', { class: 'error', role: 'alert', hidden: true });
-}
-
-function act(ctx, errorEl, fn) {
-  return async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    try {
-      await fn();
-      ctx.closeForm();
-      await ctx.refresh();
-    } catch (err) {
-      errorEl.textContent = err.message;
-      errorEl.hidden = false;
-      button.disabled = false;
-    }
-  };
-}
-
-let fieldCount = 0;
-function field(label, input) {
-  input.id = `reward-field-${++fieldCount}`;
-  return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), input);
-}
-
-const cancel = (ctx) => () => { ctx.closeForm(); ctx.refresh(); };
 
 /** A form over the page: a bottom sheet under 1024 px, the side panel from there. Tapping outside cancels. */
 function sheet(ctx, node) {
@@ -66,7 +41,7 @@ const nextGoal = (items, available) => items.filter((i) => i.cost > available).s
 
 export async function myRewardsPanel(ctx) {
   const me = ctx.state.member;
-  const [mine, { items }] = await Promise.all([api(`/rewards/members/${me.id}`), api('/rewards/catalog')]);
+  const [mine, { items }, tablet] = await Promise.all([api(`/rewards/members/${me.id}`), api('/rewards/catalog'), kidTablet(ctx)]);
   const error = errorLine();
   const pending = mine.requests.filter((r) => r.status === 'pending');
   const decided = mine.requests.filter((r) => r.status === 'approved' || r.status === 'rejected');
@@ -77,6 +52,7 @@ export async function myRewardsPanel(ctx) {
     side);
 
   return stack({ tag: 'section', class: 'rw-mine', 'aria-label': 'Your rewards', gap: 'var(--s3)' },
+    tablet,
     stack({ class: 'panel rw-goal' },
       cluster({},
         h('span', { class: 'rw-balance grow' }, starsText(mine.points)),
@@ -128,7 +104,7 @@ const rowLink = (emoji, title, meta, onclick, label) => h('button', { class: 'ro
 
 /** Kids on top, the shop beside This week, and rows that open house rules and the bonus. */
 export async function rewardsPage(ctx) {
-  const [overview, { items }, { rules }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog'), api('/rewards/rules')]);
+  const [overview, { items }, { rules }, { tablets }] = await Promise.all([api('/rewards/overview'), api('/rewards/catalog'), api('/rewards/rules'), api('/tablets')]);
   const error = errorLine();
   const member = (id) => ctx.state.members.find((m) => m.id === id);
   const people = overview.members
@@ -161,13 +137,15 @@ export async function rewardsPage(ctx) {
   const ledgerFor = pick('ledger:', people, 'memberId');
   const itemFor = pick('catalog:', items, 'id');
   const ruleFor = pick('rule:', rules, 'id');
+  const tabletFor = pick('tablet:', tablets, 'memberId');
   const open = form === 'take' ? takeStarsForm(ctx, kids, rules)
     : form === 'catalog:new' ? catalogForm(ctx, null)
       : itemFor ? catalogForm(ctx, itemFor)
         : ledgerFor ? ledgerForm(ctx, ledgerFor)
-          : form === 'bonus' ? bonusForm(ctx, overview.bonusPoints)
-            : form === 'rules' ? rulesSheet(ctx, rules)
-              : ruleFor ? ruleForm(ctx, ruleFor) : null;
+          : tabletFor ? tabletForm(ctx, tabletFor, member(tabletFor.memberId))
+            : form === 'bonus' ? bonusForm(ctx, overview.bonusPoints)
+              : form === 'rules' ? rulesSheet(ctx, rules)
+                : ruleFor ? ruleForm(ctx, ruleFor) : null;
 
   return h('div', { class: 'rw-page' },
     overview.requests.length > 0 && h('section', { class: 'panel accent rw-asks', 'aria-label': 'Asking to spend stars' },
@@ -181,42 +159,20 @@ export async function rewardsPage(ctx) {
     error,
     people.length > 0 && h('div', { class: 'rw-kids', role: 'group', 'aria-label': 'Stars per kid' }, people.map(kidCard)),
     h('div', { class: 'rw-main' },
-      h('section', { class: 'panel rw-shop', 'aria-label': 'Shop' },
-        cluster({ class: 'rw-shop-head' },
-          h('span', { class: 'eyebrow grow' }, `Shop · ${items.length}`),
-          h('button', { class: 'link-btn', type: 'button', onclick: () => ctx.openForm('catalog:new') }, '＋ Add a reward')),
-        items.length === 0 ? h('p', { class: 'muted rw-empty' }, 'No rewards yet. Add one so the kids have something to save for.')
-          : h('div', { class: 'shop-items' }, items.map(shopItem))),
+      stack({ class: 'rw-lead', gap: 'var(--s3)' },
+        tabletsPanel(ctx, tablets, error),
+        h('section', { class: 'panel rw-shop', 'aria-label': 'Shop' },
+          cluster({ class: 'rw-shop-head' },
+            h('span', { class: 'eyebrow grow' }, `Shop · ${items.length}`),
+            h('button', { class: 'link-btn', type: 'button', onclick: () => ctx.openForm('catalog:new') }, '＋ Add a reward')),
+          items.length === 0 ? h('p', { class: 'muted rw-empty' }, 'No rewards yet. Add one so the kids have something to save for.')
+            : h('div', { class: 'shop-items' }, items.map(shopItem)))),
       stack({ class: 'rw-side', gap: 'var(--s3)' },
         await weekPanel(ctx, ctx.tasks.today),
         h('div', { class: 'list rw-rows' },
           rowLink('📏', 'House rules', rules.length ? `${rules.length} ${rules.length === 1 ? 'rule' : 'rules'} · most used: ${rules[0].title}` : 'Fixed costs for Take stars · none yet', () => ctx.openForm('rules')),
           rowLink('🎉', 'All-done bonus', overview.bonusPoints > 0 ? `★ ${overview.bonusPoints} when every task of a day is done` : 'Off', () => ctx.openForm('bonus'))))),
     open && sheet(ctx, open));
-}
-
-function formShell(ctx, children, onSubmit, submitLabel, extra) {
-  const error = errorLine();
-  return h('form', {
-    class: 'subform',
-    onsubmit: async (event) => {
-      event.preventDefault();
-      error.hidden = true;
-      try {
-        await onSubmit();
-        ctx.closeForm();
-        await ctx.refresh();
-      } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-      }
-    },
-  },
-  children, error,
-  h('div', { class: 'row' },
-    h('button', { class: 'btn btn-primary', type: 'submit' }, submitLabel),
-    h('button', { class: 'btn', type: 'button', onclick: cancel(ctx) }, 'Cancel'),
-    extra));
 }
 
 function ledgerForm(ctx, r) {
@@ -293,7 +249,7 @@ function takeStarsForm(ctx, kids, rules) {
   let kid = kids[0];
   // A rule's id, or 'other' for "Something else".
   let choice = rules[0]?.id ?? 'other';
-  const name = `rule-${++fieldCount}`;
+  const name = `rule-${fieldId()}`;
   const from = h('div', { class: 'chips', role: 'group', 'aria-label': 'From' });
   const paintFrom = () => from.replaceChildren(...kids.map((r) => h('button', {
     class: 'chip-btn who-chip', type: 'button', 'aria-pressed': String(r === kid),
@@ -305,7 +261,7 @@ function takeStarsForm(ctx, kids, rules) {
   const save = h('input', { type: 'checkbox', checked: true });
   const note = h('input', { maxLength: 80, placeholder: 'Anything to add' });
   const noteLabel = h('label', {}, '');
-  note.id = `reward-field-${++fieldCount}`;
+  note.id = fieldId();
   noteLabel.htmlFor = note.id;
   const preview = h('p', { class: 'take-preview' });
   const submit = h('button', { class: 'btn btn-critical', type: 'submit' }, 'Take stars');

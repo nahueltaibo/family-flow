@@ -32,6 +32,7 @@ import sessionRoutes from './routes/session.js';
 import setupRoutes from './routes/setup.js';
 import inviteAcceptRoutes from './routes/invites-accept.js';
 import streamRoutes from './routes/stream.js';
+import tabletRoutes from './routes/tablets.js';
 import taskRoutes from './routes/tasks.js';
 import weatherRoutes from './routes/weather.js';
 
@@ -112,6 +113,7 @@ export function buildApp({ db, events = createEventBus(), logger = false, now = 
   app.register(routineRoutes);
   app.register(dayRoutes);
   app.register(rewardRoutes);
+  app.register(tabletRoutes);
   app.register(eventRoutes);
   app.register(weatherRoutes);
   app.register(agentRoutes);

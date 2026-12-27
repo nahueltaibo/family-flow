@@ -22,8 +22,9 @@ if (port) {
 export const inApp = () => port !== null;
 
 /**
- * Asks the app for something: 'status' or 'enable'. Resolves to its answer,
- * like { permission: 'granted', token }, or fails with the app's error.
+ * Asks the app for something: 'status' or 'enable' for notifications, 'tablet' to check the
+ * tablet lock in with the server now, or 'tablet.allow' for the Android setting it still needs.
+ * Resolves to its answer, like { permission: 'granted', token }, or fails with the app's error.
  */
 export function ask(op) {
   if (!port) return Promise.reject(new Error('This only works in the Family Flow app.'));

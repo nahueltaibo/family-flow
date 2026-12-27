@@ -2,6 +2,7 @@
 // a parent, then the day's events, the kids' tasks and the days ahead. One column on a phone.
 import { api, avatar, clockFace, h, timeAgo, whereLink } from './dom.js';
 import { appPushNudge } from './notifications.js';
+import { tabletStrip } from './tablet.js';
 import { cluster, laneCols, lanes, ring } from './ui.js';
 import { typeLabel } from './ahead.js';
 import { action, clock, doneFold, foldLine, laterFold, myTasksPanel, scheduleName, starsText, stateLine, status, summarize, taskForm, whyText } from './tasks.js';
@@ -493,12 +494,13 @@ function myStars(d) {
  * entry that closes My tasks.
  */
 export async function kidToday(ctx, { wide, jobs }) {
-  const d = await load(ctx);
+  const [d, tablet] = await Promise.all([load(ctx), tabletStrip(ctx)]);
   const tasks = myTasksPanel(ctx, { title: d.night ? 'Before bed' : 'My tasks', entry: jobs });
   if (!wide) {
     return [
       nowCard(d),
       await appPushNudge(ctx),
+      tablet,
       tasks,
       eventsPanel(d, { phone: true, kid: true }),
       countdowns(d, 'scroller'),
@@ -507,7 +509,7 @@ export async function kidToday(ctx, { wide, jobs }) {
     ].filter(Boolean);
   }
   return [h('div', { class: `dash kid-dash${d.night ? ' is-night' : ''}` },
-    h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), myStars(d)),
+    h('aside', { class: 'dash-well', 'aria-label': 'Now' }, wellTop(d), tablet, myStars(d)),
     h('div', { class: 'dash-main' },
       h('header', { class: 'dash-head' },
         h('div', { class: 'dash-hello' }, h('h1', {}, kidGreeting(d.now, d.tz, d.me.name))),

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordAudit } from './audit.js';
+import { syncTablet } from './tablets.js';
 import { dateIn, zonedToUtc } from './time.js';
 
 /** Rewards a new family starts with, so stars buy screen time and money from day one. */
@@ -96,6 +97,8 @@ export function settleAfterTaskChange(app, task, by) {
   const fresh = app.db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id);
   const paid = fresh ? settleTask(app, fresh, by) : false;
   const bonus = settleBonus(app, task.household_id, task.member_id, task.date, by);
+  // Once a kid asked for their tablet minutes today, new stars add to them and a taken-back tick takes its own.
+  if (paid) syncTablet(app, task.member_id, by);
   if (paid || bonus) app.events.publish('rewards.changed', { householdId: task.household_id, id: task.member_id });
 }
 
@@ -186,7 +189,7 @@ export function weekSummary(app, householdId, start) {
         WHERE l.member_id = ? AND ((l.reason = 'task' AND t.date BETWEEN ? AND ?) OR (l.reason = 'bonus' AND l.bonus_date BETWEEN ? AND ?))`)
         .all(m.id, start, end, start, end)) earned += r.amount;
       let spent = 0;
-      for (const r of db.prepare("SELECT amount FROM ledger WHERE member_id = ? AND reason IN ('redeem', 'payout') AND created_at >= ? AND created_at < ?")
+      for (const r of db.prepare("SELECT amount FROM ledger WHERE member_id = ? AND reason IN ('redeem', 'payout', 'tablet') AND created_at >= ? AND created_at < ?")
         .all(m.id, fromIso, toIso)) spent -= r.amount;
       const taken = -db.prepare("SELECT IFNULL(SUM(amount), 0) AS n FROM ledger WHERE member_id = ? AND reason = 'penalty' AND created_at >= ? AND created_at < ?")
         .get(m.id, fromIso, toIso).n;

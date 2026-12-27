@@ -37,6 +37,8 @@ android {
 
     defaultConfig {
         applicationId = "ca.taibo.familyflow"
+        // -PappIdSuffix=.test installs beside the real app, to try a change on a device that has it.
+        applicationIdSuffix = findProperty("appIdSuffix") as String?
         minSdk = 26
         targetSdk = 36
         versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()

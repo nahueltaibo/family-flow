@@ -118,6 +118,22 @@ export const HELP_PAGES = [
     ],
   },
   {
+    key: 'tablet-time', group: 'day', emoji: '📱', roles: ['admin', 'parent'],
+    title: 'Lock a tablet until minutes are earned',
+    line: 'Stars earned today become tablet minutes, one for one.',
+    steps: [
+      'Install the Family Flow app on the kid’s Android tablet, and add it as their device.',
+      'Open Rewards. Under Tablets, tap the kid’s name.',
+      'Pick Which tablet, the minutes a day, and the bedtime hours. Tap Save.',
+      'On the tablet, open Family Flow and Rewards, and tap Allow until it stops asking.',
+      'The kid taps Use my minutes when they want them. The timer stops while the screen is off.',
+    ],
+    tips: [
+      'Lock now locks it until you tap Unlock. ＋ 15 min gives minutes that cost no stars.',
+      'Turn off Family Link’s daily limit and bedtime for that tablet, so the two don’t lock it twice.',
+    ],
+  },
+  {
     key: 'take-stars', group: 'day', emoji: '➖', roles: ['admin', 'parent'],
     title: 'Take stars for a house rule',
     line: 'Take stars back, and the kid sees why.',

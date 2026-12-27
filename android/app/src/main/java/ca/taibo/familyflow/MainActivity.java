@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -193,7 +194,7 @@ public class MainActivity extends Activity {
         return open != null && SECTION.matcher(open).matches() ? open : null;
     }
 
-    /** Answers the page's questions about notifications: "status" and "enable". */
+    /** Answers the page's questions: "status" and "enable" about notifications, "tablet" and "tablet.allow" about the lock. */
     private void listenToPage() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         String origin = home.getScheme() + "://" + home.getHost() + (home.getPort() == -1 ? "" : ":" + home.getPort());
@@ -208,7 +209,12 @@ public class MainActivity extends Activity {
             } catch (JSONException e) {
                 return;
             }
-            if (!FamilyFlowApp.pushBuiltIn()) {
+            if ("tablet".equals(op)) {
+                TabletLock.get(this).sync(error -> sendLock(reply, id));
+            } else if ("tablet.allow".equals(op)) {
+                allowNext();
+                sendLock(reply, id);
+            } else if (!FamilyFlowApp.pushBuiltIn()) {
                 answer(reply, id, "This build of the app has no notifications.", null);
             } else if ("status".equals(op)) {
                 sendStatus(reply, id);
@@ -224,6 +230,51 @@ public class MainActivity extends Activity {
                 answer(reply, id, "Unknown question: " + op, null);
             }
         });
+    }
+
+    private void sendLock(JavaScriptReplyProxy reply, int id) {
+        try {
+            answer(reply, id, null, TabletLock.get(this).status());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Opens the next Android setting the tablet lock needs. */
+    private void allowNext() {
+        Intent setting = TabletLock.get(this).nextSetting();
+        if (setting == null) return;
+        try {
+            startActivity(setting);
+        } catch (ActivityNotFoundException e) {
+            // Some tablets have no direct page for it.
+            startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+        }
+    }
+
+    // Beside another app in split screen, Family Flow doesn't keep the lock off.
+    private void tellLock(boolean started) {
+        TabletLock.get(this).setAppVisible(started && !isInMultiWindowMode());
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        tellLock(true);
+        TabletLock.get(this).start();
+        TabletLock.get(this).sync(null);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        tellLock(false);
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean split, Configuration config) {
+        super.onMultiWindowModeChanged(split, config);
+        tellLock(true);
     }
 
     @Override

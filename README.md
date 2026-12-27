@@ -134,6 +134,11 @@ flowchart TD
 | `POST /api/v1/rewards/ledger` | parent | Add or take away stars, with a note |
 | `PATCH /api/v1/rewards/settings` | parent | The all-done bonus |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/rewards/rules` | parent | House rules: fixed costs for taking stars |
+| `GET /api/v1/tablets` | own, or parent | A kid's tablet bar, time left and what locks it; a parent gets every kid's |
+| `PUT /api/v1/tablets/:id` | parent | Turn a kid's tablet lock on or off, pick the tablet, minutes a day and bedtime |
+| `POST /api/v1/tablets/:id/lock`, `POST /api/v1/tablets/:id/minutes` | parent | Lock or unlock now, or give minutes that cost no stars |
+| `POST /api/v1/tablets/claim` | signed in | Turn today's stars into tablet minutes |
+| `POST /api/v1/tablets/device`, `POST /api/v1/tablets/device/claim` | the kid's tablet | The Android app's lock reports its count and gets the time left |
 | `POST /api/v1/rewards/penalties` | parent | Take stars by a house rule, or by "something else" |
 | `GET /api/v1/events?from=&to=` | signed in | Every event and calendar-link event in up to 62 days |
 | `GET`, `POST`, `PATCH`, `DELETE /api/v1/events` | read: signed in, change: parent | Family events; `DELETE ?date=` removes one day of a repeat |
