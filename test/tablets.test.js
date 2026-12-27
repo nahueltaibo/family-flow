@@ -210,7 +210,11 @@ test('parents hear once when the lock is turned off or goes quiet, and not when 
   tick(f.app, f.clock.now());
   assert.equal((await notices()).length, 1);
   await f.report();
-  f.clock.add(11);
+  // Long enough for the app's own alarm to bring a stopped lock back first.
+  f.clock.add(4);
+  tick(f.app, f.clock.now());
+  assert.equal((await notices()).length, 1);
+  f.clock.add(2);
   tick(f.app, f.clock.now());
   tick(f.app, f.clock.now());
   assert.deepEqual((await notices()).length, 2);

@@ -6,7 +6,7 @@ import { dateIn, zonedToUtc } from './time.js';
 /** The app checks in every 20 s while the screen is on, so a report older than this isn't "now". */
 export const FRESH_MS = 90_000;
 /** A tablet that was on and has said nothing for this long: parents are told once. */
-export const QUIET_MS = 10 * 60_000;
+export const QUIET_MS = 5 * 60_000;
 export const DEFAULT_LIMIT = 60;
 
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -195,7 +195,7 @@ export function watchTablets(app, householdId) {
     app.db.prepare('UPDATE tablets SET quiet_told = 1, counting = 0 WHERE member_id = ?').run(memberId);
     notify(app, {
       householdId, to: 'parents', kind: 'tablet',
-      title: `${name}’s tablet stopped checking in`, body: 'It was on 10 minutes ago. It may be offline, or the lock may be off.',
+      title: `${name}’s tablet stopped checking in`, body: 'It was on 5 minutes ago. It may be offline, or the lock may be off.',
     });
     app.events.publish('rewards.changed', { householdId, id: memberId });
   }

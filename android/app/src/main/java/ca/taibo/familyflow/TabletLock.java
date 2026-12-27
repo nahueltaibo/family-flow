@@ -55,7 +55,7 @@ final class TabletLock {
     private static final long SAVE_MS = 10_000;
     // A longer gap between ticks means the process was frozen, not that someone was watching.
     private static final long MAX_STEP_MS = 5000;
-    private static final long BEHIND_MS = 900;
+    private static final long FORWARD_MS = 900;
     private static final long WATCH_MS = 2 * 60_000;
     private static final int TIMEOUT_MS = 10_000;
     private static final int[] WARN_MINUTES = {5, 1};
@@ -82,7 +82,7 @@ final class TabletLock {
     private boolean batteryAsked;
     private boolean noticeAsked;
     private long lastTick;
-    private long behindSince;
+    private long lastForward;
     private long lastSync = -SYNC_MS;
     private long lastSave;
     private boolean syncing;
@@ -183,7 +183,7 @@ final class TabletLock {
                 warn(before, rules.leftMs(now));
             }
             apply();
-            comeForward(at);
+            if (at - lastForward > FORWARD_MS) comeForward();
             if (at - lastSave > SAVE_MS) save();
             if (at - lastSync > SYNC_MS) sync(null);
             if (ticking) handler.postDelayed(this, TICK_MS);
@@ -218,15 +218,11 @@ final class TabletLock {
     /**
      * Android hides this window while its own settings are open, and those can stop the lock. The
      * settings then have the focus and not the lock, so go to the home screen, where it shows again.
+     * At once, and not at the next tick: turning the lock off there takes a quick kid a second.
      */
-    private void comeForward(long at) {
-        if (view == null || view.hasWindowFocus() || view.opening() || keyguard.isKeyguardLocked()) {
-            behindSince = 0;
-            return;
-        }
-        if (behindSince == 0) behindSince = at;
-        if (at - behindSince < BEHIND_MS) return;
-        behindSince = at;
+    private void comeForward() {
+        if (view == null || view.hasWindowFocus() || view.opening() || !power.isInteractive() || keyguard.isKeyguardLocked()) return;
+        lastForward = SystemClock.elapsedRealtime();
         context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
@@ -236,7 +232,7 @@ final class TabletLock {
             return;
         }
         if (!Settings.canDrawOverlays(context)) return;
-        LockView made = new LockView(context, this::claim, this::openApp);
+        LockView made = new LockView(context, this::claim, this::openApp, () -> handler.post(this::comeForward));
         made.paint(rules, why);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -256,6 +252,8 @@ final class TabletLock {
             return;
         }
         view = made;
+        // It gets the focus a moment from now.
+        lastForward = SystemClock.elapsedRealtime();
         // Pauses a video or music playing underneath.
         audio.requestAudioFocus(quiet);
     }

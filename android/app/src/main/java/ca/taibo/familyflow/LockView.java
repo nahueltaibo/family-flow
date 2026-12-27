@@ -29,6 +29,10 @@ final class LockView extends ScrollView {
         void claim(TabletLock.Done done);
     }
 
+    interface Behind {
+        void behind();
+    }
+
     interface Open {
         void open(String section);
     }
@@ -50,12 +54,14 @@ final class LockView extends ScrollView {
     private final Button use;
     private final Button open;
     private final Claim claim;
+    private final Behind behind;
     private boolean claiming;
     private long openingUntil;
 
-    LockView(Context context, Claim claim, Open opener) {
+    LockView(Context context, Claim claim, Open opener, Behind behind) {
         super(context);
         this.claim = claim;
+        this.behind = behind;
         setFillViewport(true);
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -90,6 +96,12 @@ final class LockView extends ScrollView {
         column.addView(error, wide(8));
         column.addView(use, action(24));
         column.addView(open, action(12));
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) behind.behind();
     }
 
     /** Family Flow is on its way after a tap here. */
