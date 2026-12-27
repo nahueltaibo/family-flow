@@ -31,7 +31,7 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 
 A parent turns it on per kid in Rewards › Tablets. The server decides the rules (`src/tablets.js`): today's stars, the daily limit, bedtime and a parent's Lock now. The app carries them out.
 
-- **Locked** means a full-screen window (`LockView`) over every app but Family Flow. It says why, shows the bar, and has **Use my minutes** when there are some. It takes audio focus, so a video underneath pauses.
+- **Locked** means a full-screen window (`LockView`) over every app but Family Flow. It says why, shows the bar, and has **Use my minutes** when there are some. It takes audio focus, so a video underneath pauses. Android hides it while its own settings are open, so the app then goes to the home screen, where the lock shows again. To change a setting on a locked tablet, unlock it first.
 - **Open** means it counts, once a second, while the screen is on, unlocked, and showing something other than Family Flow. `LockRules` holds the count and the rules, with no Android in it, so unit tests cover it.
 - **It checks in** every 20 seconds while the screen is on, and at every change, as the device and not as whoever is signed in. Signing out doesn't lift the lock.
 - **With no network** it goes on with the last rules: minutes run out, bedtime starts and midnight ends the day as usual.

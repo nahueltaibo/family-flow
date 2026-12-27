@@ -55,6 +55,7 @@ final class TabletLock {
     private static final long SAVE_MS = 10_000;
     // A longer gap between ticks means the process was frozen, not that someone was watching.
     private static final long MAX_STEP_MS = 5000;
+    private static final long BEHIND_MS = 900;
     private static final long WATCH_MS = 2 * 60_000;
     private static final int TIMEOUT_MS = 10_000;
     private static final int[] WARN_MINUTES = {5, 1};
@@ -81,6 +82,7 @@ final class TabletLock {
     private boolean batteryAsked;
     private boolean noticeAsked;
     private long lastTick;
+    private long behindSince;
     private long lastSync = -SYNC_MS;
     private long lastSave;
     private boolean syncing;
@@ -181,6 +183,7 @@ final class TabletLock {
                 warn(before, rules.leftMs(now));
             }
             apply();
+            comeForward(at);
             if (at - lastSave > SAVE_MS) save();
             if (at - lastSync > SYNC_MS) sync(null);
             if (ticking) handler.postDelayed(this, TICK_MS);
@@ -210,6 +213,21 @@ final class TabletLock {
         if (onChange != null) onChange.run();
         // The server and the parents' page hear about time running out now, not at the next check-in.
         if (changed && rules.on) sync(null);
+    }
+
+    /**
+     * Android hides this window while its own settings are open, and those can stop the lock. The
+     * settings then have the focus and not the lock, so go to the home screen, where it shows again.
+     */
+    private void comeForward(long at) {
+        if (view == null || view.hasWindowFocus() || view.opening() || keyguard.isKeyguardLocked()) {
+            behindSince = 0;
+            return;
+        }
+        if (behindSince == 0) behindSince = at;
+        if (at - behindSince < BEHIND_MS) return;
+        behindSince = at;
+        context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private void show(LockRules.Why why) {

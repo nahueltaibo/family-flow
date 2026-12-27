@@ -92,6 +92,11 @@ final class LockView extends ScrollView {
         column.addView(open, action(12));
     }
 
+    /** Family Flow is on its way after a tap here. */
+    boolean opening() {
+        return SystemClock.elapsedRealtime() < openingUntil;
+    }
+
     void paint(LockRules rules, LockRules.Why why) {
         boolean dark = why == LockRules.Why.BEDTIME
                 || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -122,9 +127,8 @@ final class LockView extends ScrollView {
         set(use, "Use my " + minutes(rules.claimable));
         use.setEnabled(!claiming);
         paintButton(use, c, true);
-        boolean opening = SystemClock.elapsedRealtime() < openingUntil;
-        open.setEnabled(!opening);
-        set(open, opening ? "Opening…" : ready || why != LockRules.Why.EMPTY ? "Open Family Flow" : "See my tasks");
+        open.setEnabled(!opening());
+        set(open, opening() ? "Opening…" : ready || why != LockRules.Why.EMPTY ? "Open Family Flow" : "See my tasks");
         paintButton(open, c, why == LockRules.Why.EMPTY && !ready);
         if (!ready) set(error, "");
         error.setVisibility(error.length() == 0 ? GONE : VISIBLE);
