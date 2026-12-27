@@ -63,6 +63,8 @@ public class MainActivity extends Activity {
     private String dismissedTag;
     private final UpdateFlow.Listener showUpdate = flow -> showUpdate();
     // The page's "enable" waits here while Android asks the person.
+    /** Android is asking about something the lock needs, because of a tap on Allow. */
+    private boolean allowing;
     private JavaScriptReplyProxy askingReply;
     private int askingId;
 
@@ -242,18 +244,30 @@ public class MainActivity extends Activity {
 
     /** Opens the next Android setting the tablet lock needs. */
     private void allowNext() {
+        allowing = true;
         if (Build.VERSION.SDK_INT >= 33 && TabletLock.get(this).askForNotice()) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
             return;
         }
         Intent setting = TabletLock.get(this).nextSetting();
-        if (setting == null) return;
+        if (setting == null) {
+            allowing = false;
+            return;
+        }
         try {
             startActivity(setting);
         } catch (ActivityNotFoundException e) {
             // Some tablets have no direct page for it.
             startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
         }
+    }
+
+    /** Home or Recents: Android can take seconds to call onStop, and the lock shouldn't wait for it. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Android's own question about a permission shows over this screen, and mustn't be covered.
+        if (!allowing) tellLock(false);
     }
 
     // Beside another app in split screen, Family Flow doesn't keep the lock off.
@@ -358,6 +372,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        allowing = false;
+        tellLock(true);
         // Back from the "Install unknown apps" setting: carry on with the update.
         Updates.get(this).flow().resumed();
     }

@@ -11,6 +11,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.SystemClock;
 import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.View;
@@ -37,6 +38,8 @@ final class LockView extends ScrollView {
     private static final int[] NIGHT = {0xff12171a, 0xffeef2f1, 0xff9aa6aa, 0xff6cc3d2, 0xff0d1f23, 0xff242c30, 0xff2c363b, 0xfff2938c};
     private static final int SURFACE = 0, INK = 1, MUTED = 2, ACCENT = 3, ON_ACCENT = 4, SUNKEN = 5, LINE = 6, CRITICAL = 7;
 
+    private static final long OPENING_MS = 20_000;
+
     private final float dp = getResources().getDisplayMetrics().density;
     private final TextView emoji;
     private final TextView title;
@@ -48,6 +51,7 @@ final class LockView extends ScrollView {
     private final Button open;
     private final Claim claim;
     private boolean claiming;
+    private long openingUntil;
 
     LockView(Context context, Claim claim, Open opener) {
         super(context);
@@ -69,7 +73,13 @@ final class LockView extends ScrollView {
         use = button();
         use.setOnClickListener(v -> askForMinutes());
         open = button();
-        open.setOnClickListener(v -> opener.open("today"));
+        open.setOnClickListener(v -> {
+            // Opening the app can take many seconds on an old tablet. This view goes away once it's up.
+            openingUntil = SystemClock.elapsedRealtime() + OPENING_MS;
+            open.setEnabled(false);
+            set(open, "Opening…");
+            opener.open("today");
+        });
         column.addView(emoji, wide(0));
         column.addView(title, wide(16));
         column.addView(sub, wide(4));
@@ -112,7 +122,9 @@ final class LockView extends ScrollView {
         set(use, "Use my " + minutes(rules.claimable));
         use.setEnabled(!claiming);
         paintButton(use, c, true);
-        set(open, ready || why != LockRules.Why.EMPTY ? "Open Family Flow" : "See my tasks");
+        boolean opening = SystemClock.elapsedRealtime() < openingUntil;
+        open.setEnabled(!opening);
+        set(open, opening ? "Opening…" : ready || why != LockRules.Why.EMPTY ? "Open Family Flow" : "See my tasks");
         paintButton(open, c, why == LockRules.Why.EMPTY && !ready);
         if (!ready) set(error, "");
         error.setVisibility(error.length() == 0 ? GONE : VISIBLE);
