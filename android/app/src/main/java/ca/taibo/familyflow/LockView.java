@@ -90,7 +90,7 @@ final class LockView extends ScrollView {
         boolean ready = why == LockRules.Why.EMPTY && rules.claimable > 0;
         switch (why) {
             case BEDTIME:
-                words("🌙", "Good night, " + rules.name, "The tablet is back at " + DateFormat.getTimeFormat(getContext()).format(new Date(rules.bedEndsAt())), "Minutes start fresh tomorrow.");
+                words("🌙", "Good night, " + rules.name, rules.parentLocked ? "Locked by a parent too" : "The tablet is back at " + DateFormat.getTimeFormat(getContext()).format(new Date(rules.bedEndsAt())), "Minutes start fresh tomorrow.");
                 break;
             case PARENT:
                 words("🔒", "Locked by a parent", rules.name + "’s tablet", "Your stars still count. Ask a parent to unlock it.");

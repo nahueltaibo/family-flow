@@ -27,6 +27,7 @@ test('a kid reads what they have and what to do next', () => {
   assert.equal(kidLines(running).foot, '20 more to earn, and they add to your time.');
   assert.equal(kidLines({ ...running, lock: 'parent' }).side, '23 min saved for later');
   assert.equal(kidLines({ ...running, lock: 'bedtime' }).side, 'Back at 7:00 AM');
+  assert.equal(kidLines({ ...running, lock: 'bedtime', parentLocked: true }).side, 'Locked by a parent too');
   const over = kidLines({ ...base, claimed: 60, usedSeconds: 3600 });
   assert.deepEqual([over.big, over.side], ['Time’s up', 'You used 60 minutes today']);
   assert.match(over.foot, /fresh bar tomorrow/);

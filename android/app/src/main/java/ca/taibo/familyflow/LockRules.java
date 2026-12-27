@@ -24,7 +24,7 @@ final class LockRules {
     private long dayEndsAt;
     private long bedFrom;
     private long bedTo;
-    private boolean parentLocked;
+    boolean parentLocked;
     private long grantedMs;
     private long usedMs;
     /** The server's clock minus this device's, so changing the tablet's time doesn't move bedtime. */

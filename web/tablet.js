@@ -35,7 +35,7 @@ export function kidLines(t, tasks = []) {
   const toGo = Math.max(0, t.limit - barMinutes(t));
   const open = tasks.filter((k) => k.state === 'open' && k.reward.amount > 0);
   const named = open.slice(0, TASKS_NAMED).map((k) => `${k.icon ? `${k.icon} ` : ''}${k.title} ${starsText(k.reward.amount)}`).join(', ');
-  if (t.lock === 'bedtime') return { big: 'Bedtime', side: `Back at ${at(t.bedEnd)}`, foot: `The tablet sleeps from ${at(t.bedStart)}.` };
+  if (t.lock === 'bedtime') return { big: 'Bedtime', side: t.parentLocked ? 'Locked by a parent too' : `Back at ${at(t.bedEnd)}`, foot: `The tablet sleeps from ${at(t.bedStart)}.` };
   if (t.lock === 'parent') return { big: 'Locked by a parent', side: left ? `${left} min saved for later` : 'Your stars still count', foot: 'Ask a parent to unlock it.' };
   const full = toGo === 0 ? 'The bar is full. More stars go to your savings.' : null;
   if (t.lock === null) {
