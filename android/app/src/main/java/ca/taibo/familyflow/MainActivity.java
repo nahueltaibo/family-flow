@@ -242,6 +242,10 @@ public class MainActivity extends Activity {
 
     /** Opens the next Android setting the tablet lock needs. */
     private void allowNext() {
+        if (Build.VERSION.SDK_INT >= 33 && TabletLock.get(this).askForNotice()) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS);
+            return;
+        }
         Intent setting = TabletLock.get(this).nextSetting();
         if (setting == null) return;
         try {
@@ -280,7 +284,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != ASK_NOTIFICATIONS || askingReply == null) return;
+        if (requestCode != ASK_NOTIFICATIONS) return;
+        // Puts up the lock's notification, which Android dropped until now.
+        TabletLock.get(this).start();
+        if (askingReply == null) return;
         sendStatus(askingReply, askingId);
         askingReply = null;
     }

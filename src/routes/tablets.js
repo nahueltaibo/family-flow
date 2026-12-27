@@ -60,13 +60,14 @@ export default async function tabletRoutes(app) {
     if (bedStart && bedStart === bedEnd) return reply.code(400).send({ error: 'Bedtime has to end at another time than it starts.' });
     if (enabled && !deviceId) return reply.code(400).send({ error: 'Pick which tablet to lock.' });
     if (deviceId && !devicesOf(kid.id).some((d) => d.id === deviceId)) return reply.code(404).send({ error: `${kid.name} doesn’t use that device.` });
-    const taken = deviceId && db.prepare('SELECT m.name FROM tablets t JOIN members m ON m.id = t.member_id WHERE t.device_id = ? AND t.member_id <> ?').get(deviceId, kid.id);
+    // With the lock off, the tablet is free for a sibling who uses it too.
+    const taken = enabled && db.prepare('SELECT m.name FROM tablets t JOIN members m ON m.id = t.member_id WHERE t.device_id = ? AND t.member_id <> ?').get(deviceId, kid.id);
     if (taken) return reply.code(409).send({ error: `That’s already ${taken.name}’s tablet.` });
     const before = tabletOf(db, kid.id);
     db.prepare(`INSERT INTO tablets (member_id, household_id, enabled, device_id, daily_limit, bed_start, bed_end) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (member_id) DO UPDATE SET enabled = excluded.enabled, device_id = excluded.device_id, daily_limit = excluded.daily_limit,
         bed_start = excluded.bed_start, bed_end = excluded.bed_end`)
-      .run(kid.id, kid.household_id, enabled ? 1 : 0, deviceId, limit, bedStart || null, bedEnd || null);
+      .run(kid.id, kid.household_id, enabled ? 1 : 0, enabled ? deviceId : null, limit, bedStart || null, bedEnd || null);
     // Another tablet, or a lock just turned on, hasn't said anything yet.
     if (!enabled || before?.device_id !== deviceId || !before?.enabled) {
       db.prepare('UPDATE tablets SET reported_at = NULL, screen_on = 0, counting = 0, can_lock = NULL, quiet_told = 0, parent_locked = 0 WHERE member_id = ?').run(kid.id);

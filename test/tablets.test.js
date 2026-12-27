@@ -266,6 +266,9 @@ test('settings refuse half a bedtime, a missing or wrong tablet, and a silly lim
   const taken = await f.put({ deviceId }, other.id);
   assert.equal(taken.statusCode, 409);
   assert.match(taken.json().error, /Robin/);
+  // With Robin's lock off, the sibling can have it.
+  assert.equal((await f.put({ enabled: false, deviceId })).statusCode, 200);
+  assert.equal((await f.put({ deviceId }, other.id)).statusCode, 200);
 });
 
 test('turning the lock off, or the kid’s access to the device, lets the tablet go', async () => {
@@ -273,8 +276,12 @@ test('turning the lock off, or the kid’s access to the device, lets the tablet
   assert.equal((await f.report()).on, true);
   await f.put({ enabled: false });
   assert.deepEqual(await f.report(), { on: false });
+  assert.equal((await f.mine()).deviceId, null);
   await f.put();
   assert.equal((await f.mine()).setup, 'waiting');
   await f.admin.post(`/api/v1/devices/${f.deviceId}/members/${f.kid.id}`, { decision: 'reject' });
   assert.deepEqual(await f.report(), { on: false });
+  // Parents see that the lock has no tablet, not that all is well.
+  const { tablets } = (await f.admin.get('/api/v1/tablets')).json();
+  assert.equal(tablets.find((t) => t.memberId === f.kid.id).setup, 'no-device');
 });

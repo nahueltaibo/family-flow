@@ -2,6 +2,7 @@ package ca.taibo.familyflow;
 
 import android.app.AlarmManager;
 import android.app.KeyguardManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -78,6 +79,7 @@ final class TabletLock {
     private boolean ticking;
     private boolean appVisible;
     private boolean batteryAsked;
+    private boolean noticeAsked;
     private long lastTick;
     private long lastSync = -SYNC_MS;
     private long lastSave;
@@ -259,7 +261,21 @@ final class TabletLock {
         boolean overlay = Settings.canDrawOverlays(context);
         return new JSONObject().put("on", rules.on).put("canLock", battery && overlay)
                 .put("next", !battery ? "First, let it run in the background."
+                        : wantsNotice() ? "Next, allow the notification that says the minutes left."
                         : !overlay ? "Find Family Flow in the list, and turn on “Display over other apps”." : "");
+    }
+
+    /** Android 13 asks before an app may show a notification. The lock works without it, so it's asked once. */
+    private boolean wantsNotice() {
+        return Build.VERSION.SDK_INT >= 33 && !noticeAsked && !context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    /** True when the notification is what to ask for now. Counts as asked from here on. */
+    boolean askForNotice() {
+        boolean battery = power.isIgnoringBatteryOptimizations(context.getPackageName()) || batteryAsked;
+        if (!battery || !wantsNotice()) return false;
+        noticeAsked = true;
+        return true;
     }
 
     /** The Android setting to open next, or null when there's nothing left to allow. */

@@ -18,6 +18,7 @@ export const tabletOf = (db, memberId) => db.prepare('SELECT * FROM tablets WHER
 /** The kid's tablet settings for this device, only while the kid may still use the device. */
 export const tabletForDevice = (db, deviceId) => db.prepare(`SELECT t.* FROM tablets t
   JOIN device_members dm ON dm.device_id = t.device_id AND dm.member_id = t.member_id AND dm.status = 'approved'
+  JOIN devices d ON d.id = t.device_id AND d.revoked_at IS NULL
   WHERE t.device_id = ? AND t.enabled = 1`).get(deviceId) ?? null;
 
 const dayOf = (db, memberId, date) => db.prepare('SELECT * FROM tablet_days WHERE member_id = ? AND date = ?').get(memberId, date) ?? { ...EMPTY_DAY };
@@ -134,7 +135,7 @@ export function publicTablet(app, memberId) {
     parentLocked: t.parent_locked === 1,
     counting: s.counting,
     // Whether the lock itself is in place: 'waiting' until the app on the tablet first checks in.
-    setup: !t.device_id ? 'no-device' : t.can_lock === null ? 'waiting' : !t.can_lock ? 'not-allowed' : t.quiet_told ? 'quiet' : 'ok',
+    setup: !tabletForDevice(app.db, t.device_id) ? 'no-device' : t.can_lock === null ? 'waiting' : !t.can_lock ? 'not-allowed' : t.quiet_told ? 'quiet' : 'ok',
   };
 }
 

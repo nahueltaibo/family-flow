@@ -74,6 +74,12 @@ test('a kid fills the bar, uses the minutes, and later stars add to the time lef
   await expect(card(kid)).toContainText('The bar is full.');
   await expect(kid.locator('.rw-balance')).toHaveText('★ 10');
 
+  // Taking the first tick back leaves 30 stars: 20 more minutes go, and the saved stars pay for 10.
+  await call(kid.request, 'POST', `/tasks/${beds.id}/undo`);
+  await expect(card(kid)).toContainText('20 min left');
+  await kid.getByText('History').click();
+  await expect(kid.getByText('Tablet minutes given back').first()).toBeVisible();
+
   await report(kid, { date, usedSeconds: 3600 });
   await expect(card(kid)).toContainText('Time’s up');
 });
@@ -94,10 +100,18 @@ test('a parent locks, unlocks and gives minutes, and the kid can’t', async ({ 
   await expect(mine).toContainText('locked by a parent');
   await expect(card(kid)).toContainText('Locked by a parent');
   await expect(card(kid)).toContainText('15 min saved for later');
+  // More minutes while it's locked wait there too.
+  await mine.getByRole('button', { name: 'Give Marlow 15 minutes' }).click();
+  await expect(card(kid)).toContainText('30 min saved for later');
   const refused = await kid.request.post(`/api/v1/tablets/${marlow.id}/lock`, { data: { locked: false } });
   expect(refused.status()).toBe(403);
   await mine.getByRole('button', { name: 'Unlock' }).click();
-  await expect(card(kid)).toContainText('15 min left');
+  await expect(card(kid)).toContainText('30 min left');
+
+  await openSection(page, 'Activity');
+  for (const line of ['Dana gave Marlow 15 tablet minutes', 'Dana locked Marlow’s tablet', 'Dana unlocked Marlow’s tablet']) {
+    await expect(page.getByText(line).first()).toBeVisible();
+  }
 });
 
 test('at bedtime the kid’s card says when the tablet is back, and turning the lock off takes it away', async ({ page, admin, devices }) => {
@@ -110,6 +124,9 @@ test('at bedtime the kid’s card says when the tablet is back, and turning the 
   await expect(card(kid)).toContainText('Bedtime');
   await expect(card(kid)).toContainText('Back at 4:00 PM');
   await expect(card(kid).getByRole('button')).toHaveCount(0);
+  await kid.getByRole('navigation', { name: 'Sections' }).getByText('Today').click();
+  await expect(kid.getByRole('button', { name: 'Tablet: Bedtime. Open rewards' })).toContainText('Back at 4:00 PM');
+  await kid.getByRole('navigation', { name: 'Sections' }).getByText('Rewards').click();
 
   await page.goto('/');
   await openSection(page, 'Rewards');
@@ -125,4 +142,76 @@ test('at bedtime the kid’s card says when the tablet is back, and turning the 
   await form(page).getByRole('button', { name: 'Save' }).click();
   await expect(panel(page).getByRole('button', { name: 'Set up Soren’s tablet' })).toContainText('Lock is off');
   await expect(card(kid)).toHaveCount(0);
+});
+
+test('settings refuse a bedtime with no length and a silly limit, and Cancel or Escape saves nothing', async ({ page, admin, devices }) => {
+  const kid = await ensureMember(admin, { name: 'Oriel', pin: '4917' });
+  await setUp(admin, await devices.as(kid), kid);
+  await page.goto('/');
+  await openSection(page, 'Rewards');
+  const settings = row(page, 'Oriel').getByRole('button', { name: 'Oriel’s tablet settings' });
+  const limit = form(page).getByLabel('Minutes a day, at most');
+  await settings.click();
+  await form(page).getByLabel('Bedtime').fill('20:30');
+  await form(page).getByLabel('Until', { exact: true }).fill('20:30');
+  await form(page).getByRole('button', { name: 'Save' }).click();
+  await expect(form(page).getByRole('alert')).toHaveText('Bedtime has to end at another time than it starts.');
+  // Changing something takes the old message away.
+  await limit.fill('1000');
+  await expect(form(page).getByRole('alert')).toBeHidden();
+  await form(page).getByRole('button', { name: 'Save' }).click();
+  expect(await limit.evaluate((el) => el.validity.rangeOverflow)).toBe(true);
+  await form(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(form(page)).toHaveCount(0);
+  await settings.click();
+  await expect(limit).toHaveValue('60');
+  await limit.fill('90');
+  await page.keyboard.press('Escape');
+  await expect(form(page)).toHaveCount(0);
+  await settings.click();
+  await expect(limit).toHaveValue('60');
+});
+
+test('a parent who isn’t the admin controls a tablet and has its Help page, and a kid doesn’t', async ({ admin, devices }) => {
+  const kidMember = await ensureMember(admin, { name: 'Fenton', pin: '5829' });
+  const kid = await devices.as(kidMember);
+  await setUp(admin, kid, kidMember);
+  const parent = await devices.as(await ensureMember(admin, { name: 'Anselm', role: 'parent', pin: '7043' }));
+  await openSection(parent, 'Rewards');
+  await row(parent, 'Fenton').getByRole('button', { name: 'Lock now' }).click();
+  await expect(row(parent, 'Fenton').getByRole('button', { name: 'Unlock' })).toBeVisible();
+  await parent.goto('/#help');
+  await expect(parent.getByText('Lock a tablet until minutes are earned')).toBeVisible();
+  await kid.goto('/#help');
+  await expect(kid.getByRole('heading', { name: 'Help' })).toBeVisible();
+  await expect(kid.getByText('Lock a tablet until minutes are earned')).toHaveCount(0);
+});
+
+test('in the app on the tablet, the card asks for what the lock still needs until it’s allowed', async ({ admin, devices }) => {
+  const member = await ensureMember(admin, { name: 'Corwin', pin: '6395' });
+  const kid = await devices.as(member);
+  await setUp(admin, kid, member);
+  // The Android app's side of the page: two things to allow, one after the other.
+  await kid.addInitScript(() => {
+    const steps = ['First, let it run in the background.', 'Turn on “Display over other apps”.'];
+    let allowed = 0;
+    globalThis.FamilyFlowApp = {
+      postMessage(text) {
+        const { id, op } = JSON.parse(text);
+        if (op === 'tablet.allow') allowed += 1;
+        const reply = op.startsWith('tablet') ? { id, on: true, canLock: allowed >= 2, next: steps[allowed] ?? '' } : { id, error: 'Not here.' };
+        setTimeout(() => this.onmessage({ data: JSON.stringify(reply) }));
+      },
+    };
+  });
+  await kid.reload();
+  await kid.getByRole('navigation', { name: 'Sections' }).getByText('Rewards').click();
+  await expect(card(kid)).toContainText('First, let it run in the background.');
+  await card(kid).getByRole('button', { name: 'Allow' }).click();
+  // Coming back from Android's settings.
+  await kid.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(card(kid)).toContainText('Turn on “Display over other apps”.');
+  await card(kid).getByRole('button', { name: 'Allow' }).click();
+  await kid.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(card(kid).getByRole('button', { name: 'Allow' })).toHaveCount(0);
 });

@@ -100,14 +100,21 @@ const mine = async () => (await api('/tablets')).tablets[0];
 /** In the app on this kid's tablet, asks it to check in now, and offers Allow while the lock can't work yet. */
 function lockHere(slot, error) {
   if (!inApp()) return;
-  ask('tablet').then((lock) => {
-    if (!lock.on || lock.canLock) return;
+  const check = () => ask('tablet').then((lock) => {
+    if (!lock.on || lock.canLock) return slot.replaceChildren();
     slot.replaceChildren(h('div', { class: 'tb-warn' },
       h('span', { class: 'grow' }, h('b', {}, 'With a parent: finish the lock on this tablet. '), lock.next),
       h('button', {
-        class: 'btn', type: 'button', onclick: () => ask('tablet.allow').catch((err) => { error.textContent = err.message; error.hidden = false; }),
+        class: 'btn', type: 'button', onclick: () => ask('tablet.allow').then(check).catch((err) => { error.textContent = err.message; error.hidden = false; }),
       }, 'Allow')));
   }).catch(() => { /* An older app has no lock. Parents see that it hasn't checked in. */ });
+  // Coming back from Android's settings, there's the next thing to allow, or nothing.
+  const back = () => {
+    if (slot.isConnected) check();
+    else removeEventListener('focus', back);
+  };
+  addEventListener('focus', back);
+  check();
 }
 
 /** The kid's tablet card, or null when a parent hasn't turned the lock on. */

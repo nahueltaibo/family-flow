@@ -46,7 +46,10 @@ public class LockService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (lock.rules().on) return START_STICKY;
+        if (lock.rules().on) {
+            getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(shown));
+            return START_STICKY;
+        }
         stopSelf();
         return START_NOT_STICKY;
     }
