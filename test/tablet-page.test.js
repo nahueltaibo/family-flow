@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { barParts, kidLines, minutesLeft, parentLines } from '../web/tablet.js';
+import { appTooOld, barParts, kidLines, minutesLeft, parentLines } from '../web/tablet.js';
 
 const base = { limit: 60, claimed: 0, claimable: 0, extra: 0, usedSeconds: 0, remainingSeconds: 0, lock: 'empty', counting: false, asked: false, bedStart: '20:30', bedEnd: '07:00' };
 const dishes = { state: 'open', icon: '🍽️', title: 'Dishes', reward: { amount: 10 } };
@@ -45,4 +45,10 @@ test('a parent reads the same states in one line', () => {
   assert.deepEqual(parentLines({ ...base, lock: 'bedtime' }), { state: 'bedtime', line: 'Until 7:00 AM' });
   assert.equal(parentLines({ ...base, lock: 'bedtime', parentLocked: true }).line, 'Until 7:00 AM, then locked by a parent');
   for (const setup of ['no-device', 'waiting', 'not-allowed']) assert.equal(parentLines({ ...running, setup }).line, 'Lock not working');
+});
+
+test('an app from before the lock is told apart from one that is only offline', () => {
+  assert.equal(appTooOld('Unknown question: tablet'), true);
+  assert.equal(appTooOld('This build of the app has no notifications.'), true);
+  assert.equal(appTooOld('The app didn’t answer.'), false);
 });
