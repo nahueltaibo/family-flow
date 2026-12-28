@@ -125,7 +125,7 @@ export const HELP_PAGES = [
       'Install the Family Flow app on the kid’s Android tablet, and add it as their device.',
       'Open Rewards. Under Tablets, tap the kid’s name. Once it’s set up, ⚙️ opens the same settings.',
       'Pick Which tablet, the minutes a day, and the bedtime hours. Tap Save.',
-      'On the tablet, open Family Flow and Rewards, and tap Allow until it stops asking.',
+      'On the tablet, update the Family Flow app, sign in as the kid, and tap Allow on Today until it stops asking.',
       'The kid taps Use my minutes when they want them. The timer stops while the screen is off.',
     ],
     tips: [

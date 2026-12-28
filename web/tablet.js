@@ -73,8 +73,8 @@ export function parentLines(t) {
 
 const SETUP = {
   'no-device': (name) => [`Pick ${name}’s tablet.`, 'The one it had was removed. Choose another in its settings.'],
-  waiting: (name) => [`Finish on ${name}’s tablet.`, 'Open the Family Flow app there and tap Allow.'],
-  'not-allowed': (name) => [`The lock is off on ${name}’s tablet.`, 'Open the Family Flow app there and tap Allow.'],
+  waiting: (name) => [`Finish on ${name}’s tablet.`, `Update the Family Flow app there, sign in as ${name} and tap Allow on Today. Nothing to allow? Check which tablet is picked in ⚙️.`],
+  'not-allowed': (name) => [`The lock is off on ${name}’s tablet.`, `Open the Family Flow app there as ${name} and tap Allow on Today.`],
   quiet: (name) => [`${name}’s tablet stopped checking in.`, 'It may be offline, or the lock may be off.'],
 };
 
@@ -99,17 +99,33 @@ function countDown(el, t, paint) {
 
 const mine = async () => (await api('/tablets')).tablets[0];
 
-/** In the app on this kid's tablet, asks it to check in now, and offers Allow while the lock can't work yet. */
-function lockHere(slot, error) {
-  if (!inApp()) return;
+/** Why the app couldn't answer about the lock: true when it's a version from before the lock. */
+export const appTooOld = (message) => /^Unknown question|has no notifications/.test(message);
+
+/**
+ * In the app, asks it to check in now, and offers Allow while the lock can't work yet. Also says
+ * when this app is too old for the lock, or when the lock is waiting for another device.
+ */
+function lockHere(ctx, t) {
+  const slot = h('div', { class: 'tb-setup' });
+  if (!inApp()) return slot;
+  const say = (title, text, button) => slot.replaceChildren(h('div', { class: 'tb-warn' }, h('span', { class: 'grow' }, h('b', {}, `${title} `), text), button));
+  if (t.deviceId !== ctx.state.device.id) {
+    if (t.setup === 'waiting') say('The tablet lock is set for another device.', `To lock this one, a parent picks “${ctx.state.device.name}” in Rewards, under Tablets.`);
+    return slot;
+  }
+  const error = errorLine();
+  const allow = () => ask('tablet.allow').then(check).catch((err) => {
+    error.textContent = err.message;
+    error.hidden = false;
+    slot.append(error);
+  });
   const check = () => ask('tablet').then((lock) => {
     if (!lock.on || lock.canLock) return slot.replaceChildren();
-    slot.replaceChildren(h('div', { class: 'tb-warn' },
-      h('span', { class: 'grow' }, h('b', {}, 'With a parent: finish the lock on this tablet. '), lock.next),
-      h('button', {
-        class: 'btn', type: 'button', onclick: () => ask('tablet.allow').then(check).catch((err) => { error.textContent = err.message; error.hidden = false; }),
-      }, 'Allow')));
-  }).catch(() => { /* An older app has no lock. Parents see that it hasn't checked in. */ });
+    say('With a parent: finish the lock on this tablet.', lock.next, h('button', { class: 'btn', type: 'button', onclick: allow }, 'Allow'));
+  }).catch((err) => {
+    if (appTooOld(err.message)) say('With a parent: update the Family Flow app.', 'This version can’t lock the tablet. Close the app, open it again and tap Update when it offers it.');
+  });
   // Coming back from Android's settings, there's the next thing to allow, or nothing.
   const back = () => {
     if (slot.isConnected) check();
@@ -117,6 +133,7 @@ function lockHere(slot, error) {
   };
   addEventListener('focus', back);
   check();
+  return slot;
 }
 
 /** The kid's tablet card, or null when a parent hasn't turned the lock on. */
@@ -125,7 +142,6 @@ export async function kidTablet(ctx) {
   if (!t?.enabled) return null;
   const tasks = ctx.tasks.tasks.filter((k) => k.memberId === t.memberId && k.date === ctx.tasks.today);
   const error = errorLine();
-  const setup = h('div', { class: 'tb-setup' });
   const body = h('div', { class: 'tb-body' });
   const ready = t.claimable > 0 && (t.lock === 'empty' || t.lock === null);
   const paint = (now) => {
@@ -141,19 +157,19 @@ export async function kidTablet(ctx) {
   };
   paint(t);
   countDown(body, t, paint);
-  lockHere(setup, error);
-  return h('section', { class: 'panel tb-card', 'aria-label': 'Tablet time' }, body, setup, error);
+  return h('section', { class: 'panel tb-card', 'aria-label': 'Tablet time' }, body, lockHere(ctx, t), error);
 }
 
-/** One line on a kid's Today that opens Rewards. */
+/** One line on a kid's Today that opens Rewards, with what the lock still needs under it. */
 export async function tabletStrip(ctx) {
   const t = await mine();
   if (!t?.enabled) return null;
   const { big, side } = kidLines(t);
-  return h('button', { class: 'panel tb-strip', type: 'button', 'aria-label': `Tablet: ${big}. Open rewards`, onclick: () => ctx.goSection('rewards') },
+  const strip = h('button', { class: 'panel tb-strip', type: 'button', 'aria-label': `Tablet: ${big}. Open rewards`, onclick: () => ctx.goSection('rewards') },
     h('span', { class: 'tb-strip-line' }, h('span', { 'aria-hidden': 'true' }, '📱'), h('b', { class: 'grow' }, big), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
     bar(t, 'Tablet minutes earned today'),
     h('span', { class: 'small muted' }, side));
+  return h('div', { class: 'tb-today' }, strip, lockHere(ctx, t));
 }
 
 // --- Parents ---------------------------------------------------------------------

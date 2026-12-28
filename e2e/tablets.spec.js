@@ -35,10 +35,12 @@ test('a parent sets up a kid’s tablet, and half a bedtime is refused', async (
 
   await expect(row(page, 'Bodhi')).toContainText('Bodhi · nothing earned yet');
   await expect(row(page, 'Bodhi')).toContainText('Lock not working');
-  await expect(row(page, 'Bodhi')).toContainText('Finish on Bodhi’s tablet.');
+  await expect(row(page, 'Bodhi')).toContainText('Finish on Bodhi’s tablet. Update the Family Flow app there, sign in as Bodhi and tap Allow on Today.');
   await expect(card(kid)).toContainText('of 45 today');
   await report(kid);
   await expect(row(page, 'Bodhi')).not.toContainText('Finish on');
+  await report(kid, { canLock: false });
+  await expect(row(page, 'Bodhi')).toContainText('The lock is off on Bodhi’s tablet. Open the Family Flow app there as Bodhi and tap Allow on Today.');
 });
 
 test('a kid fills the bar, uses the minutes, and later stars add to the time left', async ({ page, admin, devices }) => {
@@ -207,6 +209,13 @@ test('in the app on the tablet, the card asks for what the lock still needs unti
     };
   });
   await kid.reload();
+  // Today asks too, so nobody has to find Rewards first.
+  await expect(kid.locator('.tb-today')).toContainText('First, let it run in the background.');
+  await kid.locator('.tb-today').getByRole('button', { name: 'Allow' }).click();
+  await kid.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(kid.locator('.tb-today')).toContainText('Turn on “Display over other apps”.');
+  // The page's stand-in for the app starts over with a reload.
+  await kid.reload();
   await kid.getByRole('navigation', { name: 'Sections' }).getByText('Rewards').click();
   await expect(card(kid)).toContainText('First, let it run in the background.');
   await card(kid).getByRole('button', { name: 'Allow' }).click();
@@ -216,4 +225,31 @@ test('in the app on the tablet, the card asks for what the lock still needs unti
   await card(kid).getByRole('button', { name: 'Allow' }).click();
   await kid.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(card(kid).getByRole('button', { name: 'Allow' })).toHaveCount(0);
+});
+
+test('an app from before the lock asks for an update, and a device that isn’t the one picked says so', async ({ admin, devices }) => {
+  const member = await ensureMember(admin, { name: 'Isolde', pin: '4827' });
+  const tablet = await devices.as(member);
+  await setUp(admin, tablet, member);
+  const other = await devices.as(member);
+  for (const page of [tablet, other]) {
+    await page.addInitScript(() => {
+      globalThis.FamilyFlowApp = {
+        postMessage(text) {
+          const { id, op } = JSON.parse(text);
+          setTimeout(() => this.onmessage({ data: JSON.stringify({ id, error: `Unknown question: ${op}` }) }));
+        },
+      };
+    });
+    await page.reload();
+  }
+  await expect(tablet.locator('.tb-today')).toContainText('update the Family Flow app');
+  await expect(tablet.getByRole('button', { name: 'Allow' })).toHaveCount(0);
+  await expect(other.locator('.tb-today')).toContainText('The tablet lock is set for another device.');
+
+  // Once the picked tablet checks in, the kid's other device has nothing to say.
+  await report(tablet);
+  await other.reload();
+  await expect(other.getByRole('button', { name: /^Tablet: / })).toBeVisible();
+  await expect(other.locator('.tb-today .tb-warn')).toHaveCount(0);
 });
