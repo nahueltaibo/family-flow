@@ -3,6 +3,8 @@ name: Android
 # Builds the Android app as a CI artifact. The APK is signed with the release key
 # when the ANDROID_KEYSTORE_* secrets exist, and with a throwaway debug key otherwise.
 # On main, ci.yml calls it with each release tag, and it attaches the APK to that release.
+# With the release key it also builds the Google Play bundle, from the same code, version and
+# key, and stops if either is signed with another one: a phone could then never switch between them.
 # A release-signed APK also goes to the public family-flow-releases repo, where the app
 # looks for its updates. That needs the RELEASES_TOKEN secret; without it the step is skipped.
 on:
@@ -38,6 +40,9 @@ jobs:
       # Set the repository variable FAMILY_FLOW_URL to point the app somewhere else.
       FAMILY_FLOW_URL: ${{ vars.FAMILY_FLOW_URL || 'https://family.taibo.ca' }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      # The release key's certificate, which every APK and the Play bundle must be signed with.
+      # It's public: every APK carries it. A fork with its own key sets the variable ANDROID_CERT_SHA256.
+      CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || '2ba687059d521b7756156a77a7a7c25c52a7cabfdb09b78191692220f444e0bb' }}
       TAG: ${{ inputs.tag }}
       HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
       RELEASES_REPO: ${{ vars.RELEASES_REPO || 'nahueltaibo/family-flow-releases' }}
@@ -91,19 +96,26 @@ jobs:
           FF_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           FF_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          task=assembleDebug
-          [ -n "$FF_KEYSTORE_FILE" ] && task=assembleRelease
-          ./gradlew testDebugUnitTest "$task" -PfamilyFlowUrl="$FAMILY_FLOW_URL" -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME" \
+          # Play only takes a bundle signed with a real key, so without one it's just compiled.
+          tasks=(assembleGithubDebug assemblePlayDebug)
+          [ -n "$FF_KEYSTORE_FILE" ] && tasks=(assembleGithubRelease bundlePlayRelease)
+          ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest "${tasks[@]}" -PfamilyFlowUrl="$FAMILY_FLOW_URL" -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME" \
             -PupdateFeed="https://api.github.com/repos/$RELEASES_REPO/releases/latest"
 
       - name: Forget the release key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
+      - name: Check both are signed with the release key
+        if: env.FF_KEYSTORE_FILE != ''
+        run: android/check-release.sh "$CERT_SHA256" android/app/build/outputs/apk/github/release/*.apk android/app/build/outputs/bundle/playRelease/*.aab
+
       - uses: actions/upload-artifact@v4
         with:
           name: family-flow-android
-          path: android/app/build/outputs/apk/*/*.apk
+          path: |
+            android/app/build/outputs/apk/github/*/*.apk
+            android/app/build/outputs/bundle/playRelease/*.aab
           retention-days: 30
 
       - name: Attach to the release
@@ -113,11 +125,17 @@ jobs:
         run: |
           [ -z "$FF_KEYSTORE_FILE" ] && echo "::warning::No release key: this APK is debug-signed and can't update an installed copy."
           # One fixed name keeps releases/latest/download/family-flow.apk pointing at the newest build.
-          cp android/app/build/outputs/apk/*/*.apk "$RUNNER_TEMP/family-flow.apk"
-          gh release upload "$TAG" "$RUNNER_TEMP/family-flow.apk" --clobber
+          cp android/app/build/outputs/apk/github/*/*.apk "$RUNNER_TEMP/family-flow.apk"
+          files=("$RUNNER_TEMP/family-flow.apk")
+          if [ -n "$FF_KEYSTORE_FILE" ]; then
+            cp android/app/build/outputs/bundle/playRelease/*.aab "$RUNNER_TEMP/family-flow-play.aab"
+            files+=("$RUNNER_TEMP/family-flow-play.aab")
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
 
-      # The source repo is private, so the app can't read its releases. A public repo
-      # holds only the release-signed APKs. A debug-signed APK can't update anything, so it stays out.
+      # The app reads a repo that holds only release-signed APKs: this repo also makes releases that
+      # carry an older APK, which the app would offer and then refuse. A debug-signed APK can't
+      # update anything, so it stays out.
       - name: Publish for in-app updates
         if: env.TAG != '' && env.FF_KEYSTORE_FILE != '' && env.HAS_RELEASES_TOKEN == 'true'
         uses: softprops/action-gh-release@v3
