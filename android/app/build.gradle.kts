@@ -1,6 +1,6 @@
 // The server address is baked in at build time: -PfamilyFlowUrl=https://... to change it.
 val familyFlowUrl = (findProperty("familyFlowUrl") as String?) ?: "https://family.taibo.ca"
-// Where the app looks for updates: the latest release of the public releases repo.
+// Where the APK from GitHub looks for updates: the latest release of the public releases repo.
 val updateFeed = (findProperty("updateFeed") as String?)
     ?: "https://api.github.com/repos/nahueltaibo/family-flow-releases/releases/latest"
 val webIcons = rootDir.resolve("../web/icons")
@@ -44,9 +44,22 @@ android {
         versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()
         versionName = (findProperty("versionName") as String?) ?: "1.0"
         buildConfigField("String", "FAMILY_FLOW_URL", "\"$familyFlowUrl\"")
-        buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
         for (key in listOf("PROJECT_ID", "SENDER_ID", "APP_ID", "API_KEY")) {
             buildConfigField("String", "FIREBASE_$key", "\"${firebase[key] ?: ""}\"")
+        }
+    }
+
+    // One app, two ways to get it. Same package name, version and signing key, so either can
+    // update the other. Only the APK from GitHub carries the updater (src/github).
+    flavorDimensions += "from"
+    productFlavors {
+        create("github") {
+            dimension = "from"
+            isDefault = true
+            buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
+        }
+        create("play") {
+            dimension = "from"
         }
     }
 

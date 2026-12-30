@@ -1,6 +1,7 @@
 package ca.taibo.familyflow;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -41,6 +42,7 @@ final class Updates {
     private static final long FIRST_CHECK_MS = 15_000;
     private static final long CHECK_EVERY_MS = 6 * 60 * 60 * 1000L;
     private static final int NOTIFICATION_ID = 2;
+    private static final String CHANNEL = "updates";
     private static final int TIMEOUT_MS = 30_000;
 
     private static Updates instance;
@@ -72,6 +74,9 @@ final class Updates {
 
     /** Starts the checks. Called once, when the app starts. */
     void start() {
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription("A new version of the app is ready to install");
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
         if (!UpdateFeed.isReleaseBuild(BuildConfig.VERSION_CODE) && !debugFeedSet(context)) return;
         handler.postDelayed(new Runnable() {
             @Override
@@ -169,7 +174,7 @@ final class Updates {
 
         Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent update = new Intent(open).setAction(ACTION_UPDATE);
-        Notification notification = new Notification.Builder(context, FamilyFlowApp.CHANNEL_UPDATES)
+        Notification notification = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(context.getColor(R.color.theme))
                 .setContentTitle("Family Flow " + release.version() + " is ready")

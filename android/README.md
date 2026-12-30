@@ -25,7 +25,7 @@ Capacitor is the same WebView with a toolchain on top, and nothing here needs it
 - **Follows the system's light or dark mode.**
 - **Notifications through Firebase:** see below.
 - **Locks a kid's tablet** until they earn minutes: see [Tablet lock](#tablet-lock).
-- **Updates itself** from the public releases repo: see [Updates](#updates).
+- **Updates itself** when it came from GitHub: see [Updates](#updates). A copy from Google Play is updated by Google Play: see [Google Play](#google-play).
 
 ## Tablet lock
 
@@ -67,20 +67,22 @@ You need JDK 17 and the Android SDK (platform 36).
 
 ```bash
 cd android
-./gradlew assembleDebug
+./gradlew assembleGithubDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. Point it somewhere else with `-PfamilyFlowUrl=http://homelab-p1:8071`. On the emulator, `-PfamilyFlowUrl=http://10.0.2.2:8071` reaches the computer's own server.
+There are two versions of the one app, with the same package name, version and key. `github` is the APK, which updates itself. `play` is the Google Play bundle, which doesn't. What only the APK has lives in `src/github`; everything else is shared.
+
+The APK lands in `app/build/outputs/apk/github/debug/`. Point it somewhere else with `-PfamilyFlowUrl=http://homelab-p1:8071`. On the emulator, `-PfamilyFlowUrl=http://10.0.2.2:8071` reaches the computer's own server.
 
 The [Android workflow](../.github/workflows/android.yml) builds it on every PR that touches `android/` or `web/icons/`, and uploads the APK as the `family-flow-android` artifact. Set the repository variable `FAMILY_FLOW_URL` to change the address it bakes in.
 
-Every release that [CI](../.github/workflows/ci.yml) makes on main also carries the APK as `family-flow.apk`. A release that doesn't touch `android/` or `web/icons/` copies the previous release's APK instead of building one, so it keeps that version. After changing `FAMILY_FLOW_URL` or the signing secrets, run the Android workflow by hand with the newest tag. The newest one is always at `https://github.com/nahueltaibo/family-flow/releases/latest/download/family-flow.apk`. The repo is private, so a phone needs to be signed in to GitHub to download it.
+Every release that [CI](../.github/workflows/ci.yml) makes on main also carries the APK as `family-flow.apk` and the Google Play bundle as `family-flow-play.aab`. A release that doesn't touch `android/` or `web/icons/` copies the previous release's files instead of building one, so it keeps that version. After changing `FAMILY_FLOW_URL` or the signing secrets, run the Android workflow by hand with the newest tag. The newest one is always at `https://github.com/nahueltaibo/family-flow/releases/latest/download/family-flow.apk`.
 
 ## Updates
 
 The app checks for a new version 15 seconds after it starts and every 6 hours while it runs. When there is one, it shows a notification and a strip above the page with **Update**. Update downloads the APK and hands it to Android's installer.
 
-- **Where it looks:** the latest release of the public repo [`nahueltaibo/family-flow-releases`](https://github.com/nahueltaibo/family-flow-releases). This repo is private, so the app can't read its releases without a token, and a token in an APK isn't secret. The public repo holds only the release-signed APKs.
+- **Where it looks:** the latest release of the public repo [`nahueltaibo/family-flow-releases`](https://github.com/nahueltaibo/family-flow-releases). It holds only release-signed APKs, each newer than the last. This repo's own releases often carry an older APK, copied, which the app would offer and then refuse.
 - **Which version is newer:** a release's tag gives its versionCode the same way the [Android workflow](../.github/workflows/android.yml) does (v0.1.79 is 1001079). Builds that didn't come from a tag, like a PR artifact or a local build, don't check.
 - **What it refuses:** before installing, the app checks the download is Family Flow and newer than itself. Android then checks it's signed with the same key.
 - **The first time,** Android asks to allow Family Flow to "Install unknown apps". The app opens that setting and carries on when you come back. Android 11 and older also ask to confirm every update. On 12 and later, after the first one, updates install without asking. Play Protect may ask to scan the APK.
@@ -100,7 +102,7 @@ A debug build reads its feed address from `files/update-feed` when that file exi
 
 ```bash
 # Three builds that differ only in versionCode (each over 1000000, like a release).
-for n in 0 1 2; do ./gradlew assembleDebug -PversionCode=200000$n -PversionName=test-$n && cp app/build/outputs/apk/debug/app-debug.apk ff-$n.apk; done
+for n in 0 1 2; do ./gradlew assembleGithubDebug -PversionCode=200000$n -PversionName=test-$n && cp app/build/outputs/apk/github/debug/app-github-debug.apk ff-$n.apk; done
 adb install ff-0.apk
 dir=/sdcard/Android/data/ca.taibo.familyflow/files/update
 adb shell mkdir -p $dir
@@ -126,11 +128,26 @@ Keep `family-flow.jks` and its passwords in your password manager, never in the 
 - `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_PASSWORD`: the passwords you chose
 - `ANDROID_KEY_ALIAS`: `family-flow`
 
-With those set, CI builds `app-release.apk` signed with your key instead of the debug one.
+With those set, CI signs the APK and the Google Play bundle with your key instead of the debug one. Then [`check-release.sh`](check-release.sh) stops the build if either is signed with any other key than the one whose certificate is in the [Android workflow](../.github/workflows/android.yml). A fork with its own key sets the repository variable `ANDROID_CERT_SHA256` to its certificate's SHA-256, from `keytool -list -v -keystore family-flow.jks`.
+
+## Google Play
+
+A phone can go from the GitHub APK to Google Play, or back, without uninstalling, as long as both are signed with the same key. **By default Google Play signs with a key Google makes, and then they aren't.** So Play has to be given this one:
+
+1. In the [Play Console](https://play.google.com/console), create the app and upload `family-flow-play.aab` from the [latest release](https://github.com/nahueltaibo/family-flow/releases/latest) to a new internal testing release. Don't roll it out yet. This fixes the package name `ca.taibo.familyflow` for good.
+2. Open the **Play app signing** page and choose **Change key**. Pick the option to provide a copy of your own key, and follow the steps there with `family-flow.jks`.
+3. Check that the page shows this SHA-256 for the **app signing key**: `2B:A6:87:05:9D:52:1B:77:56:15:6A:77:A7:A7:C2:5C:52:A7:CA:BF:DB:09:B7:81:91:69:22:20:F4:44:E0:BB`.
+4. Only then roll it out.
+
+[Google allows the change](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en) only until the first open testing or production release. Anyone who installed a test version signed with Google's key has to uninstall it once.
+
+- **Later versions:** upload the newest release's `family-flow-play.aab`. Nothing uploads it by itself. Play refuses a version it already has, so there's nothing to upload when a release only copied the last one.
+- **Switching to Google Play** replaces the APK with the Play version, which has no updater. From then on Google Play updates it.
+- **Play asks about some permissions** before it publishes: the tablet lock's foreground service, and asking to run in the background. Its review can turn those down.
 
 ## Put it on a kid's device
 
-A sideload over USB with `adb` is the free route. It skips the Play Store and the "unknown sources" switch, but nobody has tried it on a supervised device yet. If `adb install` fails with `INSTALL_FAILED_USER_RESTRICTED`, Play Console internal testing is the fallback: it costs a one-time $25 developer account, and the app reaches the kid through the Play Store like any other.
+A sideload over USB with `adb` is the free route. It skips the Play Store and the "unknown sources" switch, but nobody has tried it on a supervised device yet. If `adb install` fails with `INSTALL_FAILED_USER_RESTRICTED`, [Google Play](#google-play) internal testing is the fallback: it costs a one-time $25 developer account, and the app reaches the kid through the Play Store like any other.
 
 On your phone, in Family Link:
 

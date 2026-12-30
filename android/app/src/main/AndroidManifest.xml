@@ -3,8 +3,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- The app installs its own updates from the public releases repo. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The tablet lock: draws over other apps, runs all the time, and comes back after a restart. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -33,11 +31,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Hears how an update install went, through our own PendingIntent only. -->
-        <receiver
-            android:name=".UpdateReceiver"
-            android:exported="false" />
 
         <service
             android:name=".LockService"
